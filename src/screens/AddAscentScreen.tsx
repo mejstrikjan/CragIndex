@@ -10,6 +10,7 @@ import { AscentStylePicker } from '../components/AscentStylePicker';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { colors } from '../theme/colors';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
 
 export function AddAscentScreen() {
   const navigation = useNavigation();
@@ -18,7 +19,7 @@ export function AddAscentScreen() {
   const isEditing = !!ascentId;
 
   const [routeName, setRouteName] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(getTodayStoredDate());
   const [style, setStyle] = useState<AscentStyle>('redpoint');
   const [category, setCategory] = useState<AscentCategory>('');
   const [success, setSuccess] = useState(true);
@@ -96,13 +97,13 @@ export function AddAscentScreen() {
         return;
       }
       if (pickedDate) {
-        setDate(formatDateForStorage(pickedDate));
+        setDate(toStoredDate(pickedDate));
       }
       return;
     }
 
     if (event.type === 'set' && pickedDate) {
-      setDate(formatDateForStorage(pickedDate));
+      setDate(toStoredDate(pickedDate));
     }
   };
 
@@ -335,27 +336,3 @@ const styles = StyleSheet.create({
   saveButtonDisabled: { opacity: 0.6 },
   saveButtonText: { color: colors.textOnDark, fontSize: 17, fontWeight: '700' },
 });
-
-function parseStoredDate(value: string): Date {
-  const parsed = new Date(`${value}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) {
-    return new Date();
-  }
-  return parsed;
-}
-
-function formatDateForStorage(value: Date): string {
-  const year = value.getFullYear();
-  const month = `${value.getMonth() + 1}`.padStart(2, '0');
-  const day = `${value.getDate()}`.padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function formatDateForDisplay(value: Date): string {
-  return value.toLocaleDateString('cs-CZ', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-}

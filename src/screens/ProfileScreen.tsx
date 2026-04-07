@@ -8,15 +8,19 @@ import {
   getLatestSessionSummary,
   getSessionAnalytics,
   getSessionCount,
+  getRecentSessionSummaries,
   SessionAnalytics,
+  SessionSummary,
 } from '../database/sessionRepository';
 import { colors } from '../theme/colors';
+import { formatStoredDate } from '../utils/date';
 
 export function ProfileScreen() {
   const [routeStats, setRouteStats] = useState({ total: 0, synced: 0, unsynced: 0 });
-  const [ascentStats, setAscentStats] = useState({ total: 0, onsights: 0, flashes: 0, redpoints: 0, projects: 0, successRate: 0 });
+  const [ascentStats, setAscentStats] = useState({ total: 0, onsights: 0, flashes: 0, redpoints: 0, topropes: 0, projects: 0, successRate: 0 });
   const [sessionStats, setSessionStats] = useState({ total: 0, activeCount: 0, latestCount: 0 });
   const [featuredSession, setFeaturedSession] = useState<SessionAnalytics | null>(null);
+  const [recentSessions, setRecentSessions] = useState<SessionSummary[]>([]);
 
   useFocusEffect(
     useCallback(() => {
@@ -34,6 +38,7 @@ export function ProfileScreen() {
           onsights: ascents.filter((a) => a.style === 'onsight').length,
           flashes: ascents.filter((a) => a.style === 'flash').length,
           redpoints: ascents.filter((a) => a.style === 'redpoint').length,
+          topropes: ascents.filter((a) => a.style === 'toprope').length,
           projects: ascents.filter((a) => a.style === 'project').length,
           successRate: ascents.length > 0 ? Math.round((succeeded / ascents.length) * 100) : 0,
         });
@@ -47,6 +52,7 @@ export function ProfileScreen() {
           });
         }
       );
+      getRecentSessionSummaries(8).then(setRecentSessions);
       Promise.all([getActiveSessionSummary(), getLatestSessionSummary()]).then(async ([active, latest]) => {
         const targetSessionId = active?.id ?? latest?.id ?? null;
         if (!targetSessionId) {
@@ -60,6 +66,9 @@ export function ProfileScreen() {
 
   const featuredSessionMaxStyleCount = featuredSession
     ? Math.max(...Object.values(featuredSession.styleCounts), 1)
+    : 1;
+  const recentSessionsMaxAscentCount = recentSessions.length > 0
+    ? Math.max(...recentSessions.map((session) => session.ascentCount), 1)
     : 1;
 
   return (
@@ -147,6 +156,7 @@ export function ProfileScreen() {
               ['onsight', '👁️ On-sight'],
               ['flash', '⚡ Flash'],
               ['redpoint', '🔴 Redpoint'],
+              ['toprope', '🪢 Top rope'],
               ['project', '🎯 Projekt'],
             ] as const).map(([styleKey, label]) => {
               const value = featuredSession.styleCounts[styleKey];
@@ -158,6 +168,32 @@ export function ProfileScreen() {
                     <View style={[styles.chartFill, { width: widthPercent }]} />
                   </View>
                   <Text style={styles.chartValue}>{value}</Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
+      {recentSessions.length > 0 ? (
+        <View style={styles.sessionHistory}>
+          <Text style={styles.sessionHistoryTitle}>Historie session</Text>
+          <Text style={styles.sessionHistorySubtitle}>Přehled posledních session a intenzity lezení v čase.</Text>
+          <View style={styles.sessionHistoryChart}>
+            {recentSessions.map((session) => {
+              const widthPercent = `${Math.max((session.ascentCount / recentSessionsMaxAscentCount) * 100, session.ascentCount > 0 ? 10 : 0)}%` as const;
+              return (
+                <View key={session.id} style={styles.sessionHistoryRow}>
+                  <View style={styles.sessionHistoryMeta}>
+                    <Text style={styles.sessionHistoryDate}>{formatStoredDate(session.date)}</Text>
+                    <Text style={styles.sessionHistoryName} numberOfLines={1}>
+                      {session.name}
+                    </Text>
+                  </View>
+                  <View style={styles.sessionHistoryTrack}>
+                    <View style={[styles.sessionHistoryFill, { width: widthPercent }]} />
+                  </View>
+                  <Text style={styles.sessionHistoryValue}>{session.ascentCount}</Text>
                 </View>
               );
             })}
@@ -180,6 +216,11 @@ export function ProfileScreen() {
           <Text style={styles.styleIcon}>🔴</Text>
           <Text style={styles.styleLabel}>Redpoint</Text>
           <Text style={styles.styleCount}>{ascentStats.redpoints}</Text>
+        </View>
+        <View style={styles.styleRow}>
+          <Text style={styles.styleIcon}>🪢</Text>
+          <Text style={styles.styleLabel}>Top rope</Text>
+          <Text style={styles.styleCount}>{ascentStats.topropes}</Text>
         </View>
         <View style={styles.styleRow}>
           <Text style={styles.styleIcon}>🎯</Text>
@@ -242,6 +283,34 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   chartValue: { width: 24, textAlign: 'right', fontSize: 12, fontWeight: '700', color: colors.primaryDark },
+  sessionHistory: {
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  sessionHistoryTitle: { fontSize: 15, fontWeight: '800', color: colors.text },
+  sessionHistorySubtitle: { fontSize: 12, color: colors.textMuted, marginTop: 4, marginBottom: 12 },
+  sessionHistoryChart: { gap: 10 },
+  sessionHistoryRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  sessionHistoryMeta: { width: 124 },
+  sessionHistoryDate: { fontSize: 11, color: colors.textMuted },
+  sessionHistoryName: { fontSize: 13, fontWeight: '700', color: colors.text, marginTop: 2 },
+  sessionHistoryTrack: {
+    flex: 1,
+    height: 12,
+    borderRadius: 999,
+    backgroundColor: colors.surfaceMuted,
+    overflow: 'hidden',
+  },
+  sessionHistoryFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: colors.accent,
+  },
+  sessionHistoryValue: { width: 24, textAlign: 'right', fontSize: 12, fontWeight: '700', color: colors.primaryDark },
   styleStats: {
     backgroundColor: colors.surface, borderRadius: 12, padding: 14, elevation: 2,
     shadowColor: colors.cardShadow, shadowOffset: { width: 0, height: 1 },

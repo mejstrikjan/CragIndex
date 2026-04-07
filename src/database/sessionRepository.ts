@@ -1,5 +1,6 @@
 import { getDatabase } from './database';
 import { ClimbingSession, AscentStyle, GradeSystem, getGradesForSystem } from '../types';
+import { formatStoredDate, getTodayStoredDate } from '../utils/date';
 
 function generateId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -21,18 +22,23 @@ export interface SessionAnalytics {
   styleCounts: Record<AscentStyle, number>;
 }
 
+export function getSuggestedSessionName(date = getTodayStoredDate()): string {
+  return buildAutoSessionName(date);
+}
+
 export async function getActiveSession(): Promise<ClimbingSession | null> {
   const db = await getDatabase();
   const row = await db.getFirstAsync<any>('SELECT * FROM sessions WHERE active = 1 ORDER BY started_at DESC LIMIT 1');
   return row ? mapRow(row) : null;
 }
 
-export async function startSession(config?: { name?: string; notes?: string }): Promise<string> {
+export async function startSession(config?: { name?: string; notes?: string; autoName?: boolean }): Promise<string> {
   const db = await getDatabase();
   const id = generateId();
   const now = new Date().toISOString();
-  const date = now.slice(0, 10);
-  const label = config?.name?.trim() || `Session ${new Date(`${date}T12:00:00`).toLocaleDateString('cs-CZ')}`;
+  const date = getTodayStoredDate();
+  const autoName = config?.autoName ?? !config?.name?.trim();
+  const label = autoName ? buildAutoSessionName(date) : config?.name?.trim() || buildAutoSessionName(date);
   const notes = config?.notes?.trim() ?? '';
 
   await db.withTransactionAsync(async () => {
@@ -44,9 +50,9 @@ export async function startSession(config?: { name?: string; notes?: string }): 
     );
 
     await db.runAsync(
-      `INSERT INTO sessions (id, name, notes, date, started_at, ended_at, active, created_at, updated_at, synced)
-       VALUES (?, ?, ?, ?, ?, NULL, 1, ?, ?, 0)`,
-      [id, label, notes, date, now, now, now]
+      `INSERT INTO sessions (id, name, notes, date, auto_name, started_at, ended_at, active, created_at, updated_at, synced)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, 0)`,
+      [id, label, notes, date, autoName ? 1 : 0, now, now, now]
     );
   });
 
@@ -106,6 +112,54 @@ export async function getRecentSessions(limit = 5): Promise<ClimbingSession[]> {
   return rows.map(mapRow);
 }
 
+export async function getRecentSessionSummaries(limit = 8): Promise<SessionSummary[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<any>(
+    `SELECT s.*, COUNT(a.id) as ascent_count
+     FROM sessions s
+     LEFT JOIN ascents a ON a.session_id = s.id
+     GROUP BY s.id
+     ORDER BY s.started_at DESC
+     LIMIT ?`,
+    [limit]
+  );
+  return rows.map(mapSummaryRow);
+}
+
+export async function updateSession(
+  id: string,
+  session: {
+    name?: string;
+    notes?: string;
+    auto_name?: boolean;
+  }
+): Promise<void> {
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  const fields: string[] = ['updated_at = ?', 'synced = 0'];
+  const values: Array<string | number> = [now];
+
+  if (session.name !== undefined) {
+    fields.push('name = ?');
+    values.push(session.name.trim());
+  }
+  if (session.notes !== undefined) {
+    fields.push('notes = ?');
+    values.push(session.notes.trim());
+  }
+  if (session.auto_name !== undefined) {
+    fields.push('auto_name = ?');
+    values.push(session.auto_name ? 1 : 0);
+  }
+
+  values.push(id);
+  await db.runAsync(`UPDATE sessions SET ${fields.join(', ')} WHERE id = ?`, values);
+
+  if (session.auto_name === true) {
+    await refreshSessionAutoName(id);
+  }
+}
+
 export async function getSessionAnalytics(sessionId: string): Promise<SessionAnalytics | null> {
   const db = await getDatabase();
   const summary = await db.getFirstAsync<any>(
@@ -133,6 +187,7 @@ export async function getSessionAnalytics(sessionId: string): Promise<SessionAna
     onsight: 0,
     flash: 0,
     redpoint: 0,
+    toprope: 0,
     project: 0,
   };
   const uniqueRoutes = new Set<string>();
@@ -183,12 +238,42 @@ export async function getSessionAnalytics(sessionId: string): Promise<SessionAna
   };
 }
 
+export async function refreshSessionAutoName(sessionId: string): Promise<void> {
+  const db = await getDatabase();
+  const session = await db.getFirstAsync<any>('SELECT id, date, auto_name FROM sessions WHERE id = ?', [sessionId]);
+
+  if (!session || session.auto_name !== 1) {
+    return;
+  }
+
+  const dominantArea = await db.getFirstAsync<any>(
+    `SELECT areas.name, COUNT(*) as route_count
+     FROM ascents
+     JOIN routes ON routes.id = ascents.route_id
+     JOIN areas ON areas.id = routes.area_id
+     WHERE ascents.session_id = ?
+     GROUP BY areas.id, areas.name
+     ORDER BY route_count DESC, areas.name ASC
+     LIMIT 1`,
+    [sessionId]
+  );
+
+  const nextName = buildAutoSessionName(session.date, dominantArea?.name ?? null);
+  await db.runAsync(
+    `UPDATE sessions
+     SET name = ?, updated_at = ?, synced = 0
+     WHERE id = ?`,
+    [nextName, new Date().toISOString(), sessionId]
+  );
+}
+
 function mapRow(row: any): ClimbingSession {
   return {
     id: row.id,
     name: row.name,
     notes: row.notes ?? '',
     date: row.date,
+    auto_name: row.auto_name === 1,
     started_at: row.started_at,
     ended_at: row.ended_at ?? null,
     active: row.active === 1,
@@ -203,4 +288,9 @@ function mapSummaryRow(row: any): SessionSummary {
     ...mapRow(row),
     ascentCount: row.ascent_count ?? 0,
   };
+}
+
+function buildAutoSessionName(date: string, areaName?: string | null): string {
+  const dateLabel = formatStoredDate(date);
+  return areaName?.trim() ? `${dateLabel} · ${areaName.trim()}` : dateLabel;
 }

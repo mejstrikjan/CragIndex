@@ -1,26 +1,20 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { RouteType } from '../types';
+import { ROUTE_TYPE_OPTIONS, RouteType } from '../types';
 import { colors } from '../theme/colors';
 
 interface Props {
   value: RouteType;
   onChange: (type: RouteType) => void;
+  label?: string;
 }
 
-const TYPES: { value: RouteType; label: string; icon: string }[] = [
-  { value: 'sport', label: 'Sport', icon: '🧗' },
-  { value: 'boulder', label: 'Boulder', icon: '🪨' },
-  { value: 'trad', label: 'Trad', icon: '⛰️' },
-  { value: 'indoor', label: 'Indoor', icon: '🏢' },
-];
-
-export function RouteTypePicker({ value, onChange }: Props) {
+export function RouteTypePicker({ value, onChange, label = 'Typ cesty' }: Props) {
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>Typ cesty</Text>
+      <Text style={styles.label}>{label}</Text>
       <View style={styles.row}>
-        {TYPES.map((t) => (
+        {ROUTE_TYPE_OPTIONS.map((t) => (
           <TouchableOpacity
             key={t.value}
             style={[styles.chip, value === t.value && styles.chipActive]}

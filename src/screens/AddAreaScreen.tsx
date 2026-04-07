@@ -14,9 +14,11 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { MapLocationPicker } from '../components/MapLocationPicker';
-import { getAreaById, insertArea, updateArea } from '../database/areaRepository';
+import { RouteTypePicker } from '../components/RouteTypePicker';
+import { deleteArea, getAreaById, insertArea, updateArea } from '../database/areaRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { colors } from '../theme/colors';
+import type { RouteType } from '../types';
 
 export function AddAreaScreen() {
   const navigation = useNavigation();
@@ -27,6 +29,7 @@ export function AddAreaScreen() {
   const [loaded, setLoaded] = useState(!isEditing);
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState('');
+  const [type, setType] = useState<RouteType>('sport');
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
@@ -47,6 +50,7 @@ export function AddAreaScreen() {
 
         if (area) {
           setName(area.name);
+          setType(area.type);
           setPreviewUri(area.preview_uri);
           setLatitude(area.latitude);
           setLongitude(area.longitude);
@@ -78,6 +82,7 @@ export function AddAreaScreen() {
       if (isEditing && areaId) {
         await updateArea(areaId, {
           name: name.trim(),
+          type,
           preview_uri: previewUri,
           latitude,
           longitude,
@@ -85,6 +90,7 @@ export function AddAreaScreen() {
       } else {
         await insertArea({
           name: name.trim(),
+          type,
           preview_uri: previewUri,
           latitude,
           longitude,
@@ -96,6 +102,32 @@ export function AddAreaScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleDelete = () => {
+    if (!areaId) {
+      return;
+    }
+
+    Alert.alert(
+      'Smazat oblast',
+      'Opravdu chcete smazat tuto oblast? Smažou se i navázané skály a sektory. Cesty zůstanou zachované, ale odpojí se od této oblasti.',
+      [
+        { text: 'Zrušit', style: 'cancel' },
+        {
+          text: 'Smazat',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteArea(areaId);
+              navigation.goBack();
+            } catch (error) {
+              Alert.alert('Chyba', `Nepodařilo se smazat oblast: ${error}`);
+            }
+          },
+        },
+      ]
+    );
   };
 
   if (!loaded) {
@@ -123,6 +155,8 @@ export function AddAreaScreen() {
           placeholder="např. Roviště"
           placeholderTextColor={colors.textMuted}
         />
+
+        <RouteTypePicker value={type} onChange={setType} label="Typ oblasti" />
 
         <Text style={styles.sectionTitle}>Preview ikona oblasti</Text>
         <PhotoPicker
@@ -156,6 +190,12 @@ export function AddAreaScreen() {
             {saving ? 'Ukládám...' : isEditing ? 'Uložit oblast' : 'Vytvořit oblast'}
           </Text>
         </TouchableOpacity>
+
+        {isEditing ? (
+          <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
+            <Text style={styles.deleteButtonText}>Smazat oblast</Text>
+          </TouchableOpacity>
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -195,4 +235,12 @@ const styles = StyleSheet.create({
   },
   saveButtonDisabled: { opacity: 0.6 },
   saveButtonText: { color: colors.textOnDark, fontSize: 17, fontWeight: '700' },
+  deleteButton: {
+    backgroundColor: colors.danger,
+    paddingVertical: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  deleteButtonText: { color: colors.textOnDark, fontSize: 17, fontWeight: '700' },
 });

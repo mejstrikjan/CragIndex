@@ -1,26 +1,29 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, Modal, ScrollView, Alert } from 'react-native';
-import { Area, Crag, Sector } from '../types';
+import { Area, Crag, RouteType, Sector } from '../types';
 import { getAllAreas, insertArea } from '../database/areaRepository';
 import { getCragsByArea, getAllCrags, insertCrag } from '../database/cragRepository';
 import { getSectorsByCrag, getSectorsByArea, getAllSectors, insertSector } from '../database/sectorRepository';
+import { RouteTypePicker } from './RouteTypePicker';
 import { colors } from '../theme/colors';
 
 interface Props {
   areaId: string | null;
   cragId: string | null;
   sectorId: string | null;
+  routeType?: RouteType;
   onChange: (areaId: string | null, cragId: string | null, sectorId: string | null) => void;
 }
 
 type PickerLevel = 'area' | 'crag' | 'sector';
 
-export function HierarchyPicker({ areaId, cragId, sectorId, onChange }: Props) {
+export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport', onChange }: Props) {
   const [areas, setAreas] = useState<Area[]>([]);
   const [crags, setCrags] = useState<Crag[]>([]);
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [modalLevel, setModalLevel] = useState<PickerLevel | null>(null);
   const [newName, setNewName] = useState('');
+  const [newAreaType, setNewAreaType] = useState<Area['type']>('sport');
 
   const [selectedArea, setSelectedArea] = useState<Area | null>(null);
   const [selectedCrag, setSelectedCrag] = useState<Crag | null>(null);
@@ -41,12 +44,19 @@ export function HierarchyPicker({ areaId, cragId, sectorId, onChange }: Props) {
       getSectorsByCrag(cragId).then(setSectors);
     } else if (areaId) {
       getSectorsByArea(areaId).then(setSectors);
+      setSelectedCrag(null);
+    } else {
+      setCrags([]);
+      setSectors([]);
+      setSelectedCrag(null);
     }
   }, [cragId, areaId]);
 
   useEffect(() => {
     if (sectorId) {
       getAllSectors().then((s) => setSelectedSector(s.find((x) => x.id === sectorId) ?? null));
+    } else {
+      setSelectedSector(null);
     }
   }, [sectorId]);
 
@@ -57,13 +67,23 @@ export function HierarchyPicker({ areaId, cragId, sectorId, onChange }: Props) {
 
   const openPicker = async (level: PickerLevel) => {
     setNewName('');
+    setNewAreaType('sport');
     if (level === 'area') {
       await loadAreas();
     } else if (level === 'crag') {
       const c = areaId ? await getCragsByArea(areaId) : await getAllCrags();
       setCrags(c);
     } else {
-      const s = cragId ? await getSectorsByCrag(cragId) : areaId ? await getSectorsByArea(areaId) : await getAllSectors();
+      const s =
+        routeType === 'indoor'
+          ? areaId
+            ? await getSectorsByArea(areaId)
+            : []
+          : cragId
+            ? await getSectorsByCrag(cragId)
+            : areaId
+              ? await getSectorsByArea(areaId)
+              : await getAllSectors();
       setSectors(s);
     }
     setModalLevel(level);
@@ -94,10 +114,11 @@ export function HierarchyPicker({ areaId, cragId, sectorId, onChange }: Props) {
     if (!newName.trim()) return;
     try {
       if (modalLevel === 'area') {
-        const id = await insertArea({ name: newName.trim() });
+        const id = await insertArea({ name: newName.trim(), type: newAreaType });
         const area: Area = {
           id,
           name: newName.trim(),
+          type: newAreaType,
           preview_uri: null,
           latitude: null,
           longitude: null,
@@ -110,8 +131,10 @@ export function HierarchyPicker({ areaId, cragId, sectorId, onChange }: Props) {
         const crag: Crag = { id, name: newName.trim(), area_id: areaId, latitude: null, longitude: null, created_at: '', synced: false };
         selectCrag(crag);
       } else if (modalLevel === 'sector') {
-        const id = await insertSector({ name: newName.trim(), crag_id: cragId, area_id: cragId ? null : areaId });
-        const sector: Sector = { id, name: newName.trim(), crag_id: cragId, area_id: cragId ? null : areaId, latitude: null, longitude: null, created_at: '', synced: false };
+        const nextCragId = routeType === 'indoor' ? null : cragId;
+        const nextAreaId = nextCragId ? null : areaId;
+        const id = await insertSector({ name: newName.trim(), crag_id: nextCragId, area_id: nextAreaId });
+        const sector: Sector = { id, name: newName.trim(), crag_id: nextCragId, area_id: nextAreaId, latitude: null, longitude: null, created_at: '', synced: false };
         selectSector(sector);
       }
     } catch (e) {
@@ -143,7 +166,7 @@ export function HierarchyPicker({ areaId, cragId, sectorId, onChange }: Props) {
 
       <View style={styles.row}>
         <TouchableOpacity style={[styles.levelButton, selectedArea && styles.levelButtonActive]} onPress={() => openPicker('area')}>
-          <Text style={styles.levelLabel}>Oblast</Text>
+          <Text style={styles.levelLabel}>{routeType === 'indoor' ? 'Hala / oblast' : 'Oblast'}</Text>
           <Text style={[styles.levelValue, !selectedArea && styles.levelPlaceholder]} numberOfLines={1}>
             {selectedArea?.name ?? 'Vybrat...'}
           </Text>
@@ -155,7 +178,7 @@ export function HierarchyPicker({ areaId, cragId, sectorId, onChange }: Props) {
         )}
       </View>
 
-      {selectedArea && (
+      {selectedArea && routeType !== 'indoor' && (
         <View style={styles.row}>
           <TouchableOpacity style={[styles.levelButton, selectedCrag && styles.levelButtonActive]} onPress={() => openPicker('crag')}>
             <Text style={styles.levelLabel}>Skála</Text>
@@ -171,12 +194,12 @@ export function HierarchyPicker({ areaId, cragId, sectorId, onChange }: Props) {
         </View>
       )}
 
-      {(selectedArea || selectedCrag) && (
+      {(routeType === 'indoor' ? selectedArea : selectedArea || selectedCrag) && (
         <View style={styles.row}>
           <TouchableOpacity style={[styles.levelButton, selectedSector && styles.levelButtonActive]} onPress={() => openPicker('sector')}>
             <Text style={styles.levelLabel}>Sektor</Text>
             <Text style={[styles.levelValue, !selectedSector && styles.levelPlaceholder]} numberOfLines={1}>
-              {selectedSector?.name ?? 'Přeskočit / Vybrat...'}
+              {selectedSector?.name ?? (routeType === 'indoor' ? 'Vybrat...' : 'Přeskočit / Vybrat...')}
             </Text>
           </TouchableOpacity>
           {selectedSector && (
@@ -198,9 +221,16 @@ export function HierarchyPicker({ areaId, cragId, sectorId, onChange }: Props) {
                 </TouchableOpacity>
               ))}
               {getItems().length === 0 && (
-                <Text style={styles.emptyText}>Zatím žádné položky</Text>
+                <Text style={styles.emptyText}>
+                  {modalLevel === 'sector' && routeType === 'indoor'
+                    ? 'Nejdřív vyberte halu nebo oblast.'
+                    : 'Zatím žádné položky'}
+                </Text>
               )}
             </ScrollView>
+            {modalLevel === 'area' && (
+              <RouteTypePicker value={newAreaType} onChange={setNewAreaType} label="Typ oblasti" />
+            )}
             <View style={styles.newRow}>
               <TextInput
                 style={styles.newInput}

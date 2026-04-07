@@ -2,7 +2,7 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { Alert, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Area, ClimbingRoute, RouteType } from '../types';
+import { Area, ClimbingRoute, ROUTE_TYPE_OPTIONS, RouteType } from '../types';
 import { getAllRoutes } from '../database/routeRepository';
 import { getAllAreas } from '../database/areaRepository';
 import { AreaChip } from '../components/AreaChip';
@@ -24,13 +24,6 @@ const DEFAULT_REGION: Region = {
   latitudeDelta: 2.7,
   longitudeDelta: 2.7,
 };
-
-const TYPE_FILTERS: Array<{ type: RouteType; label: string; emoji: string }> = [
-  { type: 'sport', label: 'Sport', emoji: '🧗' },
-  { type: 'boulder', label: 'Boulder', emoji: '🪨' },
-  { type: 'trad', label: 'Trad', emoji: '⛰️' },
-  { type: 'indoor', label: 'Indoor', emoji: '🏢' },
-];
 
 export function MapScreen() {
   const [routes, setRoutes] = useState<ClimbingRoute[]>([]);
@@ -58,20 +51,6 @@ export function MapScreen() {
     return countMap;
   }, [routes]);
 
-  const filteredRouteCountsByAreaId = useMemo(() => {
-    const countMap = new Map<string, number>();
-    routes.forEach((route) => {
-      if (!route.area_id) {
-        return;
-      }
-      if (selectedTypes.length > 0 && !selectedTypes.includes(route.type)) {
-        return;
-      }
-      countMap.set(route.area_id, (countMap.get(route.area_id) ?? 0) + 1);
-    });
-    return countMap;
-  }, [routes, selectedTypes]);
-
   const filteredAreas = useMemo(() => {
     return areas.filter((area) => {
       if (onlyWithPreview && !area.preview_uri) {
@@ -80,9 +59,9 @@ export function MapScreen() {
       if (selectedTypes.length === 0) {
         return true;
       }
-      return (filteredRouteCountsByAreaId.get(area.id) ?? 0) > 0;
+      return selectedTypes.includes(area.type);
     });
-  }, [areas, filteredRouteCountsByAreaId, onlyWithPreview, selectedTypes]);
+  }, [areas, onlyWithPreview, selectedTypes]);
 
   const areasWithLocation = useMemo(
     () => filteredAreas.filter((area) => area.latitude !== null && area.longitude !== null),
@@ -109,11 +88,11 @@ export function MapScreen() {
         title: area.name,
         latitude: area.latitude!,
         longitude: area.longitude!,
-        subtitle: `${(selectedTypes.length > 0 ? filteredRouteCountsByAreaId : routesByAreaId).get(area.id) ?? 0} cest`,
+        subtitle: `${routesByAreaId.get(area.id) ?? 0} cest`,
         previewUri: area.preview_uri,
-        emoji: '🪨',
+        emoji: ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type)?.icon ?? '🪨',
       })),
-    [areasWithLocation, filteredRouteCountsByAreaId, routesByAreaId, selectedTypes.length]
+    [areasWithLocation, routesByAreaId]
   );
 
   return (
@@ -134,7 +113,8 @@ export function MapScreen() {
             <Text style={styles.sectionMeta}>Filtry + editace</Text>
           </View>
           <View style={styles.filterRow}>
-            {TYPE_FILTERS.map(({ type, label, emoji }) => {
+            {ROUTE_TYPE_OPTIONS.map(({ value, label, icon }) => {
+              const type = value;
               const active = selectedTypes.includes(type);
               return (
                 <TouchableOpacity
@@ -147,7 +127,7 @@ export function MapScreen() {
                   }
                 >
                   <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                    {emoji} {label}
+                    {icon} {label}
                   </Text>
                 </TouchableOpacity>
               );
@@ -171,13 +151,13 @@ export function MapScreen() {
             ListEmptyComponent={
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyCardTitle}>Nic neodpovídá filtru</Text>
-                <Text style={styles.emptyCardText}>Zkuste změnit typy cest nebo vypnout filtr ikon.</Text>
+                <Text style={styles.emptyCardText}>Zkuste změnit typ oblasti nebo vypnout filtr ikon.</Text>
               </View>
             }
             renderItem={({ item }) => (
               <AreaChip
                 area={item}
-                routeCount={(selectedTypes.length > 0 ? filteredRouteCountsByAreaId : routesByAreaId).get(item.id) ?? 0}
+                routeCount={routesByAreaId.get(item.id) ?? 0}
                 onPress={() => navigation.navigate('AddArea', { areaId: item.id })}
               />
             )}

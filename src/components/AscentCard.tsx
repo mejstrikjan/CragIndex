@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ascent } from '../types';
 import { colors } from '../theme/colors';
+import { formatStoredDate } from '../utils/date';
 
 interface Props {
   ascent: Ascent;
@@ -15,6 +16,7 @@ const STYLE_LABELS: Record<string, { label: string; icon: string; color: string 
   onsight: { label: 'On-sight', icon: '👁️', color: '#6E4E94' },
   flash: { label: 'Flash', icon: '⚡', color: colors.accent },
   redpoint: { label: 'Redpoint', icon: '🔴', color: colors.primaryDark },
+  toprope: { label: 'Top rope', icon: '🪢', color: '#3E7B8C' },
   project: { label: 'Projekt', icon: '🎯', color: '#4F6E8F' },
 };
 
@@ -27,7 +29,7 @@ const CATEGORY_LABELS: Record<string, { label: string; color: string }> = {
 
 export function AscentCard({ ascent, routeName, routeGrade, onPress, onDelete }: Props) {
   const style = STYLE_LABELS[ascent.style] ?? STYLE_LABELS.redpoint;
-  const dateStr = new Date(ascent.date).toLocaleDateString('cs-CZ');
+  const dateStr = formatStoredDate(ascent.date);
 
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7} disabled={!onPress}>

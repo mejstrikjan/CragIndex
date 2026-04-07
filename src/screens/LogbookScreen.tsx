@@ -1,14 +1,15 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, TextInput, Keyboard, Platform } from 'react-native';
+import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, TextInput, Keyboard, Platform } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ascent, ClimbingRoute } from '../types';
-import { getAllAscents } from '../database/ascentRepository';
+import { deleteAscent, getAllAscents } from '../database/ascentRepository';
 import { getRouteById } from '../database/routeRepository';
-import { endActiveSession, getActiveSessionSummary, SessionSummary, startSession } from '../database/sessionRepository';
+import { endActiveSession, getActiveSessionSummary, getSuggestedSessionName, SessionSummary, startSession, updateSession } from '../database/sessionRepository';
 import { AscentCard } from '../components/AscentCard';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { colors } from '../theme/colors';
+import { formatStoredDate } from '../utils/date';
 
 interface AscentWithRoute extends Ascent {
   routeName: string;
@@ -27,6 +28,8 @@ export function LogbookScreen() {
   const [sessionModalVisible, setSessionModalVisible] = useState(false);
   const [newSessionName, setNewSessionName] = useState('');
   const [newSessionNotes, setNewSessionNotes] = useState('');
+  const [suggestedSessionName, setSuggestedSessionName] = useState('');
+  const [sessionModalMode, setSessionModalMode] = useState<'create' | 'edit'>('create');
   const [sessionModalKeyboardHeight, setSessionModalKeyboardHeight] = useState(0);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
@@ -69,16 +72,64 @@ export function LogbookScreen() {
       await loadData();
       return;
     }
-    setNewSessionName('');
+    const suggestedName = getSuggestedSessionName();
+    setSessionModalMode('create');
+    setSuggestedSessionName(suggestedName);
+    setNewSessionName(suggestedName);
     setNewSessionNotes('');
     setSessionModalVisible(true);
   };
 
-  const handleStartSession = async () => {
+  const openEditSessionModal = () => {
+    if (!activeSession) {
+      return;
+    }
+
+    setSessionModalMode('edit');
+    setSuggestedSessionName(activeSession.name);
+    setNewSessionName(activeSession.name);
+    setNewSessionNotes(activeSession.notes);
+    setSessionModalVisible(true);
+  };
+
+  const handleSaveSession = async () => {
     Keyboard.dismiss();
-    await startSession({ name: newSessionName, notes: newSessionNotes });
+    const trimmedName = newSessionName.trim();
+    if (!trimmedName) {
+      Alert.alert('Chyba', 'Session musí mít název.');
+      return;
+    }
+
+    if (sessionModalMode === 'create') {
+      await startSession({
+        name: trimmedName,
+        notes: newSessionNotes,
+        autoName: trimmedName === suggestedSessionName,
+      });
+    } else if (activeSession) {
+      await updateSession(activeSession.id, {
+        name: trimmedName,
+        notes: newSessionNotes,
+        auto_name: trimmedName === activeSession.name ? activeSession.auto_name : false,
+      });
+    }
+
     setSessionModalVisible(false);
     await loadData();
+  };
+
+  const handleDeleteAscent = (ascentId: string) => {
+    Alert.alert('Smazat záznam', 'Opravdu chcete smazat tento záznam z deníku?', [
+      { text: 'Zrušit', style: 'cancel' },
+      {
+        text: 'Smazat',
+        style: 'destructive',
+        onPress: async () => {
+          await deleteAscent(ascentId);
+          await loadData();
+        },
+      },
+    ]);
   };
 
   useEffect(() => {
@@ -141,9 +192,16 @@ export function LogbookScreen() {
               </Text>
               {activeSession?.notes ? <Text style={styles.sessionPanelNote}>{activeSession.notes}</Text> : null}
             </View>
-            <TouchableOpacity style={styles.sessionButton} onPress={handleSessionAction}>
-              <Text style={styles.sessionButtonText}>{activeSession ? 'Ukončit' : 'Spustit'}</Text>
-            </TouchableOpacity>
+            <View style={styles.sessionActions}>
+              {activeSession ? (
+                <TouchableOpacity style={styles.sessionSecondaryButton} onPress={openEditSessionModal}>
+                  <Text style={styles.sessionSecondaryButtonText}>Upravit</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity style={styles.sessionButton} onPress={handleSessionAction}>
+                <Text style={styles.sessionButtonText}>{activeSession ? 'Ukončit' : 'Spustit'}</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         }
         sections={sections}
@@ -154,6 +212,7 @@ export function LogbookScreen() {
             routeName={item.routeName}
             routeGrade={item.routeGrade}
             onPress={() => navigation.navigate('RouteDetail', { routeId: item.route_id })}
+            onDelete={() => handleDeleteAscent(item.id)}
           />
         )}
         renderSectionHeader={({ section }) => (
@@ -183,7 +242,7 @@ export function LogbookScreen() {
       >
         <View style={[styles.modalOverlay, { paddingBottom: sessionModalBottomInset }]}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Spustit session</Text>
+            <Text style={styles.modalTitle}>{sessionModalMode === 'create' ? 'Spustit session' : 'Upravit session'}</Text>
             <TextInput
               style={styles.modalInput}
               value={newSessionName}
@@ -205,8 +264,8 @@ export function LogbookScreen() {
               <TouchableOpacity style={styles.modalSecondaryButton} onPress={closeSessionModal}>
                 <Text style={styles.modalSecondaryButtonText}>Zrušit</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.modalPrimaryButton} onPress={handleStartSession}>
-                <Text style={styles.modalPrimaryButtonText}>Spustit</Text>
+              <TouchableOpacity style={styles.modalPrimaryButton} onPress={handleSaveSession}>
+                <Text style={styles.modalPrimaryButtonText}>{sessionModalMode === 'create' ? 'Spustit' : 'Uložit'}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -217,12 +276,7 @@ export function LogbookScreen() {
 }
 
 function formatSectionDate(date: string): string {
-  const parsedDate = new Date(date);
-  if (Number.isNaN(parsedDate.getTime())) {
-    return date;
-  }
-
-  return parsedDate.toLocaleDateString('cs-CZ', {
+  return formatStoredDate(date, {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
@@ -263,6 +317,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.primaryDark,
     maxWidth: 220,
+  },
+  sessionActions: {
+    gap: 8,
+    alignItems: 'stretch',
+  },
+  sessionSecondaryButton: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  sessionSecondaryButtonText: {
+    color: colors.text,
+    fontWeight: '700',
+    fontSize: 13,
   },
   sessionButton: {
     backgroundColor: colors.primary,

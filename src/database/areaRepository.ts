@@ -22,6 +22,7 @@ export async function getAreaById(id: string): Promise<Area | null> {
 
 export async function insertArea(area: {
   name: string;
+  type?: Area['type'];
   preview_uri?: string | null;
   latitude?: number | null;
   longitude?: number | null;
@@ -29,24 +30,32 @@ export async function insertArea(area: {
   const db = await getDatabase();
   const id = generateId();
   const now = new Date().toISOString();
+  const sanitizedName = sanitizeAreaName(area.name);
+  await assertAreaNameAvailable(sanitizedName);
   await db.runAsync(
-    'INSERT INTO areas (id, name, preview_uri, latitude, longitude, created_at, synced) VALUES (?, ?, ?, ?, ?, ?, 0)',
-    [id, area.name, area.preview_uri ?? null, area.latitude ?? null, area.longitude ?? null, now]
+    'INSERT INTO areas (id, name, type, preview_uri, latitude, longitude, created_at, synced) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
+    [id, sanitizedName, area.type ?? 'sport', area.preview_uri ?? null, area.latitude ?? null, area.longitude ?? null, now]
   );
   return id;
 }
 
 export async function updateArea(
   id: string,
-  area: Partial<Pick<Area, 'name' | 'preview_uri' | 'latitude' | 'longitude'>>
+  area: Partial<Pick<Area, 'name' | 'type' | 'preview_uri' | 'latitude' | 'longitude'>>
 ): Promise<void> {
   const db = await getDatabase();
   const fields: string[] = ['synced = 0'];
   const values: Array<string | number | null> = [];
 
   if (area.name !== undefined) {
+    const sanitizedName = sanitizeAreaName(area.name);
+    await assertAreaNameAvailable(sanitizedName, id);
     fields.push('name = ?');
-    values.push(area.name);
+    values.push(sanitizedName);
+  }
+  if (area.type !== undefined) {
+    fields.push('type = ?');
+    values.push(area.type);
   }
   if (area.preview_uri !== undefined) {
     fields.push('preview_uri = ?');
@@ -67,17 +76,49 @@ export async function updateArea(
 
 export async function deleteArea(id: string): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM areas WHERE id = ?', [id]);
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `DELETE FROM sectors
+       WHERE area_id = ?
+          OR crag_id IN (SELECT id FROM crags WHERE area_id = ?)`,
+      [id, id]
+    );
+    await db.runAsync('DELETE FROM crags WHERE area_id = ?', [id]);
+    await db.runAsync('DELETE FROM areas WHERE id = ?', [id]);
+  });
 }
 
 function mapRow(row: any): Area {
+  const type = row.type === 'boulder' || row.type === 'trad' || row.type === 'indoor' ? row.type : 'sport';
   return {
     id: row.id,
     name: row.name,
+    type,
     preview_uri: row.preview_uri ?? null,
     latitude: row.latitude,
     longitude: row.longitude,
     created_at: row.created_at,
     synced: row.synced === 1,
   };
+}
+
+function sanitizeAreaName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ');
+}
+
+async function assertAreaNameAvailable(name: string, excludeId?: string): Promise<void> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ id: string; name: string }>('SELECT id, name FROM areas');
+  const normalizedCandidate = normalizeAreaName(name);
+  const existing = rows.find(
+    (row) => row.id !== excludeId && normalizeAreaName(row.name) === normalizedCandidate
+  );
+
+  if (existing) {
+    throw new Error('Oblast s tímto názvem už existuje.');
+  }
+}
+
+function normalizeAreaName(name: string): string {
+  return sanitizeAreaName(name).toLocaleLowerCase('cs-CZ');
 }

@@ -12,6 +12,7 @@ const STYLES: { value: AscentStyle; label: string; icon: string }[] = [
   { value: 'onsight', label: 'On-sight', icon: '👁️' },
   { value: 'flash', label: 'Flash', icon: '⚡' },
   { value: 'redpoint', label: 'Redpoint', icon: '🔴' },
+  { value: 'toprope', label: 'Top rope', icon: '🪢' },
   { value: 'project', label: 'Projekt', icon: '🎯' },
 ];
 
@@ -40,9 +41,9 @@ export function AscentStylePicker({ value, onChange }: Props) {
 const styles = StyleSheet.create({
   container: { marginBottom: 12 },
   label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
-  row: { flexDirection: 'row', gap: 6 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: {
-    flex: 1, paddingVertical: 10, borderRadius: 10,
+    flexBasis: '31%', minWidth: 96, paddingVertical: 10, borderRadius: 10,
     borderWidth: 1, borderColor: colors.border, alignItems: 'center',
     backgroundColor: colors.surface,
   },

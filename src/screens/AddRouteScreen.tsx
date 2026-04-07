@@ -21,6 +21,7 @@ import { HierarchyPicker } from '../components/HierarchyPicker';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { colors } from '../theme/colors';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
 
 export function AddRouteScreen() {
   const navigation = useNavigation();
@@ -37,7 +38,7 @@ export function AddRouteScreen() {
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [rockType, setRockType] = useState<RockType>('');
   const [indoorColor, setIndoorColor] = useState<IndoorColor>('');
-  const [routeDate, setRouteDate] = useState(new Date().toISOString().split('T')[0]);
+  const [routeDate, setRouteDate] = useState(getTodayStoredDate());
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [areaId, setAreaId] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export function AddRouteScreen() {
   const [loaded, setLoaded] = useState(!isEditing);
   const [userChangedGradeSystem, setUserChangedGradeSystem] = useState(false);
   const [showIosDatePicker, setShowIosDatePicker] = useState(false);
+  const [showPreciseLocation, setShowPreciseLocation] = useState(false);
 
   useEffect(() => {
     if (!editId) return;
@@ -61,13 +63,14 @@ export function AddRouteScreen() {
         setPhotoUri(r.photo_uri);
         setRockType(r.rock_type);
         setIndoorColor(r.indoor_color);
-        setRouteDate(r.route_date || r.created_at.split('T')[0]);
+        setRouteDate(r.route_date || getTodayStoredDate());
         setLatitude(r.latitude);
         setLongitude(r.longitude);
         setAreaId(r.area_id);
         setCragId(r.crag_id);
         setSectorId(r.sector_id);
         setUserChangedGradeSystem(true);
+        setShowPreciseLocation(r.latitude !== null && r.longitude !== null);
       }
       setLoaded(true);
     });
@@ -88,10 +91,23 @@ export function AddRouteScreen() {
   useEffect(() => {
     if (type === 'indoor') {
       setRockType('');
+      setLatitude(null);
+      setLongitude(null);
+      setShowPreciseLocation(false);
+      if (cragId !== null) {
+        setCragId(null);
+        setSectorId(null);
+      }
       return;
     }
     setIndoorColor('');
-  }, [type]);
+  }, [type, cragId]);
+
+  useEffect(() => {
+    if (latitude !== null && longitude !== null) {
+      setShowPreciseLocation(true);
+    }
+  }, [latitude, longitude]);
 
   const handleSave = async () => {
     if (!name.trim()) {
@@ -155,13 +171,13 @@ export function AddRouteScreen() {
         return;
       }
       if (pickedDate) {
-        setRouteDate(formatDateForStorage(pickedDate));
+        setRouteDate(toStoredDate(pickedDate));
       }
       return;
     }
 
     if (event.type === 'set' && pickedDate) {
-      setRouteDate(formatDateForStorage(pickedDate));
+      setRouteDate(toStoredDate(pickedDate));
     }
   };
 
@@ -178,6 +194,9 @@ export function AddRouteScreen() {
 
     setShowIosDatePicker((current) => !current);
   };
+
+  const hasHierarchyLocation = Boolean(areaId || cragId || sectorId);
+  const showLocationPicker = type !== 'indoor' && (!hasHierarchyLocation || showPreciseLocation);
 
   if (!loaded) {
     return (
@@ -302,6 +321,7 @@ export function AddRouteScreen() {
           areaId={areaId}
           cragId={cragId}
           sectorId={sectorId}
+          routeType={type}
           onChange={(a, c, s) => { setAreaId(a); setCragId(c); setSectorId(s); }}
         />
 
@@ -312,12 +332,45 @@ export function AddRouteScreen() {
           onPhotoRemoved={() => setPhotoUri(null)}
         />
 
-        <LocationPicker
-          latitude={latitude}
-          longitude={longitude}
-          onLocationChange={(lat, lng) => { setLatitude(lat); setLongitude(lng); }}
-          onLocationClear={() => { setLatitude(null); setLongitude(null); }}
-        />
+        {type === 'indoor' ? (
+          <View style={styles.locationHint}>
+            <Text style={styles.locationHintTitle}>Indoor cesta nepotřebuje vlastní GPS</Text>
+            <Text style={styles.locationHintText}>
+              Pro indoor dává smysl spíš hala a sektor. Přesný bod mapy tu proto schovávám.
+            </Text>
+          </View>
+        ) : showLocationPicker ? (
+          <>
+            {hasHierarchyLocation ? (
+              <TouchableOpacity
+                style={styles.locationToggle}
+                onPress={() => {
+                  setShowPreciseLocation(false);
+                  setLatitude(null);
+                  setLongitude(null);
+                }}
+              >
+                <Text style={styles.locationToggleText}>Skrýt přesnou GPS cesty</Text>
+              </TouchableOpacity>
+            ) : null}
+            <LocationPicker
+              latitude={latitude}
+              longitude={longitude}
+              onLocationChange={(lat, lng) => { setLatitude(lat); setLongitude(lng); }}
+              onLocationClear={() => { setLatitude(null); setLongitude(null); }}
+            />
+          </>
+        ) : (
+          <View style={styles.locationHint}>
+            <Text style={styles.locationHintTitle}>Vybrané místo už stačí</Text>
+            <Text style={styles.locationHintText}>
+              Oblast, skála nebo sektor už máte vyplněné. Přesnou GPS cesty doplňte jen pokud ji opravdu chcete mít zvlášť.
+            </Text>
+            <TouchableOpacity style={styles.locationToggle} onPress={() => setShowPreciseLocation(true)}>
+              <Text style={styles.locationToggleText}>Přidat přesnou GPS cesty</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         <TouchableOpacity
           style={[styles.saveButton, saving && styles.saveButtonDisabled]}
@@ -417,28 +470,34 @@ const styles = StyleSheet.create({
   },
   saveButtonDisabled: { opacity: 0.6 },
   saveButtonText: { color: colors.textOnDark, fontSize: 17, fontWeight: '700' },
+  locationHint: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  locationHintTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  locationHintText: {
+    fontSize: 13,
+    color: colors.textMuted,
+    marginTop: 4,
+  },
+  locationToggle: {
+    marginTop: 10,
+    alignSelf: 'flex-start',
+    backgroundColor: colors.primarySoft,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  locationToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primaryDark,
+  },
 });
-
-function parseStoredDate(value: string): Date {
-  const parsed = new Date(`${value}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) {
-    return new Date();
-  }
-  return parsed;
-}
-
-function formatDateForStorage(value: Date): string {
-  const year = value.getFullYear();
-  const month = `${value.getMonth() + 1}`.padStart(2, '0');
-  const day = `${value.getDate()}`.padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function formatDateForDisplay(value: Date): string {
-  return value.toLocaleDateString('cs-CZ', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-}

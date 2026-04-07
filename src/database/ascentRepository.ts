@@ -1,6 +1,6 @@
 import { getDatabase } from './database';
 import { Ascent, AscentCategory } from '../types';
-import { getActiveSession } from './sessionRepository';
+import { getActiveSession, refreshSessionAutoName } from './sessionRepository';
 
 function generateId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -49,6 +49,9 @@ export async function insertAscent(ascent: {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     [id, ascent.route_id, sessionId, ascent.date, ascent.style, ascent.category, ascent.success ? 1 : 0, ascent.notes, now, now]
   );
+  if (sessionId) {
+    await refreshSessionAutoName(sessionId);
+  }
   return id;
 }
 
@@ -62,6 +65,7 @@ export async function updateAscent(id: string, ascent: {
 }): Promise<void> {
   const db = await getDatabase();
   const now = new Date().toISOString();
+  const current = await getAscentById(id);
   const fields: string[] = ['updated_at = ?', 'synced = 0'];
   const values: any[] = [now];
 
@@ -74,11 +78,28 @@ export async function updateAscent(id: string, ascent: {
 
   values.push(id);
   await db.runAsync(`UPDATE ascents SET ${fields.join(', ')} WHERE id = ?`, values);
+
+  const nextSessionId = ascent.session_id !== undefined ? ascent.session_id : current?.session_id ?? null;
+  const sessionsToRefresh = new Set<string>();
+  if (current?.session_id) {
+    sessionsToRefresh.add(current.session_id);
+  }
+  if (nextSessionId) {
+    sessionsToRefresh.add(nextSessionId);
+  }
+
+  for (const sessionId of sessionsToRefresh) {
+    await refreshSessionAutoName(sessionId);
+  }
 }
 
 export async function deleteAscent(id: string): Promise<void> {
   const db = await getDatabase();
+  const current = await getAscentById(id);
   await db.runAsync('DELETE FROM ascents WHERE id = ?', [id]);
+  if (current?.session_id) {
+    await refreshSessionAutoName(current.session_id);
+  }
 }
 
 export async function getAscentCountForRoute(routeId: string): Promise<number> {

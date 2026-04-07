@@ -1,6 +1,6 @@
 import React from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Area } from '../types';
+import { Area, ROUTE_TYPE_OPTIONS } from '../types';
 import { colors } from '../theme/colors';
 
 interface Props {
@@ -10,6 +10,9 @@ interface Props {
 }
 
 export function AreaChip({ area, routeCount, onPress }: Props) {
+  const typeOption = ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type);
+  const meta = [typeOption?.label, `${routeCount} cest`].filter(Boolean).join(' • ');
+
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.85}>
       <View style={styles.previewWrap}>
@@ -17,14 +20,14 @@ export function AreaChip({ area, routeCount, onPress }: Props) {
           <Image source={{ uri: area.preview_uri }} style={styles.preview} />
         ) : (
           <View style={[styles.preview, styles.previewFallback]}>
-            <Text style={styles.previewEmoji}>🪨</Text>
+            <Text style={styles.previewEmoji}>{typeOption?.icon ?? '🪨'}</Text>
           </View>
         )}
       </View>
       <Text style={styles.name} numberOfLines={1}>
         {area.name}
       </Text>
-      <Text style={styles.meta}>{routeCount} cest</Text>
+      <Text style={styles.meta}>{meta}</Text>
     </TouchableOpacity>
   );
 }

@@ -9,6 +9,13 @@ export const DEFAULT_GRADE_SYSTEM_BY_TYPE: Record<RouteType, GradeSystem> = {
   indoor: 'Česká',
 };
 
+export const ROUTE_TYPE_OPTIONS: Array<{ value: RouteType; label: string; icon: string }> = [
+  { value: 'sport', label: 'Sport', icon: '🧗' },
+  { value: 'boulder', label: 'Boulder', icon: '🪨' },
+  { value: 'trad', label: 'Trad', icon: '⛰️' },
+  { value: 'indoor', label: 'Indoor', icon: '🏢' },
+];
+
 export type RockType = '' | 'sandstone' | 'limestone' | 'granite' | 'gneiss' | 'basalt' | 'conglomerate' | 'other';
 
 export const ROCK_TYPE_OPTIONS: Array<{ value: RockType; label: string }> = [
@@ -37,12 +44,13 @@ export const INDOOR_COLOR_OPTIONS = [
 
 export type IndoorColor = '' | (typeof INDOOR_COLOR_OPTIONS)[number];
 
-export type AscentStyle = 'flash' | 'redpoint' | 'onsight' | 'project';
+export type AscentStyle = 'flash' | 'redpoint' | 'onsight' | 'project' | 'toprope';
 export type AscentCategory = '' | 'training' | 'trip' | 'milestone' | 'competition';
 
 export interface Area {
   id: string;
   name: string;
+  type: RouteType;
   preview_uri: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -113,6 +121,7 @@ export interface ClimbingSession {
   name: string;
   notes: string;
   date: string;
+  auto_name: boolean;
   started_at: string;
   ended_at: string | null;
   active: boolean;
