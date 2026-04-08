@@ -10,7 +10,7 @@ function generateId(): string {
 
 export async function getAllAreas(): Promise<Area[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<any>('SELECT * FROM areas ORDER BY name ASC');
+  const rows = await db.getAllAsync<any>('SELECT * FROM areas ORDER BY favorite DESC, name ASC');
   return rows.map(mapRow);
 }
 
@@ -23,6 +23,7 @@ export async function getAreaById(id: string): Promise<Area | null> {
 export async function insertArea(area: {
   name: string;
   type?: Area['type'];
+  favorite?: boolean;
   preview_uri?: string | null;
   latitude?: number | null;
   longitude?: number | null;
@@ -33,15 +34,15 @@ export async function insertArea(area: {
   const sanitizedName = sanitizeAreaName(area.name);
   await assertAreaNameAvailable(sanitizedName);
   await db.runAsync(
-    'INSERT INTO areas (id, name, type, preview_uri, latitude, longitude, created_at, synced) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
-    [id, sanitizedName, area.type ?? 'sport', area.preview_uri ?? null, area.latitude ?? null, area.longitude ?? null, now]
+    'INSERT INTO areas (id, name, type, favorite, preview_uri, latitude, longitude, created_at, synced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)',
+    [id, sanitizedName, area.type ?? 'sport', area.favorite ? 1 : 0, area.preview_uri ?? null, area.latitude ?? null, area.longitude ?? null, now]
   );
   return id;
 }
 
 export async function updateArea(
   id: string,
-  area: Partial<Pick<Area, 'name' | 'type' | 'preview_uri' | 'latitude' | 'longitude'>>
+  area: Partial<Pick<Area, 'name' | 'type' | 'favorite' | 'preview_uri' | 'latitude' | 'longitude'>>
 ): Promise<void> {
   const db = await getDatabase();
   const fields: string[] = ['synced = 0'];
@@ -56,6 +57,10 @@ export async function updateArea(
   if (area.type !== undefined) {
     fields.push('type = ?');
     values.push(area.type);
+  }
+  if (area.favorite !== undefined) {
+    fields.push('favorite = ?');
+    values.push(area.favorite ? 1 : 0);
   }
   if (area.preview_uri !== undefined) {
     fields.push('preview_uri = ?');
@@ -94,6 +99,7 @@ function mapRow(row: any): Area {
     id: row.id,
     name: row.name,
     type,
+    favorite: row.favorite === 1,
     preview_uri: row.preview_uri ?? null,
     latitude: row.latitude,
     longitude: row.longitude,

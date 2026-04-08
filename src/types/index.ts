@@ -46,11 +46,20 @@ export type IndoorColor = '' | (typeof INDOOR_COLOR_OPTIONS)[number];
 
 export type AscentStyle = 'flash' | 'redpoint' | 'onsight' | 'project' | 'toprope';
 export type AscentCategory = '' | 'training' | 'trip' | 'milestone' | 'competition';
+export type RouteStatus = '' | 'wishlist' | 'project' | 'sent';
+
+export const ROUTE_STATUS_OPTIONS: Array<{ value: RouteStatus; label: string; icon: string }> = [
+  { value: '', label: 'Bez stavu', icon: '○' },
+  { value: 'wishlist', label: 'Wishlist', icon: '⭐' },
+  { value: 'project', label: 'Projekt', icon: '🎯' },
+  { value: 'sent', label: 'Vylezeno', icon: '✅' },
+];
 
 export interface Area {
   id: string;
   name: string;
   type: RouteType;
+  favorite: boolean;
   preview_uri: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -97,6 +106,10 @@ export interface ClimbingRoute {
   rock_type: RockType;
   indoor_color: IndoorColor;
   route_date: string;
+  route_status: RouteStatus;
+  favorite: boolean;
+  last_ascent_date?: string | null;
+  ascent_count?: number;
   created_at: string;
   updated_at: string;
   synced: boolean;
@@ -197,6 +210,8 @@ export interface FilterState {
   gradeMax: string;
   gradeSystem: GradeSystem;
   minRating: number;
+  statuses: RouteStatus[];
+  favoritesOnly: boolean;
 }
 
 export type SortField = 'name' | 'grade' | 'rating' | 'updated_at';

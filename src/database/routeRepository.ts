@@ -1,6 +1,20 @@
 import { getDatabase } from './database';
 import { ClimbingRoute, FilterState, SortState, getGradeIndex } from '../types';
 
+const ROUTE_STATS_JOIN = `
+  FROM routes
+  LEFT JOIN (
+    SELECT route_id, MAX(date) AS last_ascent_date, COUNT(*) AS ascent_count
+      FROM ascents
+     GROUP BY route_id
+  ) AS route_stats ON route_stats.route_id = routes.id
+`;
+
+const ROUTE_SELECT = `
+  SELECT routes.*, route_stats.last_ascent_date, COALESCE(route_stats.ascent_count, 0) AS ascent_count
+  ${ROUTE_STATS_JOIN}
+`;
+
 function generateId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
@@ -10,13 +24,13 @@ function generateId(): string {
 
 export async function getAllRoutes(): Promise<ClimbingRoute[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<any>('SELECT * FROM routes ORDER BY updated_at DESC');
+  const rows = await db.getAllAsync<any>(`${ROUTE_SELECT} ORDER BY routes.updated_at DESC`);
   return rows.map(mapRow);
 }
 
 export async function getRouteById(id: string): Promise<ClimbingRoute | null> {
   const db = await getDatabase();
-  const row = await db.getFirstAsync<any>('SELECT * FROM routes WHERE id = ?', [id]);
+  const row = await db.getFirstAsync<any>(`${ROUTE_SELECT} WHERE routes.id = ?`, [id]);
   return row ? mapRow(row) : null;
 }
 
@@ -24,7 +38,9 @@ export async function searchRoutes(query: string): Promise<ClimbingRoute[]> {
   const db = await getDatabase();
   const like = `%${query}%`;
   const rows = await db.getAllAsync<any>(
-    'SELECT * FROM routes WHERE name LIKE ? OR description LIKE ? OR grade LIKE ? ORDER BY updated_at DESC',
+    `${ROUTE_SELECT}
+     WHERE routes.name LIKE ? OR routes.description LIKE ? OR routes.grade LIKE ?
+     ORDER BY routes.updated_at DESC`,
     [like, like, like]
   );
   return rows.map(mapRow);
@@ -41,24 +57,24 @@ export async function getFilteredRoutes(
 
   if (search.trim()) {
     const like = `%${search.trim()}%`;
-    conditions.push('(name LIKE ? OR description LIKE ? OR grade LIKE ?)');
+    conditions.push('(routes.name LIKE ? OR routes.description LIKE ? OR routes.grade LIKE ?)');
     params.push(like, like, like);
   }
 
   if (filter.types.length > 0) {
-    conditions.push(`type IN (${filter.types.map(() => '?').join(', ')})`);
+    conditions.push(`routes.type IN (${filter.types.map(() => '?').join(', ')})`);
     params.push(...filter.types);
   }
 
   if (filter.minRating > 0) {
-    conditions.push('rating >= ?');
+    conditions.push('routes.rating >= ?');
     params.push(filter.minRating);
   }
 
   if (filter.gradeMin) {
     const minIdx = getGradeIndex(filter.gradeMin, filter.gradeSystem);
     if (minIdx >= 0) {
-      conditions.push('(grade_system = ? AND grade_index >= ?)');
+      conditions.push('(routes.grade_system = ? AND routes.grade_index >= ?)');
       params.push(filter.gradeSystem, minIdx);
     }
   }
@@ -66,9 +82,18 @@ export async function getFilteredRoutes(
   if (filter.gradeMax) {
     const maxIdx = getGradeIndex(filter.gradeMax, filter.gradeSystem);
     if (maxIdx >= 0) {
-      conditions.push('(grade_system = ? AND grade_index <= ?)');
+      conditions.push('(routes.grade_system = ? AND routes.grade_index <= ?)');
       params.push(filter.gradeSystem, maxIdx);
     }
+  }
+
+  if (filter.statuses.length > 0) {
+    conditions.push(`routes.route_status IN (${filter.statuses.map(() => '?').join(', ')})`);
+    params.push(...filter.statuses);
+  }
+
+  if (filter.favoritesOnly) {
+    conditions.push('routes.favorite = 1');
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -76,14 +101,14 @@ export async function getFilteredRoutes(
   let orderBy: string;
   const dir = sort.direction === 'asc' ? 'ASC' : 'DESC';
   switch (sort.field) {
-    case 'name': orderBy = `name ${dir}`; break;
-    case 'grade': orderBy = `grade_index ${dir}`; break;
-    case 'rating': orderBy = `rating ${dir}`; break;
-    default: orderBy = `updated_at ${dir}`; break;
+    case 'name': orderBy = `routes.name ${dir}`; break;
+    case 'grade': orderBy = `routes.grade_index ${dir}`; break;
+    case 'rating': orderBy = `routes.rating ${dir}`; break;
+    default: orderBy = `routes.updated_at ${dir}`; break;
   }
 
   const rows = await db.getAllAsync<any>(
-    `SELECT * FROM routes ${where} ORDER BY ${orderBy}`,
+    `${ROUTE_SELECT} ${where} ORDER BY ${orderBy}`,
     params
   );
   return rows.map(mapRow);
@@ -95,10 +120,10 @@ export async function insertRoute(route: Omit<ClimbingRoute, 'id' | 'created_at'
   const now = new Date().toISOString();
   const gradeIdx = getGradeIndex(route.grade, route.grade_system);
   await db.runAsync(
-    `INSERT INTO routes (id, name, grade, grade_system, grade_index, type, description, rating, latitude, longitude, area_id, crag_id, sector_id, photo_uri, rock_type, indoor_color, route_date, created_at, updated_at, synced)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+    `INSERT INTO routes (id, name, grade, grade_system, grade_index, type, description, rating, latitude, longitude, area_id, crag_id, sector_id, photo_uri, rock_type, indoor_color, route_date, route_status, favorite, created_at, updated_at, synced)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     [id, route.name, route.grade, route.grade_system, gradeIdx, route.type, route.description, route.rating,
-     route.latitude, route.longitude, route.area_id, route.crag_id, route.sector_id, route.photo_uri, route.rock_type, route.indoor_color, route.route_date, now, now]
+     route.latitude, route.longitude, route.area_id, route.crag_id, route.sector_id, route.photo_uri, route.rock_type, route.indoor_color, route.route_date, route.route_status, route.favorite ? 1 : 0, now, now]
   );
   return id;
 }
@@ -128,6 +153,8 @@ export async function updateRoute(id: string, route: Partial<Omit<ClimbingRoute,
   if (route.rock_type !== undefined) { fields.push('rock_type = ?'); values.push(route.rock_type); }
   if (route.indoor_color !== undefined) { fields.push('indoor_color = ?'); values.push(route.indoor_color); }
   if (route.route_date !== undefined) { fields.push('route_date = ?'); values.push(route.route_date); }
+  if (route.route_status !== undefined) { fields.push('route_status = ?'); values.push(route.route_status); }
+  if (route.favorite !== undefined) { fields.push('favorite = ?'); values.push(route.favorite ? 1 : 0); }
 
   values.push(id);
   await db.runAsync(`UPDATE routes SET ${fields.join(', ')} WHERE id = ?`, values);
@@ -139,6 +166,10 @@ export async function deleteRoute(id: string): Promise<void> {
 }
 
 function mapRow(row: any): ClimbingRoute {
+  const routeStatus =
+    row.route_status === 'wishlist' || row.route_status === 'project' || row.route_status === 'sent'
+      ? row.route_status
+      : '';
   return {
     id: row.id,
     name: row.name,
@@ -157,6 +188,10 @@ function mapRow(row: any): ClimbingRoute {
     rock_type: row.rock_type ?? '',
     indoor_color: row.indoor_color ?? '',
     route_date: row.route_date ?? '',
+    route_status: routeStatus,
+    favorite: row.favorite === 1,
+    last_ascent_date: row.last_ascent_date ?? null,
+    ascent_count: row.ascent_count ?? 0,
     created_at: row.created_at,
     updated_at: row.updated_at,
     synced: row.synced === 1,

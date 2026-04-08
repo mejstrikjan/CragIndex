@@ -1,14 +1,15 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { View, Text, SectionList, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
+import { Alert, View, Text, SectionList, TextInput, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ClimbingRoute, FilterState, SortState } from '../types';
-import { getFilteredRoutes } from '../database/routeRepository';
+import { getFilteredRoutes, updateRoute } from '../database/routeRepository';
 import { getAllAreas } from '../database/areaRepository';
 import { RouteCard } from '../components/RouteCard';
 import { FilterSortBar } from '../components/FilterSortBar';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { colors } from '../theme/colors';
+import { formatStoredDate } from '../utils/date';
 
 const DEFAULT_FILTER: FilterState = {
   types: [],
@@ -16,6 +17,8 @@ const DEFAULT_FILTER: FilterState = {
   gradeMax: '',
   gradeSystem: 'French',
   minRating: 0,
+  statuses: [],
+  favoritesOnly: false,
 };
 
 const DEFAULT_SORT: SortState = {
@@ -65,10 +68,28 @@ export function HomeScreen() {
     setExpandedSections((current) => ({ ...current, [sectionKey]: !(current[sectionKey] ?? true) }));
   }, []);
 
+  const recentRoutes = useMemo(
+    () =>
+      [...routes]
+        .filter((route) => route.last_ascent_date)
+        .sort((left, right) => (right.last_ascent_date ?? '').localeCompare(left.last_ascent_date ?? ''))
+        .slice(0, 8),
+    [routes]
+  );
+
   const sectionSource = useMemo(
     () => buildSections(routes, areaNames, expandedSections),
     [routes, areaNames, expandedSections]
   );
+
+  const handleToggleFavorite = useCallback(async (route: ClimbingRoute) => {
+    try {
+      await updateRoute(route.id, { favorite: !route.favorite });
+      await loadRoutes();
+    } catch (error) {
+      Alert.alert('Chyba', `Nepodařilo se uložit oblíbenou cestu: ${error}`);
+    }
+  }, [loadRoutes]);
 
   useFocusEffect(
     useCallback(() => {
@@ -95,6 +116,41 @@ export function HomeScreen() {
         onFilterChange={(f) => setFilter(f)}
         onSortChange={(s) => setSort(s)}
       />
+      {recentRoutes.length > 0 ? (
+        <View style={styles.recentPanel}>
+          <View style={styles.recentHeader}>
+            <Text style={styles.recentTitle}>Naposledy lezené</Text>
+            <Text style={styles.recentMeta}>{recentRoutes.length} rychlých návratů</Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.recentList}
+          >
+            {recentRoutes.map((route) => (
+              <TouchableOpacity
+                key={route.id}
+                style={styles.recentCard}
+                onPress={() => navigation.navigate('RouteDetail', { routeId: route.id })}
+              >
+                <View style={styles.recentCardHeader}>
+                  <Text style={styles.recentCardName} numberOfLines={1}>
+                    {route.favorite ? '★ ' : ''}
+                    {route.name}
+                  </Text>
+                  <Text style={styles.recentCardGrade}>{route.grade || '?'}</Text>
+                </View>
+                <Text style={styles.recentCardArea} numberOfLines={1}>
+                  {route.area_id ? areaNames[route.area_id] ?? 'Neznámá oblast' : 'Bez oblasti'}
+                </Text>
+                <Text style={styles.recentCardDate}>
+                  Naposledy {route.last_ascent_date ? formatStoredDate(route.last_ascent_date) : 'nedávno'}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
       <SectionList
         sections={sectionSource}
         keyExtractor={(item) => item.id}
@@ -116,6 +172,8 @@ export function HomeScreen() {
           <RouteCard
             route={item}
             onPress={() => navigation.navigate('RouteDetail', { routeId: item.id })}
+            onAddAscent={() => navigation.navigate('AddAscent', { routeId: item.id })}
+            onToggleFavorite={() => handleToggleFavorite(item)}
           />
         )}
         ListEmptyComponent={
@@ -149,6 +207,70 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.border, color: colors.text,
   },
   list: { paddingBottom: 80 },
+  recentPanel: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  recentHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    marginBottom: 10,
+  },
+  recentTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  recentMeta: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  recentList: {
+    gap: 10,
+    paddingRight: 4,
+  },
+  recentCard: {
+    width: 220,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  recentCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  recentCardName: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  recentCardGrade: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primaryDark,
+  },
+  recentCardArea: {
+    marginTop: 6,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  recentCardDate: {
+    marginTop: 10,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.primaryDark,
+  },
   sectionHeader: {
     marginHorizontal: 16,
     marginTop: 10,

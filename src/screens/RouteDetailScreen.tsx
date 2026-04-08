@@ -3,8 +3,8 @@ import { View, Text, Image, ScrollView, StyleSheet, TouchableOpacity, Alert } fr
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ClimbingRoute, Ascent, ROCK_TYPE_OPTIONS } from '../types';
-import { getRouteById, deleteRoute } from '../database/routeRepository';
+import { ClimbingRoute, Ascent, ROCK_TYPE_OPTIONS, ROUTE_STATUS_OPTIONS, RouteStatus } from '../types';
+import { getRouteById, deleteRoute, updateRoute } from '../database/routeRepository';
 import { getAscentsByRoute, deleteAscent } from '../database/ascentRepository';
 import { getAreaById } from '../database/areaRepository';
 import { getCragById } from '../database/cragRepository';
@@ -14,12 +14,19 @@ import { AscentCard } from '../components/AscentCard';
 import { MapyWebView } from '../components/MapyWebView';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { colors } from '../theme/colors';
+import { formatStoredDate } from '../utils/date';
 
 const TYPE_LABELS: Record<string, string> = {
   sport: '🧗 Sport',
   boulder: '🪨 Boulder',
   trad: '⛰️ Trad',
   indoor: '🏢 Indoor',
+};
+
+const ROUTE_STATUS_ACCENTS: Record<string, string> = {
+  wishlist: '#D89C3D',
+  project: '#4F6E8F',
+  sent: '#4E8A63',
 };
 
 export function RouteDetailScreen() {
@@ -68,6 +75,32 @@ export function RouteDetailScreen() {
   const loadAscents = async () => {
     const a = await getAscentsByRoute(params.routeId);
     setAscents(a);
+  };
+
+  const handleRouteStatusChange = async (nextStatus: RouteStatus) => {
+    if (!route) {
+      return;
+    }
+
+    try {
+      await updateRoute(route.id, { route_status: nextStatus });
+      setRoute({ ...route, route_status: nextStatus });
+    } catch (error) {
+      Alert.alert('Chyba', `Nepodařilo se uložit stav cesty: ${error}`);
+    }
+  };
+
+  const handleFavoriteToggle = async () => {
+    if (!route) {
+      return;
+    }
+
+    try {
+      await updateRoute(route.id, { favorite: !route.favorite });
+      setRoute({ ...route, favorite: !route.favorite });
+    } catch (error) {
+      Alert.alert('Chyba', `Nepodařilo se uložit oblíbenou cestu: ${error}`);
+    }
   };
 
   const handleDelete = () => {
@@ -150,6 +183,41 @@ export function RouteDetailScreen() {
           <Text style={styles.description}>{route.description}</Text>
         </View>
       ) : null}
+
+      <View style={styles.section}>
+        <TouchableOpacity
+          style={[styles.favoriteChip, route.favorite && styles.favoriteChipActive]}
+          onPress={handleFavoriteToggle}
+        >
+          <Text style={[styles.favoriteChipText, route.favorite && styles.favoriteChipTextActive]}>
+            {route.favorite ? '★ V oblíbených' : '☆ Přidat do oblíbených'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Osobní stav</Text>
+        <View style={styles.statusRow}>
+          {ROUTE_STATUS_OPTIONS.map((option) => {
+            const active = route.route_status === option.value;
+            return (
+              <TouchableOpacity
+                key={option.value || 'unset-status'}
+                style={[
+                  styles.statusChip,
+                  active && styles.statusChipActive,
+                  active && option.value ? { backgroundColor: ROUTE_STATUS_ACCENTS[option.value] ?? colors.primaryDark, borderColor: ROUTE_STATUS_ACCENTS[option.value] ?? colors.primaryDark } : null,
+                ]}
+                onPress={() => handleRouteStatusChange(option.value)}
+              >
+                <Text style={[styles.statusChipText, active && styles.statusChipTextActive]}>
+                  {option.icon} {option.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
 
       {route.latitude !== null && route.longitude !== null && (
         <View style={styles.section}>
@@ -282,6 +350,42 @@ const styles = StyleSheet.create({
   coords: { fontSize: 14, color: colors.primaryDark, fontFamily: 'monospace' },
   routeMapWrap: { marginTop: 12 },
   info: { fontSize: 14, color: colors.textMuted, marginBottom: 4 },
+  favoriteChip: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
+  favoriteChipActive: {
+    backgroundColor: '#D89C3D',
+    borderColor: '#D89C3D',
+  },
+  favoriteChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textMuted,
+  },
+  favoriteChipTextActive: {
+    color: colors.textOnDark,
+  },
+  statusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  statusChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
+  statusChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primary,
+  },
+  statusChipText: { fontSize: 12, fontWeight: '700', color: colors.textMuted },
+  statusChipTextActive: { color: colors.textOnDark },
   addAscentBtn: {
     backgroundColor: colors.primary, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6,
   },
@@ -303,11 +407,5 @@ function formatRouteDate(value: string): string {
   if (!value) {
     return 'Neuvedeno';
   }
-
-  const parsed = new Date(`${value}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) {
-    return value;
-  }
-
-  return parsed.toLocaleDateString('cs-CZ');
+  return formatStoredDate(value);
 }

@@ -1,6 +1,21 @@
 import { getDatabase } from './database';
 import { Ascent, AscentCategory } from '../types';
 import { getActiveSession, refreshSessionAutoName } from './sessionRepository';
+import { getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
+
+export interface ActivityDay {
+  date: string;
+  ascentCount: number;
+}
+
+export interface ActivityAnalytics {
+  currentStreak: number;
+  longestStreak: number;
+  activeDays: number;
+  ascentsLast7Days: number;
+  ascentsLast30Days: number;
+  heatmap: ActivityDay[];
+}
 
 function generateId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -111,6 +126,83 @@ export async function getAscentCountForRoute(routeId: string): Promise<number> {
   return row?.count ?? 0;
 }
 
+export async function getActivityAnalytics(windowDays = 84): Promise<ActivityAnalytics> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ date: string; ascent_count: number }>(
+    `SELECT date, COUNT(*) as ascent_count
+       FROM ascents
+      GROUP BY date
+      ORDER BY date ASC`
+  );
+
+  const ascentCountByDate = new Map(rows.map((row) => [row.date, row.ascent_count]));
+  const activeDates = rows.map((row) => row.date);
+  const today = parseStoredDate(getTodayStoredDate());
+  const heatmapStart = new Date(today);
+  heatmapStart.setDate(heatmapStart.getDate() - (windowDays - 1));
+
+  let activeDays = 0;
+  let ascentsLast7Days = 0;
+  let ascentsLast30Days = 0;
+  const heatmap: ActivityDay[] = [];
+
+  for (let offset = 0; offset < windowDays; offset += 1) {
+    const date = new Date(heatmapStart);
+    date.setDate(heatmapStart.getDate() + offset);
+    const dateKey = toStoredDate(date);
+    const ascentCount = ascentCountByDate.get(dateKey) ?? 0;
+    heatmap.push({ date: dateKey, ascentCount });
+    if (ascentCount > 0) {
+      activeDays += 1;
+    }
+    if (offset >= windowDays - 7) {
+      ascentsLast7Days += ascentCount;
+    }
+    if (offset >= windowDays - 30) {
+      ascentsLast30Days += ascentCount;
+    }
+  }
+
+  let currentStreak = 0;
+  if (activeDates.length > 0) {
+    const lastActiveDate = parseStoredDate(activeDates[activeDates.length - 1]);
+    if (dayDifference(today, lastActiveDate) <= 1) {
+      currentStreak = 1;
+      for (let index = activeDates.length - 2; index >= 0; index -= 1) {
+        const previousDate = parseStoredDate(activeDates[index]);
+        const nextDate = parseStoredDate(activeDates[index + 1]);
+        if (dayDifference(nextDate, previousDate) !== 1) {
+          break;
+        }
+        currentStreak += 1;
+      }
+    }
+  }
+
+  let longestStreak = 0;
+  let runningStreak = 0;
+  let previousDateValue: Date | null = null;
+  activeDates.forEach((dateKey) => {
+    const currentDateValue = parseStoredDate(dateKey);
+    if (!previousDateValue || dayDifference(currentDateValue, previousDateValue) !== 1) {
+      runningStreak = 1;
+    } else {
+      runningStreak += 1;
+    }
+    longestStreak = Math.max(longestStreak, runningStreak);
+    previousDateValue = currentDateValue;
+  });
+
+  return {
+    currentStreak,
+    longestStreak,
+    activeDays,
+    ascentsLast7Days,
+    ascentsLast30Days,
+    heatmap,
+  };
+}
+
 function mapRow(row: any): Ascent {
   return {
     id: row.id,
@@ -125,4 +217,8 @@ function mapRow(row: any): Ascent {
     updated_at: row.updated_at,
     synced: row.synced === 1,
   };
+}
+
+function dayDifference(left: Date, right: Date): number {
+  return Math.round((left.getTime() - right.getTime()) / 86400000);
 }

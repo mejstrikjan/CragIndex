@@ -1,11 +1,11 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, TextInput, Keyboard, Platform } from 'react-native';
+import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, TextInput, Keyboard, Platform, ScrollView } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ascent, ClimbingRoute } from '../types';
 import { deleteAscent, getAllAscents } from '../database/ascentRepository';
-import { getRouteById } from '../database/routeRepository';
-import { endActiveSession, getActiveSessionSummary, getSuggestedSessionName, SessionSummary, startSession, updateSession } from '../database/sessionRepository';
+import { getAllRoutes, getRouteById } from '../database/routeRepository';
+import { endActiveSession, getActiveSessionSummary, getSessionAnalytics, getSuggestedSessionName, SessionAnalytics, SessionSummary, startSession, updateSession } from '../database/sessionRepository';
 import { AscentCard } from '../components/AscentCard';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { colors } from '../theme/colors';
@@ -30,7 +30,10 @@ export function LogbookScreen() {
   const [newSessionNotes, setNewSessionNotes] = useState('');
   const [suggestedSessionName, setSuggestedSessionName] = useState('');
   const [sessionModalMode, setSessionModalMode] = useState<'create' | 'edit'>('create');
+  const [endedSessionSummary, setEndedSessionSummary] = useState<SessionAnalytics | null>(null);
+  const [sessionSummaryVisible, setSessionSummaryVisible] = useState(false);
   const [sessionModalKeyboardHeight, setSessionModalKeyboardHeight] = useState(0);
+  const [quickAddRoutes, setQuickAddRoutes] = useState<ClimbingRoute[]>([]);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   useFocusEffect(
@@ -40,7 +43,7 @@ export function LogbookScreen() {
   );
 
   const loadData = async () => {
-    await Promise.all([loadAscents(), loadSession()]);
+    await Promise.all([loadAscents(), loadSession(), loadQuickAddRoutes()]);
   };
 
   const loadAscents = async () => {
@@ -66,9 +69,19 @@ export function LogbookScreen() {
     setActiveSession(session);
   };
 
+  const loadQuickAddRoutes = async () => {
+    const routes = await getAllRoutes();
+    setQuickAddRoutes(buildQuickAddRoutes(routes));
+  };
+
   const handleSessionAction = async () => {
     if (activeSession) {
       await endActiveSession();
+      const summary = await getSessionAnalytics(activeSession.id);
+      if (summary) {
+        setEndedSessionSummary(summary);
+        setSessionSummaryVisible(true);
+      }
       await loadData();
       return;
     }
@@ -180,28 +193,64 @@ export function LogbookScreen() {
     <View style={styles.container}>
       <SectionList
         ListHeaderComponent={
-          <View style={styles.sessionPanel}>
-            <View>
-              <Text style={styles.sessionPanelTitle}>
-                {activeSession ? 'Aktivní session' : 'Žádná aktivní session'}
-              </Text>
-              <Text style={styles.sessionPanelText}>
-                {activeSession
-                  ? `${activeSession.name} · ${activeSession.ascentCount} záznamů`
-                  : 'Spusťte session a nové výstupy se do ní budou řadit automaticky.'}
-              </Text>
-              {activeSession?.notes ? <Text style={styles.sessionPanelNote}>{activeSession.notes}</Text> : null}
-            </View>
-            <View style={styles.sessionActions}>
-              {activeSession ? (
-                <TouchableOpacity style={styles.sessionSecondaryButton} onPress={openEditSessionModal}>
-                  <Text style={styles.sessionSecondaryButtonText}>Upravit</Text>
+          <View>
+            <View style={styles.sessionPanel}>
+              <View>
+                <Text style={styles.sessionPanelTitle}>
+                  {activeSession ? 'Aktivní session' : 'Žádná aktivní session'}
+                </Text>
+                <Text style={styles.sessionPanelText}>
+                  {activeSession
+                    ? `${activeSession.name} · ${activeSession.ascentCount} záznamů`
+                    : 'Spusťte session a nové výstupy se do ní budou řadit automaticky.'}
+                </Text>
+                {activeSession?.notes ? <Text style={styles.sessionPanelNote}>{activeSession.notes}</Text> : null}
+              </View>
+              <View style={styles.sessionActions}>
+                {activeSession ? (
+                  <TouchableOpacity style={styles.sessionSecondaryButton} onPress={openEditSessionModal}>
+                    <Text style={styles.sessionSecondaryButtonText}>Upravit</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity style={styles.sessionButton} onPress={handleSessionAction}>
+                  <Text style={styles.sessionButtonText}>{activeSession ? 'Ukončit' : 'Spustit'}</Text>
                 </TouchableOpacity>
-              ) : null}
-              <TouchableOpacity style={styles.sessionButton} onPress={handleSessionAction}>
-                <Text style={styles.sessionButtonText}>{activeSession ? 'Ukončit' : 'Spustit'}</Text>
-              </TouchableOpacity>
+              </View>
             </View>
+            {quickAddRoutes.length > 0 ? (
+              <View style={styles.quickAddPanel}>
+                <View style={styles.quickAddHeader}>
+                  <Text style={styles.quickAddTitle}>
+                    {activeSession ? 'Rychlé přidání do session' : 'Rychlé přidání výstupu'}
+                  </Text>
+                  <Text style={styles.quickAddSubtitle}>
+                    Oblíbené a naposledy lezené cesty po ruce.
+                  </Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.quickAddList}
+                >
+                  {quickAddRoutes.map((route) => (
+                    <TouchableOpacity
+                      key={route.id}
+                      style={styles.quickAddCard}
+                      onPress={() => navigation.navigate('AddAscent', { routeId: route.id })}
+                    >
+                      <Text style={styles.quickAddCardName} numberOfLines={1}>
+                        {route.favorite ? '★ ' : ''}
+                        {route.name}
+                      </Text>
+                      <Text style={styles.quickAddCardGrade}>{route.grade || '?'} · {route.type}</Text>
+                      <Text style={styles.quickAddCardMeta}>
+                        {route.last_ascent_date ? `Naposledy ${formatStoredDate(route.last_ascent_date)}` : 'Přidat první výstup'}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            ) : null}
           </View>
         }
         sections={sections}
@@ -268,6 +317,57 @@ export function LogbookScreen() {
                 <Text style={styles.modalPrimaryButtonText}>{sessionModalMode === 'create' ? 'Spustit' : 'Uložit'}</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        visible={sessionSummaryVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setSessionSummaryVisible(false)}
+      >
+        <View style={styles.summaryOverlay}>
+          <View style={styles.summaryCard}>
+            <Text style={styles.summaryTitle}>Session dokončena</Text>
+            <Text style={styles.summaryName}>{endedSessionSummary?.session.name}</Text>
+            <View style={styles.summaryStatsRow}>
+              <View style={styles.summaryStat}>
+                <Text style={styles.summaryStatValue}>{endedSessionSummary?.session.ascentCount ?? 0}</Text>
+                <Text style={styles.summaryStatLabel}>Výstupů</Text>
+              </View>
+              <View style={styles.summaryStat}>
+                <Text style={styles.summaryStatValue}>{endedSessionSummary?.successfulAscents ?? 0}</Text>
+                <Text style={styles.summaryStatLabel}>Slezeno</Text>
+              </View>
+              <View style={styles.summaryStat}>
+                <Text style={styles.summaryStatValue}>{endedSessionSummary?.uniqueRoutes ?? 0}</Text>
+                <Text style={styles.summaryStatLabel}>Cest</Text>
+              </View>
+            </View>
+            <Text style={styles.summaryMeta}>
+              Průměrná obtížnost:{' '}
+              {endedSessionSummary?.averageGradeLabel && endedSessionSummary.averageGradeSystem
+                ? `${endedSessionSummary.averageGradeLabel} (${endedSessionSummary.averageGradeSystem})`
+                : 'nedostupná'}
+            </Text>
+            <View style={styles.summaryStyles}>
+              {endedSessionSummary
+                ? (Object.entries(endedSessionSummary.styleCounts) as Array<[keyof SessionAnalytics['styleCounts'], number]>)
+                    .filter(([, value]) => value > 0)
+                    .map(([styleKey, value]) => (
+                      <View key={styleKey} style={styles.summaryStyleChip}>
+                        <Text style={styles.summaryStyleChipText}>{styleLabel(styleKey)}: {value}</Text>
+                      </View>
+                    ))
+                : null}
+            </View>
+            <TouchableOpacity
+              style={styles.modalPrimaryButton}
+              onPress={() => setSessionSummaryVisible(false)}
+            >
+              <Text style={styles.modalPrimaryButtonText}>Zavřít</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
@@ -344,6 +444,58 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 13,
   },
+  quickAddPanel: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 4,
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  quickAddHeader: {
+    marginBottom: 10,
+  },
+  quickAddTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  quickAddSubtitle: {
+    marginTop: 4,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  quickAddList: {
+    gap: 10,
+    paddingRight: 4,
+  },
+  quickAddCard: {
+    width: 180,
+    borderRadius: 12,
+    padding: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  quickAddCardName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  quickAddCardGrade: {
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primaryDark,
+    textTransform: 'capitalize',
+  },
+  quickAddCardMeta: {
+    marginTop: 8,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
   modalOverlay: {
     flex: 1,
     backgroundColor: colors.overlay,
@@ -402,6 +554,41 @@ const styles = StyleSheet.create({
     color: colors.textOnDark,
     fontWeight: '700',
   },
+  summaryOverlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'center',
+    padding: 20,
+  },
+  summaryCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 10,
+  },
+  summaryTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
+  summaryName: { fontSize: 16, fontWeight: '700', color: colors.primaryDark },
+  summaryStatsRow: { flexDirection: 'row', gap: 10 },
+  summaryStat: {
+    flex: 1,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 12,
+    padding: 12,
+    alignItems: 'center',
+  },
+  summaryStatValue: { fontSize: 22, fontWeight: '800', color: colors.text },
+  summaryStatLabel: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+  summaryMeta: { fontSize: 13, color: colors.textMuted },
+  summaryStyles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  summaryStyleChip: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  summaryStyleChipText: { fontSize: 12, fontWeight: '700', color: colors.primaryDark },
   sectionHeader: {
     marginTop: 12,
     marginBottom: 4,
@@ -427,3 +614,31 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 18, fontWeight: '600', color: colors.textMuted },
   emptySubtext: { fontSize: 14, color: colors.textMuted, marginTop: 4, textAlign: 'center', paddingHorizontal: 40 },
 });
+
+function styleLabel(style: keyof SessionAnalytics['styleCounts']): string {
+  switch (style) {
+    case 'onsight': return 'On-sight';
+    case 'flash': return 'Flash';
+    case 'redpoint': return 'Redpoint';
+    case 'toprope': return 'Top rope';
+    case 'project': return 'Projekt';
+  }
+}
+
+function buildQuickAddRoutes(routes: ClimbingRoute[]): ClimbingRoute[] {
+  const favorites = [...routes]
+    .filter((route) => route.favorite)
+    .sort((left, right) => (right.last_ascent_date ?? '').localeCompare(left.last_ascent_date ?? ''));
+  const recent = [...routes]
+    .filter((route) => route.last_ascent_date)
+    .sort((left, right) => (right.last_ascent_date ?? '').localeCompare(left.last_ascent_date ?? ''));
+
+  const deduped = new Map<string, ClimbingRoute>();
+  [...favorites, ...recent, ...routes].forEach((route) => {
+    if (!deduped.has(route.id)) {
+      deduped.set(route.id, route);
+    }
+  });
+
+  return Array.from(deduped.values()).slice(0, 8);
+}

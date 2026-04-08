@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, Modal, ScrollView, Alert } from 'react-native';
-import { Area, Crag, RouteType, Sector } from '../types';
+import { Area, Crag, ROUTE_TYPE_OPTIONS, RouteType, Sector } from '../types';
 import { getAllAreas, insertArea } from '../database/areaRepository';
 import { getCragsByArea, getAllCrags, insertCrag } from '../database/cragRepository';
 import { getSectorsByCrag, getSectorsByArea, getAllSectors, insertSector } from '../database/sectorRepository';
@@ -16,6 +16,7 @@ interface Props {
 }
 
 type PickerLevel = 'area' | 'crag' | 'sector';
+type PickerEntity = Area | Crag | Sector;
 
 export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport', onChange }: Props) {
   const [areas, setAreas] = useState<Area[]>([]);
@@ -23,6 +24,7 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [modalLevel, setModalLevel] = useState<PickerLevel | null>(null);
   const [newName, setNewName] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [newAreaType, setNewAreaType] = useState<Area['type']>('sport');
 
   const [selectedArea, setSelectedArea] = useState<Area | null>(null);
@@ -67,6 +69,7 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
 
   const openPicker = async (level: PickerLevel) => {
     setNewName('');
+    setSearchQuery('');
     setNewAreaType('sport');
     if (level === 'area') {
       await loadAreas();
@@ -119,6 +122,7 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
           id,
           name: newName.trim(),
           type: newAreaType,
+          favorite: false,
           preview_uri: null,
           latitude: null,
           longitude: null,
@@ -142,11 +146,20 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
     }
   };
 
-  const getItems = (): { id: string; name: string }[] => {
+  const getItems = (): PickerEntity[] => {
     if (modalLevel === 'area') return areas;
     if (modalLevel === 'crag') return crags;
     return sectors;
   };
+
+  const filteredItems = useMemo(() => {
+    const needle = searchQuery.trim().toLocaleLowerCase('cs-CZ');
+    if (!needle) {
+      return getItems();
+    }
+
+    return getItems().filter((item) => item.name.toLocaleLowerCase('cs-CZ').includes(needle));
+  }, [areas, crags, sectors, modalLevel, searchQuery]);
 
   const getTitle = (): string => {
     if (modalLevel === 'area') return 'Oblast';
@@ -154,7 +167,7 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
     return 'Sektor';
   };
 
-  const handleSelect = (item: { id: string; name: string }) => {
+  const handleSelect = (item: PickerEntity) => {
     if (modalLevel === 'area') selectArea(item as Area);
     else if (modalLevel === 'crag') selectCrag(item as Crag);
     else selectSector(item as Sector);
@@ -214,17 +227,31 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>{getTitle()}</Text>
+            <TextInput
+              style={styles.searchInput}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={`${getTitle()} hledat...`}
+              placeholderTextColor={colors.textMuted}
+            />
             <ScrollView style={styles.itemList}>
-              {getItems().map((item) => (
+              {filteredItems.map((item) => (
                 <TouchableOpacity key={item.id} style={styles.item} onPress={() => handleSelect(item)}>
                   <Text style={styles.itemText}>{item.name}</Text>
+                  {getItemMeta(item) ? (
+                    <Text style={styles.itemMeta}>
+                      {getItemMeta(item)}
+                    </Text>
+                  ) : null}
                 </TouchableOpacity>
               ))}
-              {getItems().length === 0 && (
+              {filteredItems.length === 0 && (
                 <Text style={styles.emptyText}>
-                  {modalLevel === 'sector' && routeType === 'indoor'
+                  {getItems().length === 0 && modalLevel === 'sector' && routeType === 'indoor'
                     ? 'Nejdřív vyberte halu nebo oblast.'
-                    : 'Zatím žádné položky'}
+                    : searchQuery.trim()
+                      ? 'Nic neodpovídá hledání.'
+                      : 'Zatím žádné položky'}
                 </Text>
               )}
             </ScrollView>
@@ -277,12 +304,23 @@ const styles = StyleSheet.create({
     padding: 20, maxHeight: '60%',
   },
   modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 12, textAlign: 'center', color: colors.text },
+  searchInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: colors.surfaceMuted,
+    color: colors.text,
+    marginBottom: 12,
+  },
   itemList: { marginBottom: 12 },
   item: {
     paddingVertical: 12, paddingHorizontal: 16,
     borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   itemText: { fontSize: 16, color: colors.text },
+  itemMeta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   emptyText: { fontSize: 14, color: colors.textMuted, textAlign: 'center', paddingVertical: 20 },
   newRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   newInput: {
@@ -300,3 +338,11 @@ const styles = StyleSheet.create({
   },
   closeButtonText: { fontSize: 16, fontWeight: '600', color: colors.textMuted },
 });
+
+function getItemMeta(item: PickerEntity): string | null {
+  if ('type' in item) {
+    return ROUTE_TYPE_OPTIONS.find((option) => option.value === item.type)?.label ?? item.type;
+  }
+
+  return null;
+}

@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView } from 'rea
 import {
   DEFAULT_GRADE_SYSTEM_BY_TYPE,
   FilterState,
+  ROUTE_STATUS_OPTIONS,
   SortState,
   SortField,
   SortDirection,
@@ -42,7 +43,9 @@ export function FilterSortBar({ filter, sort, onFilterChange, onSortChange }: Pr
     filter.types.length +
     (filter.minRating > 0 ? 1 : 0) +
     (filter.gradeMin ? 1 : 0) +
-    (filter.gradeMax ? 1 : 0);
+    (filter.gradeMax ? 1 : 0) +
+    filter.statuses.length +
+    (filter.favoritesOnly ? 1 : 0);
 
   const toggleType = (t: RouteType) => {
     const types = filter.types.includes(t)
@@ -56,6 +59,14 @@ export function FilterSortBar({ filter, sort, onFilterChange, onSortChange }: Pr
     }
 
     onFilterChange({ ...filter, types });
+  };
+
+  const toggleStatus = (status: Exclude<(typeof ROUTE_STATUS_OPTIONS)[number]['value'], ''>) => {
+    const statuses = filter.statuses.includes(status)
+      ? filter.statuses.filter((item) => item !== status)
+      : [...filter.statuses, status];
+
+    onFilterChange({ ...filter, statuses });
   };
 
   const grades = getGradesForSystem(filter.gradeSystem);
@@ -116,6 +127,33 @@ export function FilterSortBar({ filter, sort, onFilterChange, onSortChange }: Pr
             onRate={(r) => onFilterChange({ ...filter, minRating: r === filter.minRating ? 0 : r })}
             size={24}
           />
+
+          <Text style={[styles.filterLabel, { marginTop: 10 }]}>Osobní stav</Text>
+          <View style={styles.typeRow}>
+            {ROUTE_STATUS_OPTIONS.filter((option): option is (typeof ROUTE_STATUS_OPTIONS)[number] & { value: 'wishlist' | 'project' | 'sent' } => Boolean(option.value)).map((option) => {
+              const active = filter.statuses.includes(option.value);
+              return (
+                <TouchableOpacity
+                  key={option.value}
+                  style={[styles.typeChip, active && styles.typeChipActive]}
+                  onPress={() => toggleStatus(option.value)}
+                >
+                  <Text style={[styles.typeText, active && styles.typeTextActive]}>
+                    {option.icon} {option.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <TouchableOpacity
+            style={[styles.favoriteToggle, filter.favoritesOnly && styles.favoriteToggleActive]}
+            onPress={() => onFilterChange({ ...filter, favoritesOnly: !filter.favoritesOnly })}
+          >
+            <Text style={[styles.favoriteToggleText, filter.favoritesOnly && styles.favoriteToggleTextActive]}>
+              {filter.favoritesOnly ? '★ Jen oblíbené cesty' : '☆ Jen oblíbené cesty'}
+            </Text>
+          </TouchableOpacity>
 
           <Text style={[styles.filterLabel, { marginTop: 10 }]}>Obtížnost ({filter.gradeSystem})</Text>
           <View style={styles.gradeRow}>
@@ -232,6 +270,28 @@ const styles = StyleSheet.create({
   sysText: { fontSize: 11, color: colors.textMuted },
   sysTextActive: { color: colors.textOnDark },
   systemHint: { marginTop: 6, fontSize: 11, color: colors.textMuted },
+  favoriteToggle: {
+    alignSelf: 'flex-start',
+    marginTop: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  favoriteToggleActive: {
+    backgroundColor: colors.surfaceDark,
+    borderColor: colors.surfaceDark,
+  },
+  favoriteToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textMuted,
+  },
+  favoriteToggleTextActive: {
+    color: colors.textOnDark,
+  },
   modalOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
   modalContent: {
     backgroundColor: colors.surface, borderTopLeftRadius: 16, borderTopRightRadius: 16,

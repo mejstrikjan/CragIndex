@@ -4,7 +4,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Area, ClimbingRoute, ROUTE_TYPE_OPTIONS, RouteType } from '../types';
 import { getAllRoutes } from '../database/routeRepository';
-import { getAllAreas } from '../database/areaRepository';
+import { getAllAreas, updateArea } from '../database/areaRepository';
 import { AreaChip } from '../components/AreaChip';
 import { MapyWebView } from '../components/MapyWebView';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -30,6 +30,7 @@ export function MapScreen() {
   const [areas, setAreas] = useState<Area[]>([]);
   const [selectedTypes, setSelectedTypes] = useState<RouteType[]>([]);
   const [onlyWithPreview, setOnlyWithPreview] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   useFocusEffect(
@@ -56,12 +57,15 @@ export function MapScreen() {
       if (onlyWithPreview && !area.preview_uri) {
         return false;
       }
+      if (favoritesOnly && !area.favorite) {
+        return false;
+      }
       if (selectedTypes.length === 0) {
         return true;
       }
       return selectedTypes.includes(area.type);
     });
-  }, [areas, onlyWithPreview, selectedTypes]);
+  }, [areas, favoritesOnly, onlyWithPreview, selectedTypes]);
 
   const areasWithLocation = useMemo(
     () => filteredAreas.filter((area) => area.latitude !== null && area.longitude !== null),
@@ -94,6 +98,16 @@ export function MapScreen() {
       })),
     [areasWithLocation, routesByAreaId]
   );
+
+  const handleToggleFavorite = useCallback(async (area: Area) => {
+    try {
+      await updateArea(area.id, { favorite: !area.favorite });
+      const nextAreas = await getAllAreas();
+      setAreas(nextAreas);
+    } catch (error) {
+      Alert.alert('Oblast', `Nepodařilo se uložit oblíbenou oblast: ${error}`);
+    }
+  }, []);
 
   return (
     <View style={styles.container}>
@@ -141,6 +155,14 @@ export function MapScreen() {
               {onlyWithPreview ? '✓' : '○'} Jen oblasti s ikonou
             </Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.toggleRow, favoritesOnly && styles.toggleRowActive]}
+            onPress={() => setFavoritesOnly((current) => !current)}
+          >
+            <Text style={[styles.toggleText, favoritesOnly && styles.toggleTextActive]}>
+              {favoritesOnly ? '★' : '☆'} Jen oblíbené oblasti
+            </Text>
+          </TouchableOpacity>
 
           <FlatList
             horizontal
@@ -159,6 +181,7 @@ export function MapScreen() {
                 area={item}
                 routeCount={routesByAreaId.get(item.id) ?? 0}
                 onPress={() => navigation.navigate('AddArea', { areaId: item.id })}
+                onToggleFavorite={() => handleToggleFavorite(item)}
               />
             )}
           />
@@ -203,6 +226,9 @@ export function MapScreen() {
           <Text style={styles.footerTitle}>Rychlý přehled</Text>
           <Text style={styles.footerText}>
             Oblasti s mapou: {areasWithLocation.length} / {filteredAreas.length}
+          </Text>
+          <Text style={styles.footerText}>
+            Oblíbené oblasti: {areas.filter((area) => area.favorite).length}
           </Text>
           <Text style={styles.footerText}>
             Cesty přiřazené do oblastí: {routes.filter((route) => route.area_id).length} / {routes.length}

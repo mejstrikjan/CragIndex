@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 13;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -40,6 +40,7 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       type TEXT NOT NULL DEFAULT 'sport',
+      favorite INTEGER NOT NULL DEFAULT 0,
       preview_uri TEXT,
       latitude REAL,
       longitude REAL,
@@ -89,6 +90,8 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       rock_type TEXT NOT NULL DEFAULT '',
       indoor_color TEXT NOT NULL DEFAULT '',
       route_date TEXT NOT NULL DEFAULT '',
+      route_status TEXT NOT NULL DEFAULT '',
+      favorite INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       synced INTEGER NOT NULL DEFAULT 0,
@@ -209,6 +212,37 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
 
   if (currentVersion < 10) {
     await ensureColumn(database, 'sessions', 'auto_name', 'INTEGER NOT NULL DEFAULT 0');
+  }
+
+  if (currentVersion < 11) {
+    await ensureColumn(database, 'routes', 'route_status', "TEXT NOT NULL DEFAULT ''");
+    await database.execAsync(`
+      UPDATE routes
+         SET route_status = 'sent'
+       WHERE id IN (
+         SELECT route_id
+           FROM ascents
+          WHERE success = 1
+       );
+    `);
+    await database.execAsync(`
+      UPDATE routes
+         SET route_status = 'project'
+       WHERE route_status = ''
+         AND id IN (
+           SELECT route_id
+             FROM ascents
+            GROUP BY route_id
+         );
+    `);
+  }
+
+  if (currentVersion < 12) {
+    await ensureColumn(database, 'routes', 'favorite', 'INTEGER NOT NULL DEFAULT 0');
+  }
+
+  if (currentVersion < 13) {
+    await ensureColumn(database, 'areas', 'favorite', 'INTEGER NOT NULL DEFAULT 0');
   }
 
   await database.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);

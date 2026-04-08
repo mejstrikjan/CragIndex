@@ -1,12 +1,15 @@
 import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
-import { ClimbingRoute, ROCK_TYPE_OPTIONS } from '../types';
+import { ClimbingRoute, ROCK_TYPE_OPTIONS, ROUTE_STATUS_OPTIONS } from '../types';
 import { StarRating } from './StarRating';
 import { colors } from '../theme/colors';
+import { formatStoredDate } from '../utils/date';
 
 interface Props {
   route: ClimbingRoute;
   onPress: () => void;
+  onAddAscent?: () => void;
+  onToggleFavorite?: () => void;
 }
 
 const TYPE_ICONS: Record<string, string> = {
@@ -23,8 +26,15 @@ const TYPE_ACCENTS: Record<string, string> = {
   indoor: '#4E6A8A',
 };
 
-export function RouteCard({ route, onPress }: Props) {
+const STATUS_ACCENTS: Record<string, string> = {
+  wishlist: '#D89C3D',
+  project: '#4F6E8F',
+  sent: '#4E8A63',
+};
+
+export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Props) {
   const rockTypeLabel = ROCK_TYPE_OPTIONS.find((item) => item.value === route.rock_type)?.label;
+  const routeStatus = ROUTE_STATUS_OPTIONS.find((item) => item.value === route.route_status);
   const contextualMeta =
     route.type === 'indoor'
       ? route.indoor_color
@@ -33,34 +43,67 @@ export function RouteCard({ route, onPress }: Props) {
       : route.rock_type
         ? rockTypeLabel ?? null
         : null;
+  const hasActions = Boolean(onAddAscent || onToggleFavorite);
 
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7}>
-      {route.photo_uri && (
-        <Image source={{ uri: route.photo_uri }} style={styles.photo} />
-      )}
-      <View style={styles.content}>
-        <View style={styles.header}>
-          <Text style={styles.name} numberOfLines={1}>{route.name}</Text>
-          <View style={styles.gradeBadge}>
-            <Text style={styles.gradeText}>{route.grade || '?'}</Text>
+    <View style={styles.card}>
+      <TouchableOpacity onPress={onPress} activeOpacity={0.7}>
+        {route.photo_uri && (
+          <Image source={{ uri: route.photo_uri }} style={styles.photo} />
+        )}
+        <View style={styles.content}>
+          <View style={styles.header}>
+            <Text style={styles.name} numberOfLines={1}>
+              {route.favorite ? '★ ' : ''}
+              {route.name}
+            </Text>
+            <View style={styles.gradeBadge}>
+              <Text style={styles.gradeText}>{route.grade || '?'}</Text>
+            </View>
           </View>
-        </View>
-        <View style={styles.meta}>
-          <Text style={styles.type}>{TYPE_ICONS[route.type] || ''} {route.type}</Text>
-          <StarRating rating={route.rating} size={16} readonly />
-        </View>
-        {contextualMeta ? (
-          <View style={[styles.contextBadge, { backgroundColor: TYPE_ACCENTS[route.type] ?? colors.primary }]}>
-            <Text style={styles.contextBadgeText}>{contextualMeta}</Text>
+          <View style={styles.meta}>
+            <Text style={styles.type}>{TYPE_ICONS[route.type] || ''} {route.type}</Text>
+            <StarRating rating={route.rating} size={16} readonly />
           </View>
-        ) : null}
-        {route.description ? (
-          <Text style={styles.description} numberOfLines={2}>{route.description}</Text>
-        ) : null}
-        {!route.synced && <Text style={styles.unsyncedBadge}>Nesynchro</Text>}
-      </View>
-    </TouchableOpacity>
+          {contextualMeta ? (
+            <View style={[styles.contextBadge, { backgroundColor: TYPE_ACCENTS[route.type] ?? colors.primary }]}>
+              <Text style={styles.contextBadgeText}>{contextualMeta}</Text>
+            </View>
+          ) : null}
+          {routeStatus && routeStatus.value ? (
+            <View style={[styles.contextBadge, { backgroundColor: STATUS_ACCENTS[routeStatus.value] ?? colors.primaryDark }]}>
+              <Text style={styles.contextBadgeText}>{routeStatus.icon} {routeStatus.label}</Text>
+            </View>
+          ) : null}
+          {route.last_ascent_date ? (
+            <Text style={styles.lastAscentText}>Naposledy lezená {formatStoredDate(route.last_ascent_date)}</Text>
+          ) : null}
+          {route.description ? (
+            <Text style={styles.description} numberOfLines={2}>{route.description}</Text>
+          ) : null}
+          {!route.synced && <Text style={styles.unsyncedBadge}>Nesynchro</Text>}
+        </View>
+      </TouchableOpacity>
+      {hasActions ? (
+        <View style={styles.actionRow}>
+          {onToggleFavorite ? (
+            <TouchableOpacity
+              style={[styles.actionButton, route.favorite && styles.actionButtonActive]}
+              onPress={onToggleFavorite}
+            >
+              <Text style={[styles.actionButtonText, route.favorite && styles.actionButtonTextActive]}>
+                {route.favorite ? '★ Oblíbená' : '☆ Oblíbit'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          {onAddAscent ? (
+            <TouchableOpacity style={styles.actionButtonPrimary} onPress={onAddAscent}>
+              <Text style={styles.actionButtonPrimaryText}>+ Výstup</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -93,9 +136,54 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   contextBadgeText: { color: colors.textOnDark, fontWeight: '700', fontSize: 11 },
+  lastAscentText: {
+    marginTop: 6,
+    fontSize: 12,
+    color: colors.primaryDark,
+    fontWeight: '600',
+  },
   description: { fontSize: 13, color: colors.textMuted, marginTop: 4 },
   unsyncedBadge: {
     marginTop: 6, alignSelf: 'flex-start', fontSize: 11,
     color: colors.warning, fontWeight: '600',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+  },
+  actionButton: {
+    flex: 1,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  actionButtonActive: {
+    backgroundColor: colors.surfaceDark,
+    borderColor: colors.surfaceDark,
+  },
+  actionButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textMuted,
+  },
+  actionButtonTextActive: {
+    color: colors.textOnDark,
+  },
+  actionButtonPrimary: {
+    flex: 1,
+    borderRadius: 10,
+    backgroundColor: colors.primary,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  actionButtonPrimaryText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textOnDark,
   },
 });

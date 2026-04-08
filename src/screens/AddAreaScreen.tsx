@@ -30,6 +30,7 @@ export function AddAreaScreen() {
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState('');
   const [type, setType] = useState<RouteType>('sport');
+  const [favorite, setFavorite] = useState(false);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
@@ -51,6 +52,7 @@ export function AddAreaScreen() {
         if (area) {
           setName(area.name);
           setType(area.type);
+          setFavorite(area.favorite);
           setPreviewUri(area.preview_uri);
           setLatitude(area.latitude);
           setLongitude(area.longitude);
@@ -83,6 +85,7 @@ export function AddAreaScreen() {
         await updateArea(areaId, {
           name: name.trim(),
           type,
+          favorite,
           preview_uri: previewUri,
           latitude,
           longitude,
@@ -91,6 +94,7 @@ export function AddAreaScreen() {
         await insertArea({
           name: name.trim(),
           type,
+          favorite,
           preview_uri: previewUri,
           latitude,
           longitude,
@@ -157,6 +161,15 @@ export function AddAreaScreen() {
         />
 
         <RouteTypePicker value={type} onChange={setType} label="Typ oblasti" />
+
+        <TouchableOpacity
+          style={[styles.favoriteToggle, favorite && styles.favoriteToggleActive]}
+          onPress={() => setFavorite((current) => !current)}
+        >
+          <Text style={[styles.favoriteToggleText, favorite && styles.favoriteToggleTextActive]}>
+            {favorite ? '★ Oblíbená oblast' : '☆ Přidat mezi oblíbené oblasti'}
+          </Text>
+        </TouchableOpacity>
 
         <Text style={styles.sectionTitle}>Preview ikona oblasti</Text>
         <PhotoPicker
@@ -225,6 +238,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     marginBottom: 12,
+  },
+  favoriteToggle: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 4,
+  },
+  favoriteToggleActive: {
+    backgroundColor: '#D89C3D',
+    borderColor: '#D89C3D',
+  },
+  favoriteToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textMuted,
+  },
+  favoriteToggleTextActive: {
+    color: colors.textOnDark,
   },
   saveButton: {
     backgroundColor: colors.primary,

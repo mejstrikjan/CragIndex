@@ -9,6 +9,8 @@ import {
   INDOOR_COLOR_OPTIONS,
   ROCK_TYPE_OPTIONS,
   RockType,
+  ROUTE_STATUS_OPTIONS,
+  RouteStatus,
   RouteType,
 } from '../types';
 import { insertRoute, updateRoute, getRouteById } from '../database/routeRepository';
@@ -39,6 +41,7 @@ export function AddRouteScreen() {
   const [rockType, setRockType] = useState<RockType>('');
   const [indoorColor, setIndoorColor] = useState<IndoorColor>('');
   const [routeDate, setRouteDate] = useState(getTodayStoredDate());
+  const [routeStatus, setRouteStatus] = useState<RouteStatus>('');
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [areaId, setAreaId] = useState<string | null>(null);
@@ -64,6 +67,7 @@ export function AddRouteScreen() {
         setRockType(r.rock_type);
         setIndoorColor(r.indoor_color);
         setRouteDate(r.route_date || getTodayStoredDate());
+        setRouteStatus(r.route_status);
         setLatitude(r.latitude);
         setLongitude(r.longitude);
         setAreaId(r.area_id);
@@ -133,6 +137,7 @@ export function AddRouteScreen() {
           rock_type: type === 'indoor' ? '' : rockType,
           indoor_color: type === 'indoor' ? indoorColor : '',
           route_date: routeDate,
+          route_status: routeStatus,
         });
       } else {
         await insertRoute({
@@ -151,6 +156,8 @@ export function AddRouteScreen() {
           rock_type: type === 'indoor' ? '' : rockType,
           indoor_color: type === 'indoor' ? indoorColor : '',
           route_date: routeDate,
+          route_status: routeStatus,
+          favorite: false,
         });
       }
       navigation.goBack();
@@ -302,6 +309,24 @@ export function AddRouteScreen() {
         <View style={styles.ratingRow}>
           <Text style={styles.label}>Kvalita cesty</Text>
           <StarRating rating={rating} onRate={setRating} size={32} />
+        </View>
+
+        <Text style={styles.label}>Osobní stav</Text>
+        <View style={styles.contextRow}>
+          {ROUTE_STATUS_OPTIONS.map((option) => {
+            const active = routeStatus === option.value;
+            return (
+              <TouchableOpacity
+                key={option.value || 'unset-status'}
+                style={[styles.contextChip, active && styles.contextChipActive]}
+                onPress={() => setRouteStatus(option.value)}
+              >
+                <Text style={[styles.contextChipText, active && styles.contextChipTextActive]}>
+                  {option.icon} {option.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         <Text style={styles.sectionTitle}>Popis</Text>
