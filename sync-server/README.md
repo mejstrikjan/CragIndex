@@ -139,6 +139,8 @@ After deploy:
 Notes:
 
 - the server already supports Railway `PORT`
+- on Railway the server defaults to `::` binding for dual-stack/private networking compatibility
+- the Docker image intentionally uses a Debian-based Node image instead of Alpine to avoid private DNS issues in some Railway environments
 - `railway.json` in the repo sets Dockerfile builder and `/health` healthcheck
 - `DATABASE_URL` works directly because the server also falls back to the standard platform env var
 - do not keep the default `admin@local` / `admin1234` on a public deployment
