@@ -1,12 +1,19 @@
+const TOKEN_STORAGE_KEY = 'climbapp-sync-admin-token';
+
 const state = {
+  token: window.localStorage.getItem(TOKEN_STORAGE_KEY) || '',
+  session: null,
   activeTab: 'catalog',
   summary: null,
   accounts: [],
   catalogItems: [],
+  adminUsers: [],
   accountQuery: '',
   catalogQuery: '',
+  adminUserQuery: '',
   selectedAccountId: null,
   selectedCatalogId: null,
+  selectedAdminUserId: null,
 };
 
 const elements = {};
@@ -16,24 +23,35 @@ document.addEventListener('DOMContentLoaded', () => {
   bindEvents();
   createNewCatalogEntry();
   createNewAccount();
-  refreshAll();
+  createNewAdminUser();
+  hydrateSession();
 });
 
 function cacheElements() {
-  elements.connectionBadge = document.getElementById('connection-badge');
-  elements.refreshAllButton = document.getElementById('refresh-all-button');
+  elements.authShell = document.getElementById('auth-shell');
+  elements.appShell = document.getElementById('app-shell');
+  elements.authFlashMessage = document.getElementById('auth-flash-message');
   elements.flashMessage = document.getElementById('flash-message');
+  elements.loginForm = document.getElementById('login-form');
+  elements.loginButton = document.getElementById('login-button');
+  elements.loginEmail = document.getElementById('login-email');
+  elements.loginPassword = document.getElementById('login-password');
+  elements.connectionBadge = document.getElementById('connection-badge');
+  elements.authUserBadge = document.getElementById('auth-user-badge');
+  elements.refreshAllButton = document.getElementById('refresh-all-button');
+  elements.logoutButton = document.getElementById('logout-button');
   elements.tabButtons = Array.from(document.querySelectorAll('.tab-button'));
   elements.tabPanels = {
     catalog: document.getElementById('catalog-panel'),
     accounts: document.getElementById('accounts-panel'),
+    'admin-users': document.getElementById('admin-users-panel'),
   };
-
   elements.summaryAccounts = document.getElementById('summary-accounts');
   elements.summaryCatalog = document.getElementById('summary-catalog');
   elements.summaryMutations = document.getElementById('summary-mutations');
   elements.summaryRoutes = document.getElementById('summary-routes');
-
+  elements.summaryAdminUsers = document.getElementById('summary-admin-users');
+  elements.summaryAdminUsersCard = document.getElementById('summary-admin-users-card');
   elements.catalogSearch = document.getElementById('catalog-search');
   elements.catalogTableBody = document.getElementById('catalog-table-body');
   elements.catalogNewButton = document.getElementById('catalog-new-button');
@@ -41,7 +59,6 @@ function cacheElements() {
   elements.catalogForm = document.getElementById('catalog-form');
   elements.catalogSaveButton = document.getElementById('catalog-save-button');
   elements.catalogDeleteButton = document.getElementById('catalog-delete-button');
-
   elements.accountSearch = document.getElementById('account-search');
   elements.accountTableBody = document.getElementById('account-table-body');
   elements.accountNewButton = document.getElementById('account-new-button');
@@ -51,7 +68,14 @@ function cacheElements() {
   elements.accountDeleteButton = document.getElementById('account-delete-button');
   elements.accountReadonlyHint = document.getElementById('account-readonly-hint');
   elements.accountStatGrid = document.getElementById('account-stat-grid');
-
+  elements.adminUserSearch = document.getElementById('admin-user-search');
+  elements.adminUserTableBody = document.getElementById('admin-user-table-body');
+  elements.adminUserNewButton = document.getElementById('admin-user-new-button');
+  elements.adminUserEditorTitle = document.getElementById('admin-user-editor-title');
+  elements.adminUserForm = document.getElementById('admin-user-form');
+  elements.adminUserSaveButton = document.getElementById('admin-user-save-button');
+  elements.adminUserDeleteButton = document.getElementById('admin-user-delete-button');
+  elements.adminUserStatGrid = document.getElementById('admin-user-stat-grid');
   elements.catalogFields = {
     id: document.getElementById('catalog-id'),
     source: document.getElementById('catalog-source'),
@@ -85,112 +109,230 @@ function cacheElements() {
     routeLongitude: document.getElementById('route-longitude'),
     routeAscentCount: document.getElementById('route-ascent-count'),
   };
-
   elements.accountFields = {
     userId: document.getElementById('account-user-id'),
     username: document.getElementById('account-username'),
     email: document.getElementById('account-email'),
   };
+  elements.adminUserFields = {
+    id: document.getElementById('admin-user-id'),
+    name: document.getElementById('admin-user-name'),
+    email: document.getElementById('admin-user-email'),
+    role: document.getElementById('admin-user-role'),
+    active: document.getElementById('admin-user-active'),
+    password: document.getElementById('admin-user-password'),
+  };
 }
 
 function bindEvents() {
+  elements.loginForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    handleLogin();
+  });
   elements.refreshAllButton.addEventListener('click', () => refreshAll());
+  elements.logoutButton.addEventListener('click', () => handleLogout());
   elements.catalogNewButton.addEventListener('click', () => createNewCatalogEntry());
   elements.accountNewButton.addEventListener('click', () => createNewAccount());
+  elements.adminUserNewButton.addEventListener('click', () => createNewAdminUser());
   elements.catalogDeleteButton.addEventListener('click', () => handleCatalogDelete());
   elements.accountDeleteButton.addEventListener('click', () => handleAccountDelete());
-
+  elements.adminUserDeleteButton.addEventListener('click', () => handleAdminUserDelete());
   elements.catalogSearch.addEventListener('input', (event) => {
     state.catalogQuery = event.target.value;
     renderCatalogTable();
   });
-
   elements.accountSearch.addEventListener('input', (event) => {
     state.accountQuery = event.target.value;
     renderAccountTable();
   });
-
+  elements.adminUserSearch.addEventListener('input', (event) => {
+    state.adminUserQuery = event.target.value;
+    renderAdminUserTable();
+  });
   elements.catalogForm.addEventListener('submit', (event) => {
     event.preventDefault();
     handleCatalogSave();
   });
-
   elements.accountForm.addEventListener('submit', (event) => {
     event.preventDefault();
     handleAccountSave();
   });
-
+  elements.adminUserForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    handleAdminUserSave();
+  });
   elements.tabButtons.forEach((button) => {
     button.addEventListener('click', () => switchTab(button.dataset.tab));
   });
-
   elements.catalogTableBody.addEventListener('click', (event) => {
     const button = event.target.closest('[data-catalog-id]');
     if (!button) {
       return;
     }
-    const itemId = button.dataset.catalogId;
-    const item = state.catalogItems.find((entry) => entry.id === itemId);
+    const item = state.catalogItems.find((entry) => entry.id === button.dataset.catalogId);
     if (item) {
       loadCatalogEntry(item);
     }
   });
-
   elements.accountTableBody.addEventListener('click', (event) => {
     const button = event.target.closest('[data-account-id]');
     if (!button) {
       return;
     }
-    const accountId = button.dataset.accountId;
-    const account = state.accounts.find((entry) => entry.userId === accountId);
-    if (account) {
-      loadAccount(account);
+    const item = state.accounts.find((entry) => entry.userId === button.dataset.accountId);
+    if (item) {
+      loadAccount(item);
     }
   });
+  elements.adminUserTableBody.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-admin-user-id]');
+    if (!button) {
+      return;
+    }
+    const item = state.adminUsers.find((entry) => entry.id === button.dataset.adminUserId);
+    if (item) {
+      loadAdminUser(item);
+    }
+  });
+}
+
+async function hydrateSession() {
+  if (!state.token) {
+    showLoggedOutState();
+    return;
+  }
+
+  setConnectionStatus('loading', 'Ověřuju session…');
+
+  try {
+    const response = await fetchJson('/admin/api/auth/me');
+    state.session = response.session;
+    showLoggedInState();
+    await refreshAll();
+  } catch (error) {
+    clearAuth();
+    showLoggedOutState();
+    showFlash('error', 'Přihlášení vypršelo. Přihlas se znovu.', 'auth');
+  }
+}
+
+async function handleLogin() {
+  setButtonBusy(elements.loginButton, true, 'Přihlašuji…');
+  hideFlash('auth');
+
+  try {
+    const response = await fetchJson(
+      '/admin/api/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: requiredText(elements.loginEmail, 'E-mail'),
+          password: requiredText(elements.loginPassword, 'Heslo'),
+        }),
+      },
+      { skipAuth: true }
+    );
+
+    state.token = response.session?.token || '';
+    state.session = response.session || null;
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, state.token);
+    elements.loginPassword.value = '';
+    showLoggedInState();
+    await refreshAll();
+    showFlash('success', 'Přihlášení proběhlo.', 'app');
+  } catch (error) {
+    showFlash('error', String(error), 'auth');
+  } finally {
+    setButtonBusy(elements.loginButton, false, 'Přihlásit se');
+  }
+}
+
+async function handleLogout() {
+  try {
+    if (state.token) {
+      await fetchJson('/admin/api/auth/logout', { method: 'POST' });
+    }
+  } catch (error) {
+    console.warn(error);
+  } finally {
+    clearAuth();
+    showLoggedOutState();
+    showFlash('success', 'Byl jsi odhlášen.', 'auth');
+  }
 }
 
 async function refreshAll() {
   setConnectionStatus('loading', 'Načítám data…');
 
   try {
-    const [summary, accountsResponse, catalogResponse] = await Promise.all([
-      fetchJson('/admin/api/summary'),
-      fetchJson('/admin/api/accounts'),
-      fetchJson('/admin/api/catalog/routes'),
-    ]);
+    const isAdmin = state.session?.user?.role === 'admin';
+    const requests = [fetchJson('/admin/api/summary'), fetchJson('/admin/api/catalog/routes')];
+    if (isAdmin) {
+      requests.push(fetchJson('/admin/api/accounts'));
+      requests.push(fetchJson('/admin/api/admin-users'));
+    }
 
+    const [summary, catalogResponse, accountsResponse, adminUsersResponse] = await Promise.all(requests);
     state.summary = summary;
-    state.accounts = Array.isArray(accountsResponse.items) ? accountsResponse.items : [];
     state.catalogItems = Array.isArray(catalogResponse.items) ? catalogResponse.items : [];
+    state.accounts = isAdmin && Array.isArray(accountsResponse?.items) ? accountsResponse.items : [];
+    state.adminUsers = isAdmin && Array.isArray(adminUsersResponse?.items) ? adminUsersResponse.items : [];
 
     renderSummary();
+    applyRoleVisibility();
     renderCatalogTable();
     renderAccountTable();
+    renderAdminUserTable();
     restoreSelectionAfterRefresh();
     setConnectionStatus('success', 'Server dostupný');
   } catch (error) {
     setConnectionStatus('error', 'Server nedostupný');
-    showFlash('error', String(error));
+    showFlash('error', String(error), 'app');
   }
 }
 
 function restoreSelectionAfterRefresh() {
   if (state.selectedCatalogId) {
-    const selectedItem = state.catalogItems.find((item) => item.id === state.selectedCatalogId);
-    if (selectedItem) {
-      loadCatalogEntry(selectedItem, { silent: true });
+    const item = state.catalogItems.find((entry) => entry.id === state.selectedCatalogId);
+    if (item) {
+      loadCatalogEntry(item, { silent: true });
     } else {
       createNewCatalogEntry();
     }
   }
 
   if (state.selectedAccountId) {
-    const selectedAccount = state.accounts.find((item) => item.userId === state.selectedAccountId);
-    if (selectedAccount) {
-      loadAccount(selectedAccount, { silent: true });
+    const item = state.accounts.find((entry) => entry.userId === state.selectedAccountId);
+    if (item) {
+      loadAccount(item, { silent: true });
     } else {
       createNewAccount();
     }
+  }
+
+  if (state.selectedAdminUserId) {
+    const item = state.adminUsers.find((entry) => entry.id === state.selectedAdminUserId);
+    if (item) {
+      loadAdminUser(item, { silent: true });
+    } else {
+      createNewAdminUser();
+    }
+  }
+}
+
+function applyRoleVisibility() {
+  const isAdmin = state.session?.user?.role === 'admin';
+  elements.tabButtons.forEach((button) => {
+    const requiredRole = button.dataset.role;
+    button.hidden = Boolean(requiredRole) && (!state.session || requiredRole !== state.session.user.role);
+  });
+  elements.summaryAdminUsersCard.hidden = !isAdmin;
+
+  if (!isAdmin && (state.activeTab === 'accounts' || state.activeTab === 'admin-users')) {
+    switchTab('catalog');
+  } else {
+    switchTab(state.activeTab);
   }
 }
 
@@ -200,19 +342,13 @@ function renderSummary() {
   elements.summaryCatalog.textContent = String(summary.activeRouteCount || 0);
   elements.summaryMutations.textContent = String(summary.lastMutationId || 0);
   elements.summaryRoutes.textContent = String(summary.totals?.routes || 0);
+  elements.summaryAdminUsers.textContent = String(summary.adminUserCount || 0);
 }
 
 function renderCatalogTable() {
   const items = state.catalogItems.filter((item) => matchesCatalogQuery(item, state.catalogQuery));
-
   if (items.length === 0) {
-    elements.catalogTableBody.innerHTML = `
-      <tr>
-        <td colspan="6">
-          <div class="empty-state">Žádná katalogová položka neodpovídá filtru.</div>
-        </td>
-      </tr>
-    `;
+    elements.catalogTableBody.innerHTML = emptyStateRow(6, 'Žádná katalogová položka neodpovídá filtru.');
     return;
   }
 
@@ -239,16 +375,14 @@ function renderCatalogTable() {
 }
 
 function renderAccountTable() {
-  const items = state.accounts.filter((item) => matchesAccountQuery(item, state.accountQuery));
+  if (state.session?.user?.role !== 'admin') {
+    elements.accountTableBody.innerHTML = emptyStateRow(5, 'Pro správu sync účtů je potřeba role admin.');
+    return;
+  }
 
+  const items = state.accounts.filter((item) => matchesAccountQuery(item, state.accountQuery));
   if (items.length === 0) {
-    elements.accountTableBody.innerHTML = `
-      <tr>
-        <td colspan="5">
-          <div class="empty-state">Žádný účet neodpovídá filtru.</div>
-        </td>
-      </tr>
-    `;
+    elements.accountTableBody.innerHTML = emptyStateRow(5, 'Žádný účet neodpovídá filtru.');
     return;
   }
 
@@ -273,9 +407,46 @@ function renderAccountTable() {
   `).join('');
 }
 
+function renderAdminUserTable() {
+  if (state.session?.user?.role !== 'admin') {
+    elements.adminUserTableBody.innerHTML = emptyStateRow(5, 'Pro správu admin uživatelů je potřeba role admin.');
+    return;
+  }
+
+  const items = state.adminUsers.filter((item) => matchesAdminUserQuery(item, state.adminUserQuery));
+  if (items.length === 0) {
+    elements.adminUserTableBody.innerHTML = emptyStateRow(5, 'Žádný admin uživatel neodpovídá filtru.');
+    return;
+  }
+
+  elements.adminUserTableBody.innerHTML = items.map((item) => `
+    <tr>
+      <td>
+        <span class="row-title">${escapeHtml(item.name)}</span>
+        <span class="row-subtitle">${escapeHtml(item.email)}</span>
+      </td>
+      <td>${escapeHtml(item.role)}</td>
+      <td>
+        <span class="row-title">${item.active ? 'Aktivní' : 'Neaktivní'}</span>
+        <span class="row-subtitle">${escapeHtml(formatTimestamp(item.lastSeenAt || ''))}</span>
+      </td>
+      <td>${escapeHtml(String(item.activeSessionCount || 0))}</td>
+      <td>
+        <div class="row-actions">
+          <button class="button button-ghost" type="button" data-admin-user-id="${escapeHtml(item.id)}">Upravit</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
 function switchTab(tabName) {
   state.activeTab = tabName;
   elements.tabButtons.forEach((button) => {
+    if (button.hidden) {
+      button.classList.remove('is-active');
+      return;
+    }
     button.classList.toggle('is-active', button.dataset.tab === tabName);
   });
   Object.entries(elements.tabPanels).forEach(([key, panel]) => {
@@ -288,7 +459,6 @@ function createNewCatalogEntry() {
   elements.catalogEditorTitle.textContent = 'Nová katalogová položka';
   elements.catalogForm.reset();
   elements.catalogDeleteButton.disabled = true;
-
   elements.catalogFields.source.value = 'Open Climb DB';
   elements.catalogFields.areaType.value = 'sport';
   elements.catalogFields.routeType.value = 'sport';
@@ -300,7 +470,6 @@ function loadCatalogEntry(item, options = {}) {
   state.selectedCatalogId = item.id;
   elements.catalogEditorTitle.textContent = `Úprava: ${item.route?.name || item.id}`;
   elements.catalogDeleteButton.disabled = false;
-
   elements.catalogFields.id.value = item.id || '';
   elements.catalogFields.source.value = item.source || '';
   elements.catalogFields.sourceUrl.value = item.source_url || '';
@@ -332,7 +501,6 @@ function loadCatalogEntry(item, options = {}) {
   elements.catalogFields.routeLatitude.value = toInputNumber(item.route?.latitude);
   elements.catalogFields.routeLongitude.value = toInputNumber(item.route?.longitude);
   elements.catalogFields.routeAscentCount.value = toInputNumber(item.route?.ascent_count ?? 0);
-
   if (!options.silent) {
     switchTab('catalog');
   }
@@ -358,9 +526,35 @@ function loadAccount(account, options = {}) {
   elements.accountFields.username.value = account.username || '';
   elements.accountFields.email.value = account.email || '';
   renderAccountStats(account);
-
   if (!options.silent) {
     switchTab('accounts');
+  }
+}
+
+function createNewAdminUser() {
+  state.selectedAdminUserId = null;
+  elements.adminUserEditorTitle.textContent = 'Nový admin uživatel';
+  elements.adminUserForm.reset();
+  elements.adminUserDeleteButton.disabled = true;
+  elements.adminUserFields.id.value = '';
+  elements.adminUserFields.role.value = 'admin';
+  elements.adminUserFields.active.checked = true;
+  renderAdminUserStats(null);
+}
+
+function loadAdminUser(user, options = {}) {
+  state.selectedAdminUserId = user.id;
+  elements.adminUserEditorTitle.textContent = `Úprava: ${user.name}`;
+  elements.adminUserDeleteButton.disabled = false;
+  elements.adminUserFields.id.value = user.id || '';
+  elements.adminUserFields.name.value = user.name || '';
+  elements.adminUserFields.email.value = user.email || '';
+  elements.adminUserFields.role.value = user.role || 'admin';
+  elements.adminUserFields.active.checked = Boolean(user.active);
+  elements.adminUserFields.password.value = '';
+  renderAdminUserStats(user);
+  if (!options.silent) {
+    switchTab('admin-users');
   }
 }
 
@@ -370,12 +564,9 @@ function renderAccountStats(account) {
     ascents: 0,
     sessions: 0,
     areas: 0,
-    crags: 0,
     sectors: 0,
     tombstones: 0,
-    totalRecords: 0,
   };
-
   const cards = [
     ['Cesty', summary.routes || 0],
     ['Výstupy', summary.ascents || 0],
@@ -384,13 +575,23 @@ function renderAccountStats(account) {
     ['Sektory', summary.sectors || 0],
     ['Tombstones', summary.tombstones || 0],
   ];
+  elements.accountStatGrid.innerHTML = renderStatCards(cards);
+}
 
-  elements.accountStatGrid.innerHTML = cards.map(([label, value]) => `
-    <article class="mini-stat">
-      <p class="mini-stat-label">${escapeHtml(label)}</p>
-      <p class="mini-stat-value">${escapeHtml(String(value))}</p>
-    </article>
-  `).join('');
+function renderAdminUserStats(user) {
+  const summary = user || {
+    role: 'admin',
+    activeSessionCount: 0,
+    active: true,
+    lastSeenAt: null,
+  };
+  const cards = [
+    ['Role', summary.role || 'admin'],
+    ['Sessiony', summary.activeSessionCount || 0],
+    ['Stav', summary.active ? 'Aktivní' : 'Neaktivní'],
+    ['Poslední aktivita', formatTimestamp(summary.lastSeenAt || '')],
+  ];
+  elements.adminUserStatGrid.innerHTML = renderStatCards(cards);
 }
 
 async function handleCatalogSave() {
@@ -409,13 +610,12 @@ async function handleCatalogSave() {
     );
 
     await refreshAll();
-    const savedItem = response.item;
-    if (savedItem) {
-      loadCatalogEntry(savedItem);
+    if (response.item) {
+      loadCatalogEntry(response.item);
     }
-    showFlash('success', `Katalogová položka "${savedItem?.route?.name || savedItem?.id || ''}" byla uložená.`);
+    showFlash('success', `Katalogová položka "${response.item?.route?.name || response.item?.id || ''}" byla uložená.`, 'app');
   } catch (error) {
-    showFlash('error', String(error));
+    showFlash('error', String(error), 'app');
   } finally {
     setButtonBusy(elements.catalogSaveButton, false, 'Uložit položku');
   }
@@ -425,9 +625,7 @@ async function handleCatalogDelete() {
   if (!state.selectedCatalogId) {
     return;
   }
-
-  const confirmed = window.confirm(`Opravdu smazat katalogovou položku "${state.selectedCatalogId}"?`);
-  if (!confirmed) {
+  if (!window.confirm(`Opravdu smazat katalogovou položku "${state.selectedCatalogId}"?`)) {
     return;
   }
 
@@ -435,14 +633,12 @@ async function handleCatalogDelete() {
 
   try {
     const deletedId = state.selectedCatalogId;
-    await fetchJson(`/admin/api/catalog/routes/${encodeURIComponent(deletedId)}`, {
-      method: 'DELETE',
-    });
+    await fetchJson(`/admin/api/catalog/routes/${encodeURIComponent(deletedId)}`, { method: 'DELETE' });
     createNewCatalogEntry();
     await refreshAll();
-    showFlash('success', `Katalogová položka "${deletedId}" byla smazaná.`);
+    showFlash('success', `Katalogová položka "${deletedId}" byla smazaná.`, 'app');
   } catch (error) {
-    showFlash('error', String(error));
+    showFlash('error', String(error), 'app');
   } finally {
     setButtonBusy(elements.catalogDeleteButton, false, 'Smazat položku');
   }
@@ -475,9 +671,9 @@ async function handleAccountSave() {
       tombstones: 0,
     };
     loadAccount(savedAccount);
-    showFlash('success', `Účet "${response.account?.id || payload.userId}" byl uložený.`);
+    showFlash('success', `Účet "${response.account?.id || payload.userId}" byl uložený.`, 'app');
   } catch (error) {
-    showFlash('error', String(error));
+    showFlash('error', String(error), 'app');
   } finally {
     setButtonBusy(elements.accountSaveButton, false, 'Uložit účet');
   }
@@ -487,11 +683,7 @@ async function handleAccountDelete() {
   if (!state.selectedAccountId) {
     return;
   }
-
-  const confirmed = window.confirm(
-    `Opravdu smazat účet "${state.selectedAccountId}" a všechna jeho sync data?`
-  );
-  if (!confirmed) {
+  if (!window.confirm(`Opravdu smazat účet "${state.selectedAccountId}" a všechna jeho sync data?`)) {
     return;
   }
 
@@ -499,16 +691,65 @@ async function handleAccountDelete() {
 
   try {
     const deletedId = state.selectedAccountId;
-    await fetchJson(`/admin/api/accounts/${encodeURIComponent(deletedId)}`, {
-      method: 'DELETE',
-    });
+    await fetchJson(`/admin/api/accounts/${encodeURIComponent(deletedId)}`, { method: 'DELETE' });
     createNewAccount();
     await refreshAll();
-    showFlash('success', `Účet "${deletedId}" a jeho data byly smazané.`);
+    showFlash('success', `Účet "${deletedId}" a jeho data byly smazané.`, 'app');
   } catch (error) {
-    showFlash('error', String(error));
+    showFlash('error', String(error), 'app');
   } finally {
     setButtonBusy(elements.accountDeleteButton, false, 'Smazat účet i data');
+  }
+}
+
+async function handleAdminUserSave() {
+  setButtonBusy(elements.adminUserSaveButton, true, 'Ukládám…');
+
+  try {
+    const payload = buildAdminUserPayload();
+    const isEditing = Boolean(state.selectedAdminUserId);
+    const response = await fetchJson(
+      isEditing ? `/admin/api/admin-users/${encodeURIComponent(state.selectedAdminUserId)}` : '/admin/api/admin-users',
+      {
+        method: isEditing ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    );
+
+    await refreshAll();
+    const savedUser = response.user ? state.adminUsers.find((item) => item.id === response.user.id) || response.user : null;
+    if (savedUser) {
+      loadAdminUser(savedUser);
+    }
+    showFlash('success', `Admin uživatel "${response.user?.email || ''}" byl uložený.`, 'app');
+  } catch (error) {
+    showFlash('error', String(error), 'app');
+  } finally {
+    setButtonBusy(elements.adminUserSaveButton, false, 'Uložit admina');
+  }
+}
+
+async function handleAdminUserDelete() {
+  if (!state.selectedAdminUserId) {
+    return;
+  }
+  if (!window.confirm(`Opravdu smazat admin uživatele "${state.selectedAdminUserId}"?`)) {
+    return;
+  }
+
+  setButtonBusy(elements.adminUserDeleteButton, true, 'Mažu…');
+
+  try {
+    const deletedId = state.selectedAdminUserId;
+    await fetchJson(`/admin/api/admin-users/${encodeURIComponent(deletedId)}`, { method: 'DELETE' });
+    createNewAdminUser();
+    await refreshAll();
+    showFlash('success', `Admin uživatel "${deletedId}" byl smazaný.`, 'app');
+  } catch (error) {
+    showFlash('error', String(error), 'app');
+  } finally {
+    setButtonBusy(elements.adminUserDeleteButton, false, 'Smazat admina');
   }
 }
 
@@ -564,29 +805,38 @@ function buildAccountPayload() {
   };
 }
 
+function buildAdminUserPayload() {
+  const isEditing = Boolean(state.selectedAdminUserId);
+  const payload = {
+    name: requiredText(elements.adminUserFields.name, 'Jméno'),
+    email: requiredText(elements.adminUserFields.email, 'E-mail'),
+    role: requiredText(elements.adminUserFields.role, 'Role'),
+    active: Boolean(elements.adminUserFields.active.checked),
+  };
+
+  const password = readText(elements.adminUserFields.password);
+  if (!isEditing || password) {
+    payload.password = isEditing ? password : requiredText(elements.adminUserFields.password, 'Heslo');
+  }
+
+  return payload;
+}
+
 function buildOptionalLocationGroup(fields) {
   const id = readText(fields.id);
   const name = readText(fields.name);
   const latitude = readNumber(fields.latitude);
   const longitude = readNumber(fields.longitude);
-
   if (!id && !name && latitude === null && longitude === null) {
     return null;
   }
-
-  return {
-    id,
-    name,
-    latitude,
-    longitude,
-  };
+  return { id, name, latitude, longitude };
 }
 
 function matchesCatalogQuery(item, query) {
   if (!query.trim()) {
     return true;
   }
-
   const needle = query.trim().toLowerCase();
   const haystack = [
     item.id,
@@ -604,7 +854,6 @@ function matchesCatalogQuery(item, query) {
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
-
   return haystack.includes(needle);
 }
 
@@ -612,54 +861,115 @@ function matchesAccountQuery(item, query) {
   if (!query.trim()) {
     return true;
   }
-
   const needle = query.trim().toLowerCase();
-  const haystack = [item.userId, item.username, item.email].filter(Boolean).join(' ').toLowerCase();
-  return haystack.includes(needle);
+  return [item.userId, item.username, item.email].filter(Boolean).join(' ').toLowerCase().includes(needle);
+}
+
+function matchesAdminUserQuery(item, query) {
+  if (!query.trim()) {
+    return true;
+  }
+  const needle = query.trim().toLowerCase();
+  return [item.name, item.email, item.role].filter(Boolean).join(' ').toLowerCase().includes(needle);
+}
+
+function showLoggedOutState() {
+  state.session = null;
+  elements.authShell.hidden = false;
+  elements.appShell.hidden = true;
+  elements.authUserBadge.textContent = 'Nepřihlášen';
+  elements.loginEmail.focus();
+}
+
+function showLoggedInState() {
+  elements.authShell.hidden = true;
+  elements.appShell.hidden = false;
+  elements.authUserBadge.textContent = `${state.session?.user?.name || ''} · ${state.session?.user?.role || ''}`;
+  hideFlash('auth');
+}
+
+function clearAuth() {
+  state.token = '';
+  state.session = null;
+  window.localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
 function setConnectionStatus(kind, text) {
   elements.connectionBadge.textContent = text;
   elements.connectionBadge.className = 'badge';
-
   if (kind === 'success') {
     elements.connectionBadge.classList.add('badge-success');
     return;
   }
-
   if (kind === 'error') {
     elements.connectionBadge.classList.add('badge-danger');
     return;
   }
-
   elements.connectionBadge.classList.add('badge-muted');
 }
 
-function showFlash(kind, message) {
-  elements.flashMessage.hidden = false;
-  elements.flashMessage.textContent = message;
-  elements.flashMessage.className = `flash-message ${kind === 'error' ? 'is-error' : 'is-success'}`;
+function showFlash(kind, message, target = 'app') {
+  const element = target === 'auth' ? elements.authFlashMessage : elements.flashMessage;
+  element.hidden = false;
+  element.textContent = message;
+  element.className = `flash-message ${kind === 'error' ? 'is-error' : 'is-success'}`;
+}
+
+function hideFlash(target = 'app') {
+  const element = target === 'auth' ? elements.authFlashMessage : elements.flashMessage;
+  element.hidden = true;
+  element.textContent = '';
 }
 
 function setButtonBusy(button, isBusy, busyLabel) {
   if (!button.dataset.defaultLabel) {
     button.dataset.defaultLabel = button.textContent;
   }
-
   button.disabled = isBusy;
   button.textContent = isBusy ? busyLabel : button.dataset.defaultLabel;
 }
 
-async function fetchJson(url, options = {}) {
-  const response = await fetch(url, options);
+async function fetchJson(url, options = {}, { skipAuth = false } = {}) {
+  const headers = new Headers(options.headers || {});
+  if (!skipAuth && state.token) {
+    headers.set('Authorization', `Bearer ${state.token}`);
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    headers,
+  });
   const text = await response.text();
   const payload = text ? JSON.parse(text) : {};
 
   if (!response.ok) {
+    if (response.status === 401 && !skipAuth) {
+      clearAuth();
+      showLoggedOutState();
+    }
     throw new Error(payload.message || `HTTP ${response.status}`);
   }
 
   return payload;
+}
+
+function renderStatCards(cards) {
+  return cards.map(([label, value]) => `
+    <article class="mini-stat">
+      <p class="mini-stat-label">${escapeHtml(String(label))}</p>
+      <p class="mini-stat-value">${escapeHtml(String(value))}</p>
+    </article>
+  `).join('');
+}
+
+function emptyStateRow(colspan, text) {
+  return `
+    <tr>
+      <td colspan="${colspan}">
+        <div class="empty-state">${escapeHtml(text)}</div>
+      </td>
+    </tr>
+  `;
 }
 
 function requiredText(input, label) {
@@ -681,7 +991,7 @@ function readNumber(input) {
   }
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) {
-    throw new Error(`Pole "${input.previousElementSibling?.textContent || input.id}" musí být číslo.`);
+    throw new Error(`Pole "${input.id}" musí být číslo.`);
   }
   return parsed;
 }
@@ -693,7 +1003,7 @@ function readInteger(input) {
   }
   const parsed = Number(value);
   if (!Number.isInteger(parsed)) {
-    throw new Error(`Pole "${input.previousElementSibling?.textContent || input.id}" musí být celé číslo.`);
+    throw new Error(`Pole "${input.id}" musí být celé číslo.`);
   }
   return parsed;
 }
@@ -706,12 +1016,10 @@ function formatTimestamp(value) {
   if (!value) {
     return '—';
   }
-
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) {
     return value;
   }
-
   return parsed.toLocaleString('cs-CZ');
 }
 

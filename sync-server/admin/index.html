@@ -7,18 +7,44 @@
     <link rel="stylesheet" href="/admin/styles.css" />
   </head>
   <body>
-    <div class="shell">
+    <section id="auth-shell" class="auth-shell">
+      <article class="auth-card">
+        <p class="eyebrow">Lokální sync server</p>
+        <h1>Admin PostgreSQL databáze</h1>
+        <p class="hero-copy">
+          Přihlášení do jednoduchého adminu pro správu otevřené databáze tras, sync účtů a admin rolí.
+        </p>
+        <p id="auth-flash-message" class="flash-message" hidden></p>
+        <form id="login-form" class="form-layout auth-form">
+          <label class="field">
+            <span>E-mail</span>
+            <input id="login-email" type="email" autocomplete="username" required />
+          </label>
+          <label class="field">
+            <span>Heslo</span>
+            <input id="login-password" type="password" autocomplete="current-password" required />
+          </label>
+          <button id="login-button" class="button button-primary" type="submit">Přihlásit se</button>
+        </form>
+      </article>
+    </section>
+
+    <div id="app-shell" class="shell" hidden>
       <header class="hero">
         <div>
           <p class="eyebrow">Lokální sync server</p>
           <h1>Admin otevřené databáze a účtů</h1>
           <p class="hero-copy">
-            Jednoduchá správa veřejného katalogu tras a sync účtů přímo nad lokálním JSON backendem.
+            Správa veřejného katalogu tras, sync účtů a admin uživatelů přímo nad lokálním PostgreSQL backendem.
           </p>
         </div>
         <div class="hero-actions">
           <span id="connection-badge" class="badge badge-muted">Načítám…</span>
-          <button id="refresh-all-button" class="button button-primary" type="button">Obnovit data</button>
+          <span id="auth-user-badge" class="badge badge-muted">Nepřihlášen</span>
+          <div class="hero-button-row">
+            <button id="refresh-all-button" class="button button-primary" type="button">Obnovit data</button>
+            <button id="logout-button" class="button button-secondary" type="button">Odhlásit</button>
+          </div>
         </div>
       </header>
 
@@ -39,11 +65,16 @@
           <p class="summary-label">Lokální sync routes</p>
           <p id="summary-routes" class="summary-value">0</p>
         </article>
+        <article id="summary-admin-users-card" class="summary-card">
+          <p class="summary-label">Admin uživatelé</p>
+          <p id="summary-admin-users" class="summary-value">0</p>
+        </article>
       </section>
 
       <nav class="tabs">
         <button class="tab-button is-active" data-tab="catalog" type="button">Otevřená databáze</button>
-        <button class="tab-button" data-tab="accounts" type="button">Uživatelské účty</button>
+        <button class="tab-button" data-tab="accounts" data-role="admin" type="button">Uživatelské účty</button>
+        <button class="tab-button" data-tab="admin-users" data-role="admin" type="button">Admin uživatelé</button>
       </nav>
 
       <p id="flash-message" class="flash-message" hidden></p>
@@ -341,6 +372,99 @@
               <div class="form-actions">
                 <button id="account-save-button" class="button button-primary" type="submit">Uložit účet</button>
                 <button id="account-delete-button" class="button button-danger" type="button" disabled>Smazat účet i data</button>
+              </div>
+            </form>
+          </article>
+        </div>
+      </section>
+
+      <section id="admin-users-panel" class="tab-panel">
+        <div class="workspace">
+          <article class="card list-card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Admin uživatelé</p>
+                <h2>Role a přístupy</h2>
+              </div>
+              <button id="admin-user-new-button" class="button button-secondary" type="button">Nový admin</button>
+            </div>
+            <div class="toolbar">
+              <input id="admin-user-search" class="search-input" type="search" placeholder="Hledat podle e-mailu, jména nebo role" />
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Uživatel</th>
+                    <th>Role</th>
+                    <th>Stav</th>
+                    <th>Sessiony</th>
+                    <th>Akce</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-user-table-body"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card editor-card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Editor admin uživatele</p>
+                <h2 id="admin-user-editor-title">Nový admin uživatel</h2>
+              </div>
+            </div>
+
+            <form id="admin-user-form" class="form-layout">
+              <section class="form-section">
+                <h3>Profil</h3>
+                <label class="field">
+                  <span>ID admin uživatele</span>
+                  <input id="admin-user-id" type="text" readonly />
+                </label>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Jméno</span>
+                    <input id="admin-user-name" type="text" required />
+                  </label>
+                  <label class="field">
+                    <span>E-mail</span>
+                    <input id="admin-user-email" type="email" required />
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Role</span>
+                    <select id="admin-user-role">
+                      <option value="admin">Admin</option>
+                      <option value="editor">Editor</option>
+                    </select>
+                  </label>
+                  <label class="field checkbox-field">
+                    <span>Stav</span>
+                    <label class="toggle">
+                      <input id="admin-user-active" type="checkbox" checked />
+                      <span>Aktivní účet</span>
+                    </label>
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Heslo</span>
+                  <input id="admin-user-password" type="password" autocomplete="new-password" />
+                </label>
+                <p id="admin-user-password-hint" class="hint">
+                  U existujícího účtu nech pole prázdné, pokud nechceš měnit heslo.
+                </p>
+              </section>
+
+              <section class="form-section">
+                <h3>Aktivita</h3>
+                <div id="admin-user-stat-grid" class="mini-stat-grid"></div>
+              </section>
+
+              <div class="form-actions">
+                <button id="admin-user-save-button" class="button button-primary" type="submit">Uložit admina</button>
+                <button id="admin-user-delete-button" class="button button-danger" type="button" disabled>Smazat admina</button>
               </div>
             </form>
           </article>

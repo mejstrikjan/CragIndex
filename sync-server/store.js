@@ -1,12 +1,13 @@
-const fs = require('node:fs/promises');
-const path = require('node:path');
 const { ENTITY_NAMES } = require('./contracts');
-
-const DATA_DIR = path.join(__dirname, 'data');
-const STORE_FILE_PATH = path.join(DATA_DIR, 'store.json');
-
-let storeCache = null;
-let mutationQueue = Promise.resolve();
+const {
+  DEFAULT_DATABASE_URL,
+  getLastMutationId,
+  getSchemaVersion,
+  nextMutationId,
+  query,
+  resetDatabase,
+  withTransaction,
+} = require('./db');
 
 class SyncRequestError extends Error {
   constructor(message, statusCode = 400) {
@@ -16,81 +17,53 @@ class SyncRequestError extends Error {
   }
 }
 
-function createEmptyStore() {
-  return {
-    schemaVersion: 1,
-    lastMutationId: 0,
-    entities: Object.fromEntries(ENTITY_NAMES.map((entityName) => [entityName, {}])),
-    appliedMutations: {},
-  };
-}
-
 function cloneValue(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-async function ensureStoreLoaded() {
-  if (storeCache) {
-    return storeCache;
-  }
-
-  await fs.mkdir(DATA_DIR, { recursive: true });
-
-  try {
-    const raw = await fs.readFile(STORE_FILE_PATH, 'utf8');
-    storeCache = normalizeLoadedStore(JSON.parse(raw));
-  } catch (error) {
-    if (error && error.code !== 'ENOENT') {
-      throw error;
-    }
-    storeCache = createEmptyStore();
-    await persistStore(storeCache);
-  }
-
-  return storeCache;
-}
-
-function normalizeLoadedStore(store) {
-  const normalized = createEmptyStore();
-  normalized.schemaVersion = store.schemaVersion || 1;
-  normalized.lastMutationId = Number(store.lastMutationId || 0);
-  normalized.appliedMutations = store.appliedMutations || {};
-
-  for (const entityName of ENTITY_NAMES) {
-    normalized.entities[entityName] = store.entities?.[entityName] || {};
-  }
-
-  return normalized;
-}
-
-async function persistStore(store) {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(STORE_FILE_PATH, JSON.stringify(store, null, 2), 'utf8');
-}
-
-function enqueueMutation(task) {
-  const nextTask = mutationQueue.then(task, task);
-  mutationQueue = nextTask.then(
-    () => undefined,
-    () => undefined
-  );
-  return nextTask;
-}
-
 async function readStoreSnapshot() {
-  await mutationQueue;
-  const store = await ensureStoreLoaded();
-  return cloneValue(store);
+  const [schemaVersion, lastMutationId, recordResult, mutationResult] = await Promise.all([
+    getSchemaVersion(),
+    getLastMutationId(),
+    query(
+      `
+        SELECT entity_name, id, user_id, record_json, deleted_at, server_updated_at, version, last_mutation_id, client_mutation_id
+        FROM sync_records
+        ORDER BY entity_name, user_id, id
+      `
+    ),
+    query(
+      `
+        SELECT user_id, client_mutation_id, response_json
+        FROM applied_mutations
+        ORDER BY user_id, client_mutation_id
+      `
+    ),
+  ]);
+
+  const store = {
+    schemaVersion,
+    lastMutationId,
+    entities: Object.fromEntries(ENTITY_NAMES.map((entityName) => [entityName, {}])),
+    appliedMutations: {},
+  };
+
+  recordResult.rows.forEach((row) => {
+    store.entities[row.entity_name][row.id] = mapSyncRecordRow(row);
+  });
+
+  mutationResult.rows.forEach((row) => {
+    store.appliedMutations[buildAppliedMutationKey(row.user_id, row.client_mutation_id)] = row.response_json;
+  });
+
+  return store;
 }
 
 async function resetStore() {
-  return enqueueMutation(async () => {
-    storeCache = createEmptyStore();
-    await persistStore(storeCache);
-    return {
-      storeFilePath: STORE_FILE_PATH,
-    };
-  });
+  const result = await resetDatabase();
+  return {
+    target: result.databaseUrl,
+  };
 }
 
 async function applyPushBatch({ userId, mutations }) {
@@ -101,35 +74,30 @@ async function applyPushBatch({ userId, mutations }) {
     throw new SyncRequestError('Body field "mutations" must be an array.');
   }
 
-  return enqueueMutation(async () => {
-    const store = await ensureStoreLoaded();
-    const applied = [];
-    let changed = false;
+  const normalizedUserId = userId.trim();
 
-    mutations.forEach((mutation, index) => {
-      const { response, didChange } = applySingleMutation({
-        store,
-        userId,
-        mutation,
+  return withTransaction(async (client) => {
+    const applied = [];
+
+    for (let index = 0; index < mutations.length; index += 1) {
+      const response = await applySingleMutation({
+        client,
+        userId: normalizedUserId,
+        mutation: mutations[index],
         mutationIndex: index,
       });
       applied.push(response);
-      changed = changed || didChange;
-    });
-
-    if (changed) {
-      await persistStore(store);
     }
 
     return {
       appliedAt: new Date().toISOString(),
       applied,
-      userId,
+      userId: normalizedUserId,
     };
   });
 }
 
-function applySingleMutation({ store, userId, mutation, mutationIndex }) {
+async function applySingleMutation({ client, userId, mutation, mutationIndex }) {
   if (!mutation || typeof mutation !== 'object') {
     throw new SyncRequestError(`Mutation at index ${mutationIndex} must be an object.`);
   }
@@ -146,15 +114,20 @@ function applySingleMutation({ store, userId, mutation, mutationIndex }) {
       : null;
 
   if (clientMutationId) {
-    const appliedKey = buildAppliedMutationKey(userId, clientMutationId);
-    const previous = store.appliedMutations[appliedKey];
+    const duplicateResult = await client.query(
+      `
+        SELECT response_json
+        FROM applied_mutations
+        WHERE user_id = $1 AND client_mutation_id = $2
+      `,
+      [userId, clientMutationId]
+    );
+
+    const previous = duplicateResult.rows[0]?.response_json;
     if (previous) {
       return {
-        didChange: false,
-        response: {
-          ...previous,
-          duplicate: true,
-        },
+        ...previous,
+        duplicate: true,
       };
     }
   }
@@ -163,73 +136,83 @@ function applySingleMutation({ store, userId, mutation, mutationIndex }) {
   if (entityName === 'user_profile' && id !== userId) {
     throw new SyncRequestError('User profile mutation id must match request userId.');
   }
-  const entityStore = store.entities[entityName];
-  const previousRecord = entityStore[id] || null;
-  const now = new Date().toISOString();
-  const nextMutationId = store.lastMutationId + 1;
 
-  let storedRecord;
+  const previousRecord = await getSyncRecord(client, entityName, userId, id);
+  const now = new Date().toISOString();
+  const mutationId = await nextMutationId(client);
+
+  let recordJson;
+  let deletedAt;
   let status;
 
   if (operation === 'delete') {
-    storedRecord = {
-      entity: entityName,
-      id,
-      userId,
-      record: null,
-      deletedAt: now,
-      serverUpdatedAt: now,
-      version: (previousRecord?.version || 0) + 1,
-      lastMutationId: nextMutationId,
-      clientMutationId,
-    };
+    recordJson = null;
+    deletedAt = now;
     status = previousRecord ? 'deleted' : 'tombstone_created';
   } else {
-    const nextRecord = normalizeIncomingRecord({
+    recordJson = normalizeIncomingRecord({
       previousRecord,
       mutation,
       now,
       entityName,
       userId,
     });
-    storedRecord = {
-      entity: entityName,
-      id,
-      userId,
-      record: nextRecord,
-      deletedAt: null,
-      serverUpdatedAt: now,
-      version: (previousRecord?.version || 0) + 1,
-      lastMutationId: nextMutationId,
-      clientMutationId,
-    };
+    deletedAt = null;
     status = previousRecord ? 'updated' : 'created';
   }
 
-  entityStore[id] = storedRecord;
-  store.lastMutationId = nextMutationId;
+  const version = Number(previousRecord?.version || 0) + 1;
+
+  await client.query(
+    `
+      INSERT INTO sync_records (
+        entity_name,
+        id,
+        user_id,
+        record_json,
+        deleted_at,
+        server_updated_at,
+        version,
+        last_mutation_id,
+        client_mutation_id
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      ON CONFLICT (entity_name, id, user_id)
+      DO UPDATE SET
+        record_json = EXCLUDED.record_json,
+        deleted_at = EXCLUDED.deleted_at,
+        server_updated_at = EXCLUDED.server_updated_at,
+        version = EXCLUDED.version,
+        last_mutation_id = EXCLUDED.last_mutation_id,
+        client_mutation_id = EXCLUDED.client_mutation_id
+    `,
+    [entityName, id, userId, recordJson, deletedAt, now, version, mutationId, clientMutationId]
+  );
 
   const response = {
     entity: entityName,
     id,
     operation,
     status,
-    version: storedRecord.version,
-    server_updated_at: storedRecord.serverUpdatedAt,
-    deleted_at: storedRecord.deletedAt,
-    last_mutation_id: storedRecord.lastMutationId,
+    version,
+    server_updated_at: now,
+    deleted_at: deletedAt,
+    last_mutation_id: mutationId,
     client_mutation_id: clientMutationId,
     duplicate: false,
   };
 
   if (clientMutationId) {
-    store.appliedMutations[buildAppliedMutationKey(userId, clientMutationId)] = response;
+    await client.query(
+      `
+        INSERT INTO applied_mutations (user_id, client_mutation_id, response_json)
+        VALUES ($1, $2, $3)
+      `,
+      [userId, clientMutationId, response]
+    );
   }
 
-  return {
-    didChange: true,
-    response,
-  };
+  return response;
 }
 
 async function upsertAccount({ userId, username, email }) {
@@ -243,49 +226,72 @@ async function upsertAccount({ userId, username, email }) {
     throw new SyncRequestError('Account email must be a non-empty string.');
   }
 
-  return enqueueMutation(async () => {
-    const store = await ensureStoreLoaded();
-    const now = new Date().toISOString();
-    const previousRecord = store.entities.user_profile[userId] || null;
-    const nextMutationId = store.lastMutationId + 1;
+  const normalizedUserId = userId.trim();
 
-    store.entities.user_profile[userId] = {
-      entity: 'user_profile',
-      id: userId,
-      userId,
-      record: {
-        id: userId,
-        username: username.trim(),
-        email: email.trim().toLowerCase(),
-        created_at: previousRecord?.record?.created_at || now,
-        updated_at: now,
-        synced: true,
-        user_id: userId,
-      },
-      deletedAt: null,
-      serverUpdatedAt: now,
-      version: (previousRecord?.version || 0) + 1,
-      lastMutationId: nextMutationId,
-      clientMutationId: null,
+  return withTransaction(async (client) => {
+    const now = new Date().toISOString();
+    const previousRecord = await getSyncRecord(client, 'user_profile', normalizedUserId, normalizedUserId);
+    const mutationId = await nextMutationId(client);
+    const accountRecord = {
+      id: normalizedUserId,
+      username: username.trim(),
+      email: email.trim().toLowerCase(),
+      created_at: previousRecord?.record_json?.created_at || now,
+      updated_at: now,
+      synced: true,
+      user_id: normalizedUserId,
     };
 
-    store.lastMutationId = nextMutationId;
-    await persistStore(store);
+    await client.query(
+      `
+        INSERT INTO sync_records (
+          entity_name,
+          id,
+          user_id,
+          record_json,
+          deleted_at,
+          server_updated_at,
+          version,
+          last_mutation_id,
+          client_mutation_id
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL)
+        ON CONFLICT (entity_name, id, user_id)
+        DO UPDATE SET
+          record_json = EXCLUDED.record_json,
+          deleted_at = NULL,
+          server_updated_at = EXCLUDED.server_updated_at,
+          version = EXCLUDED.version,
+          last_mutation_id = EXCLUDED.last_mutation_id,
+          client_mutation_id = NULL
+      `,
+      [
+        'user_profile',
+        normalizedUserId,
+        normalizedUserId,
+        accountRecord,
+        null,
+        now,
+        Number(previousRecord?.version || 0) + 1,
+        mutationId,
+      ]
+    );
 
-    return cloneValue(store.entities.user_profile[userId].record);
+    return cloneValue(accountRecord);
   });
 }
 
 async function getAccount(userId) {
-  await mutationQueue;
-  const store = await ensureStoreLoaded();
-  const account = store.entities.user_profile[userId];
-  return account?.record ? cloneValue(account.record) : null;
+  if (typeof userId !== 'string' || !userId.trim()) {
+    return null;
+  }
+
+  const record = await getSyncRecord(null, 'user_profile', userId.trim(), userId.trim());
+  return record?.record_json ? cloneValue(record.record_json) : null;
 }
 
 async function listAccounts() {
-  await mutationQueue;
-  const store = await ensureStoreLoaded();
+  const store = await readStoreSnapshot();
   return buildAccountSummaries(store);
 }
 
@@ -294,39 +300,43 @@ async function deleteAccountCascade(userId) {
     throw new SyncRequestError('Account userId must be a non-empty string.');
   }
 
-  return enqueueMutation(async () => {
-    const normalizedUserId = userId.trim();
-    const store = await ensureStoreLoaded();
-    const summaryBeforeDelete = buildAccountSummary(store, normalizedUserId);
+  const normalizedUserId = userId.trim();
 
-    if (!summaryBeforeDelete.exists) {
+  return withTransaction(async (client) => {
+    const recordsResult = await client.query(
+      `
+        SELECT entity_name, id, deleted_at
+        FROM sync_records
+        WHERE user_id = $1
+      `,
+      [normalizedUserId]
+    );
+
+    if (recordsResult.rowCount === 0) {
       throw new SyncRequestError(`Account "${normalizedUserId}" was not found.`, 404);
     }
 
-    let removedRecords = 0;
+    const removedRecords = recordsResult.rowCount;
 
-    for (const entityName of ENTITY_NAMES) {
-      for (const [recordId, record] of Object.entries(store.entities[entityName])) {
-        if (record.userId === normalizedUserId) {
-          delete store.entities[entityName][recordId];
-          removedRecords += 1;
-        }
-      }
-    }
+    const mutationResult = await client.query(
+      `
+        DELETE FROM applied_mutations
+        WHERE user_id = $1
+      `,
+      [normalizedUserId]
+    );
 
-    let removedMutationKeys = 0;
-    for (const mutationKey of Object.keys(store.appliedMutations)) {
-      if (mutationKey.startsWith(`${normalizedUserId}:`)) {
-        delete store.appliedMutations[mutationKey];
-        removedMutationKeys += 1;
-      }
-    }
-
-    await persistStore(store);
+    await client.query(
+      `
+        DELETE FROM sync_records
+        WHERE user_id = $1
+      `,
+      [normalizedUserId]
+    );
 
     return {
       deletedAt: new Date().toISOString(),
-      removedMutationKeys,
+      removedMutationKeys: mutationResult.rowCount,
       removedRecords,
       userId: normalizedUserId,
     };
@@ -340,7 +350,7 @@ function normalizeIncomingRecord({ previousRecord, mutation, now, entityName, us
 
   const incoming = cloneValue(mutation.record);
   const id = resolveMutationId(mutation, 'upsert', -1);
-  const existing = previousRecord?.record || null;
+  const existing = previousRecord?.record_json || null;
 
   incoming.id = id;
   incoming.synced = true;
@@ -378,63 +388,86 @@ function buildAppliedMutationKey(userId, clientMutationId) {
   return `${userId}:${clientMutationId}`;
 }
 
-function buildPullResponse({ store, userId, cursor, since }) {
-  const changes = Object.fromEntries(
-    ENTITY_NAMES.map((entityName) => [entityName, []])
-  );
-
+async function buildPullResponse({ userId, cursor, since }) {
+  const changes = Object.fromEntries(ENTITY_NAMES.map((entityName) => [entityName, []]));
   let maxServerTimestamp = since || null;
 
-  ENTITY_NAMES.forEach((entityName) => {
-    const entityChanges = Object.values(store.entities[entityName])
-      .filter((record) => record.userId === userId)
-      .filter((record) => shouldIncludeRecord(record, cursor, since))
-      .sort(compareRecordsForPull)
-      .map((record) => {
-        if (!maxServerTimestamp || record.serverUpdatedAt > maxServerTimestamp) {
-          maxServerTimestamp = record.serverUpdatedAt;
-        }
+  for (const entityName of ENTITY_NAMES) {
+    const { rows } = await query(
+      `
+        SELECT id, version, server_updated_at, deleted_at, record_json, last_mutation_id
+        FROM sync_records
+        WHERE user_id = $1
+          AND entity_name = $2
+          AND (
+            ($3::BIGINT IS NOT NULL AND last_mutation_id > $3)
+            OR ($3::BIGINT IS NULL AND $4::TIMESTAMPTZ IS NOT NULL AND server_updated_at > $4)
+            OR ($3::BIGINT IS NULL AND $4::TIMESTAMPTZ IS NULL)
+          )
+        ORDER BY last_mutation_id ASC, server_updated_at ASC, id ASC
+      `,
+      [userId, entityName, cursor, since]
+    );
 
-        return {
-          id: record.id,
-          version: record.version,
-          server_updated_at: record.serverUpdatedAt,
-          deleted_at: record.deletedAt,
-          record: record.record,
-        };
-      });
+    changes[entityName] = rows.map((row) => {
+      const serverUpdatedAt = toIsoString(row.server_updated_at);
+      if (!maxServerTimestamp || serverUpdatedAt > maxServerTimestamp) {
+        maxServerTimestamp = serverUpdatedAt;
+      }
 
-    changes[entityName] = entityChanges;
-  });
+      return {
+        id: row.id,
+        version: row.version,
+        server_updated_at: serverUpdatedAt,
+        deleted_at: toIsoString(row.deleted_at),
+        record: row.record_json,
+      };
+    });
+  }
 
   return {
     userId,
-    cursor: store.lastMutationId,
+    cursor: await getLastMutationId(),
     next_since: maxServerTimestamp,
     changes,
   };
 }
 
-function shouldIncludeRecord(record, cursor, since) {
-  if (typeof cursor === 'number' && Number.isFinite(cursor)) {
-    return record.lastMutationId > cursor;
-  }
+async function getSyncRecord(client, entityName, userId, id) {
+  const executor = client || { query };
+  const result = await executor.query(
+    `
+      SELECT entity_name, id, user_id, record_json, deleted_at, server_updated_at, version, last_mutation_id, client_mutation_id
+      FROM sync_records
+      WHERE entity_name = $1 AND user_id = $2 AND id = $3
+    `,
+    [entityName, userId, id]
+  );
 
-  if (typeof since === 'string' && since) {
-    return record.serverUpdatedAt > since;
-  }
-
-  return true;
+  return result.rows[0] || null;
 }
 
-function compareRecordsForPull(left, right) {
-  if (left.lastMutationId !== right.lastMutationId) {
-    return left.lastMutationId - right.lastMutationId;
+function mapSyncRecordRow(row) {
+  return {
+    entity: row.entity_name,
+    id: row.id,
+    userId: row.user_id,
+    record: row.record_json,
+    deletedAt: toIsoString(row.deleted_at),
+    serverUpdatedAt: toIsoString(row.server_updated_at),
+    version: Number(row.version),
+    lastMutationId: Number(row.last_mutation_id),
+    clientMutationId: row.client_mutation_id || null,
+  };
+}
+
+function toIsoString(value) {
+  if (!value) {
+    return null;
   }
-  if (left.serverUpdatedAt !== right.serverUpdatedAt) {
-    return left.serverUpdatedAt.localeCompare(right.serverUpdatedAt);
-  }
-  return left.id.localeCompare(right.id);
+
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
 }
 
 function buildAccountSummaries(store) {
@@ -514,7 +547,7 @@ function buildAccountSummary(store, userId) {
 }
 
 module.exports = {
-  STORE_FILE_PATH,
+  STORE_FILE_PATH: DEFAULT_DATABASE_URL,
   SyncRequestError,
   applyPushBatch,
   buildPullResponse,

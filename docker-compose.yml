@@ -1,4 +1,23 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: climbapp-sync-postgres
+    ports:
+      - "${SYNC_POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: "${SYNC_POSTGRES_DB:-climbapp_sync}"
+      POSTGRES_USER: "${SYNC_POSTGRES_USER:-climbapp}"
+      POSTGRES_PASSWORD: "${SYNC_POSTGRES_PASSWORD:-climbapp}"
+    volumes:
+      - sync-server-postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
   sync-server:
     build:
       context: ./sync-server
@@ -8,8 +27,18 @@ services:
     environment:
       SYNC_SERVER_HOST: "0.0.0.0"
       SYNC_SERVER_PORT: "4000"
+      SYNC_DATABASE_URL: "postgres://${SYNC_POSTGRES_USER:-climbapp}:${SYNC_POSTGRES_PASSWORD:-climbapp}@postgres:5432/${SYNC_POSTGRES_DB:-climbapp_sync}"
+      SYNC_ADMIN_EMAIL: "${SYNC_ADMIN_EMAIL:-admin@local}"
+      SYNC_ADMIN_PASSWORD: "${SYNC_ADMIN_PASSWORD:-admin1234}"
+      SYNC_ADMIN_NAME: "${SYNC_ADMIN_NAME:-Local Admin}"
+      SYNC_SERVER_LEGACY_STORE_PATH: "/app/legacy-data/store.json"
+      SYNC_SERVER_LEGACY_CATALOG_PATH: "/app/legacy-public-route-library.json"
     volumes:
-      - ./sync-server/data:/app/data
+      - ./sync-server/data:/app/legacy-data:ro
+      - ./sync-server/public-route-library.json:/app/legacy-public-route-library.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"]
@@ -17,3 +46,6 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+
+volumes:
+  sync-server-postgres-data:

@@ -1,0 +1,719 @@
+class CatalogValidationError extends Error {
+  constructor(message, statusCode = 400) {
+    super(message);
+    this.name = 'CatalogValidationError';
+    this.statusCode = statusCode;
+  }
+}
+
+function cloneValue(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function buildCatalogSelectQuery(whereClause = '') {
+  return `
+    SELECT
+      route.id,
+      route.route_id,
+      route.source,
+      route.source_url,
+      route.name AS route_name,
+      route.grade,
+      route.grade_system,
+      route.grade_index,
+      route.type AS route_type,
+      route.description,
+      route.rating,
+      route.latitude AS route_latitude,
+      route.longitude AS route_longitude,
+      route.photo_uri,
+      route.rock_type,
+      route.indoor_color,
+      route.route_date,
+      route.route_status,
+      route.favorite AS route_favorite,
+      route.last_ascent_date,
+      route.ascent_count,
+      route.created_at AS route_created_at,
+      route.updated_at AS route_updated_at,
+      route.synced AS route_synced,
+      area.id AS area_id,
+      area.name AS area_name,
+      area.type AS area_type,
+      area.favorite AS area_favorite,
+      area.preview_uri AS area_preview_uri,
+      area.latitude AS area_latitude,
+      area.longitude AS area_longitude,
+      area.created_at AS area_created_at,
+      area.updated_at AS area_updated_at,
+      area.synced AS area_synced,
+      crag.id AS crag_id,
+      crag.name AS crag_name,
+      crag.latitude AS crag_latitude,
+      crag.longitude AS crag_longitude,
+      crag.created_at AS crag_created_at,
+      crag.updated_at AS crag_updated_at,
+      crag.synced AS crag_synced,
+      sector.id AS sector_id,
+      sector.name AS sector_name,
+      sector.latitude AS sector_latitude,
+      sector.longitude AS sector_longitude,
+      sector.created_at AS sector_created_at,
+      sector.updated_at AS sector_updated_at,
+      sector.synced AS sector_synced
+    FROM catalog_routes route
+    INNER JOIN catalog_areas area ON area.id = route.area_id
+    LEFT JOIN catalog_crags crag ON crag.id = route.crag_id
+    LEFT JOIN catalog_sectors sector ON sector.id = route.sector_id
+    ${whereClause}
+  `;
+}
+
+function mapCatalogRow(row) {
+  const area = {
+    id: row.area_id,
+    name: row.area_name,
+    type: row.area_type,
+    favorite: Boolean(row.area_favorite),
+    preview_uri: row.area_preview_uri || null,
+    latitude: toNullableNumber(row.area_latitude),
+    longitude: toNullableNumber(row.area_longitude),
+    created_at: toIsoString(row.area_created_at),
+    updated_at: toIsoString(row.area_updated_at),
+    synced: Boolean(row.area_synced),
+  };
+
+  const crag = row.crag_id
+    ? {
+        id: row.crag_id,
+        name: row.crag_name,
+        area_id: row.area_id,
+        latitude: toNullableNumber(row.crag_latitude),
+        longitude: toNullableNumber(row.crag_longitude),
+        created_at: toIsoString(row.crag_created_at),
+        updated_at: toIsoString(row.crag_updated_at),
+        synced: Boolean(row.crag_synced),
+      }
+    : null;
+
+  const sector = row.sector_id
+    ? {
+        id: row.sector_id,
+        name: row.sector_name,
+        area_id: row.area_id,
+        crag_id: row.crag_id || null,
+        latitude: toNullableNumber(row.sector_latitude),
+        longitude: toNullableNumber(row.sector_longitude),
+        created_at: toIsoString(row.sector_created_at),
+        updated_at: toIsoString(row.sector_updated_at),
+        synced: Boolean(row.sector_synced),
+      }
+    : null;
+
+  return {
+    id: row.id,
+    source: row.source,
+    source_url: row.source_url,
+    area,
+    crag,
+    sector,
+    route: {
+      id: row.route_id,
+      name: row.route_name,
+      grade: row.grade || '',
+      grade_system: row.grade_system || '',
+      grade_index: toNullableInteger(row.grade_index),
+      type: row.route_type,
+      description: row.description || '',
+      rating: toNullableInteger(row.rating),
+      latitude: toNullableNumber(row.route_latitude),
+      longitude: toNullableNumber(row.route_longitude),
+      area_id: row.area_id,
+      crag_id: row.crag_id || null,
+      sector_id: row.sector_id || null,
+      photo_uri: row.photo_uri || null,
+      rock_type: row.rock_type || '',
+      indoor_color: row.indoor_color || '',
+      route_date: toDateText(row.route_date),
+      route_status: row.route_status || '',
+      favorite: Boolean(row.route_favorite),
+      last_ascent_date: toDateText(row.last_ascent_date),
+      ascent_count: toNonNegativeInteger(row.ascent_count),
+      created_at: toIsoString(row.route_created_at),
+      updated_at: toIsoString(row.route_updated_at),
+      synced: Boolean(row.route_synced),
+    },
+  };
+}
+
+async function upsertCatalogEntry(client, input, existingItem = null, requestedExistingId = null) {
+  const normalizedRequestedId =
+    typeof requestedExistingId === 'string' && requestedExistingId.trim() ? requestedExistingId.trim() : null;
+  const normalized = normalizeCatalogEntry(input, existingItem, normalizedRequestedId);
+
+  const duplicateResult = await client.query(
+    `
+      SELECT id
+      FROM catalog_routes
+      WHERE id = $1 AND ($2::TEXT IS NULL OR id <> $2)
+    `,
+    [normalized.id, normalizedRequestedId]
+  );
+
+  if (duplicateResult.rowCount > 0) {
+    throw new CatalogValidationError(`Catalog route "${normalized.id}" already exists.`);
+  }
+
+  await client.query(
+    `
+      INSERT INTO catalog_areas (
+        id,
+        name,
+        type,
+        favorite,
+        preview_uri,
+        latitude,
+        longitude,
+        created_at,
+        updated_at,
+        synced
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      ON CONFLICT (id)
+      DO UPDATE SET
+        name = EXCLUDED.name,
+        type = EXCLUDED.type,
+        favorite = EXCLUDED.favorite,
+        preview_uri = EXCLUDED.preview_uri,
+        latitude = EXCLUDED.latitude,
+        longitude = EXCLUDED.longitude,
+        updated_at = EXCLUDED.updated_at,
+        synced = EXCLUDED.synced
+    `,
+    [
+      normalized.area.id,
+      normalized.area.name,
+      normalized.area.type,
+      normalized.area.favorite,
+      normalized.area.preview_uri,
+      normalized.area.latitude,
+      normalized.area.longitude,
+      normalized.area.created_at,
+      normalized.area.updated_at,
+      normalized.area.synced,
+    ]
+  );
+
+  if (normalized.crag) {
+    await client.query(
+      `
+        INSERT INTO catalog_crags (
+          id,
+          area_id,
+          name,
+          latitude,
+          longitude,
+          created_at,
+          updated_at,
+          synced
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        ON CONFLICT (id)
+        DO UPDATE SET
+          area_id = EXCLUDED.area_id,
+          name = EXCLUDED.name,
+          latitude = EXCLUDED.latitude,
+          longitude = EXCLUDED.longitude,
+          updated_at = EXCLUDED.updated_at,
+          synced = EXCLUDED.synced
+      `,
+      [
+        normalized.crag.id,
+        normalized.crag.area_id,
+        normalized.crag.name,
+        normalized.crag.latitude,
+        normalized.crag.longitude,
+        normalized.crag.created_at,
+        normalized.crag.updated_at,
+        normalized.crag.synced,
+      ]
+    );
+  }
+
+  if (normalized.sector) {
+    await client.query(
+      `
+        INSERT INTO catalog_sectors (
+          id,
+          area_id,
+          crag_id,
+          name,
+          latitude,
+          longitude,
+          created_at,
+          updated_at,
+          synced
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        ON CONFLICT (id)
+        DO UPDATE SET
+          area_id = EXCLUDED.area_id,
+          crag_id = EXCLUDED.crag_id,
+          name = EXCLUDED.name,
+          latitude = EXCLUDED.latitude,
+          longitude = EXCLUDED.longitude,
+          updated_at = EXCLUDED.updated_at,
+          synced = EXCLUDED.synced
+      `,
+      [
+        normalized.sector.id,
+        normalized.sector.area_id,
+        normalized.sector.crag_id,
+        normalized.sector.name,
+        normalized.sector.latitude,
+        normalized.sector.longitude,
+        normalized.sector.created_at,
+        normalized.sector.updated_at,
+        normalized.sector.synced,
+      ]
+    );
+  }
+
+  await client.query(
+    `
+      INSERT INTO catalog_routes (
+        id,
+        route_id,
+        source,
+        source_url,
+        area_id,
+        crag_id,
+        sector_id,
+        name,
+        grade,
+        grade_system,
+        grade_index,
+        type,
+        description,
+        rating,
+        latitude,
+        longitude,
+        photo_uri,
+        rock_type,
+        indoor_color,
+        route_date,
+        route_status,
+        favorite,
+        last_ascent_date,
+        ascent_count,
+        created_at,
+        updated_at,
+        synced
+      )
+      VALUES (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+        $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27
+      )
+      ON CONFLICT (id)
+      DO UPDATE SET
+        route_id = EXCLUDED.route_id,
+        source = EXCLUDED.source,
+        source_url = EXCLUDED.source_url,
+        area_id = EXCLUDED.area_id,
+        crag_id = EXCLUDED.crag_id,
+        sector_id = EXCLUDED.sector_id,
+        name = EXCLUDED.name,
+        grade = EXCLUDED.grade,
+        grade_system = EXCLUDED.grade_system,
+        grade_index = EXCLUDED.grade_index,
+        type = EXCLUDED.type,
+        description = EXCLUDED.description,
+        rating = EXCLUDED.rating,
+        latitude = EXCLUDED.latitude,
+        longitude = EXCLUDED.longitude,
+        photo_uri = EXCLUDED.photo_uri,
+        rock_type = EXCLUDED.rock_type,
+        indoor_color = EXCLUDED.indoor_color,
+        route_date = EXCLUDED.route_date,
+        route_status = EXCLUDED.route_status,
+        favorite = EXCLUDED.favorite,
+        last_ascent_date = EXCLUDED.last_ascent_date,
+        ascent_count = EXCLUDED.ascent_count,
+        updated_at = EXCLUDED.updated_at,
+        synced = EXCLUDED.synced
+    `,
+    [
+      normalized.id,
+      normalized.route.id,
+      normalized.source,
+      normalized.source_url,
+      normalized.area.id,
+      normalized.crag?.id || null,
+      normalized.sector?.id || null,
+      normalized.route.name,
+      normalized.route.grade,
+      normalized.route.grade_system,
+      normalized.route.grade_index,
+      normalized.route.type,
+      normalized.route.description,
+      normalized.route.rating,
+      normalized.route.latitude,
+      normalized.route.longitude,
+      normalized.route.photo_uri,
+      normalized.route.rock_type,
+      normalized.route.indoor_color,
+      normalized.route.route_date,
+      normalized.route.route_status,
+      normalized.route.favorite,
+      normalized.route.last_ascent_date,
+      normalized.route.ascent_count,
+      normalized.route.created_at,
+      normalized.route.updated_at,
+      normalized.route.synced,
+    ]
+  );
+
+  if (normalizedRequestedId && normalizedRequestedId !== normalized.id) {
+    await client.query(`DELETE FROM catalog_routes WHERE id = $1`, [normalizedRequestedId]);
+  }
+
+  await cleanupCatalogOrphans(client, {
+    areaIds: [existingItem?.area?.id],
+    cragIds: [existingItem?.crag?.id],
+    sectorIds: [existingItem?.sector?.id],
+  });
+
+  return cloneValue(normalized);
+}
+
+async function cleanupCatalogOrphans(client, { areaIds = [], cragIds = [], sectorIds = [] } = {}) {
+  const normalizedSectorIds = uniqueIds(sectorIds);
+  const normalizedCragIds = uniqueIds(cragIds);
+  const normalizedAreaIds = uniqueIds(areaIds);
+
+  for (const sectorId of normalizedSectorIds) {
+    await client.query(
+      `
+        DELETE FROM catalog_sectors
+        WHERE id = $1
+          AND NOT EXISTS (
+            SELECT 1 FROM catalog_routes WHERE sector_id = $1
+          )
+      `,
+      [sectorId]
+    );
+  }
+
+  for (const cragId of normalizedCragIds) {
+    await client.query(
+      `
+        DELETE FROM catalog_crags
+        WHERE id = $1
+          AND NOT EXISTS (
+            SELECT 1 FROM catalog_routes WHERE crag_id = $1
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM catalog_sectors WHERE crag_id = $1
+          )
+      `,
+      [cragId]
+    );
+  }
+
+  for (const areaId of normalizedAreaIds) {
+    await client.query(
+      `
+        DELETE FROM catalog_areas
+        WHERE id = $1
+          AND NOT EXISTS (
+            SELECT 1 FROM catalog_routes WHERE area_id = $1
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM catalog_crags WHERE area_id = $1
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM catalog_sectors WHERE area_id = $1
+          )
+      `,
+      [areaId]
+    );
+  }
+}
+
+function normalizeCatalogEntry(input, existingItem, requestedExistingId) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new CatalogValidationError('Catalog route body must be an object.');
+  }
+
+  const now = new Date().toISOString();
+  const existing = existingItem || null;
+  const areaRaw = ensureRecordObject(input.area, 'Catalog route area');
+  const routeRaw = ensureRecordObject(input.route, 'Catalog route route');
+  const cragRaw = normalizeOptionalRecord(input.crag);
+  const sectorRaw = normalizeOptionalRecord(input.sector);
+
+  const areaName = requireNonEmptyText(areaRaw.name, 'Area name');
+  const areaType = requireNonEmptyText(areaRaw.type, 'Area type');
+  const routeName = requireNonEmptyText(routeRaw.name, 'Route name');
+  const routeType = normalizeText(routeRaw.type) || normalizeText(existing?.route?.type) || areaType;
+
+  const entryId =
+    normalizeId(input.id) ||
+    normalizeId(existing?.id) ||
+    normalizeId(requestedExistingId) ||
+    `open-${toSlug(areaName)}-${toSlug(routeName)}`;
+
+  const areaId = normalizeId(areaRaw.id) || normalizeId(existing?.area?.id) || `open-area-${toSlug(areaName)}`;
+  const cragId =
+    cragRaw && hasMeaningfulRecord(cragRaw)
+      ? normalizeId(cragRaw.id) || normalizeId(existing?.crag?.id) || `open-crag-${toSlug(cragRaw.name)}`
+      : null;
+  const sectorId =
+    sectorRaw && hasMeaningfulRecord(sectorRaw)
+      ? normalizeId(sectorRaw.id) || normalizeId(existing?.sector?.id) || `open-sector-${toSlug(sectorRaw.name)}`
+      : null;
+
+  const area = {
+    id: areaId,
+    name: areaName,
+    type: areaType,
+    favorite: Boolean(areaRaw.favorite ?? existing?.area?.favorite ?? false),
+    preview_uri: normalizeNullableText(areaRaw.preview_uri, existing?.area?.preview_uri),
+    latitude: normalizeNullableNumber(areaRaw.latitude, existing?.area?.latitude),
+    longitude: normalizeNullableNumber(areaRaw.longitude, existing?.area?.longitude),
+    created_at: normalizeText(areaRaw.created_at) || existing?.area?.created_at || now,
+    updated_at: now,
+    synced: true,
+  };
+
+  const crag =
+    cragId && cragRaw && hasMeaningfulRecord(cragRaw)
+      ? {
+          id: cragId,
+          name: requireNonEmptyText(cragRaw.name, 'Crag name'),
+          area_id: area.id,
+          latitude: normalizeNullableNumber(cragRaw.latitude, existing?.crag?.latitude),
+          longitude: normalizeNullableNumber(cragRaw.longitude, existing?.crag?.longitude),
+          created_at: normalizeText(cragRaw.created_at) || existing?.crag?.created_at || now,
+          updated_at: now,
+          synced: true,
+        }
+      : null;
+
+  const sector =
+    sectorId && sectorRaw && hasMeaningfulRecord(sectorRaw)
+      ? {
+          id: sectorId,
+          name: requireNonEmptyText(sectorRaw.name, 'Sector name'),
+          crag_id: crag?.id || null,
+          area_id: area.id,
+          latitude: normalizeNullableNumber(sectorRaw.latitude, existing?.sector?.latitude),
+          longitude: normalizeNullableNumber(sectorRaw.longitude, existing?.sector?.longitude),
+          created_at: normalizeText(sectorRaw.created_at) || existing?.sector?.created_at || now,
+          updated_at: now,
+          synced: true,
+        }
+      : null;
+
+  const route = {
+    id: normalizeId(routeRaw.id) || normalizeId(existing?.route?.id) || `open-route-${toSlug(routeName)}`,
+    name: routeName,
+    grade: normalizeText(routeRaw.grade) || normalizeText(existing?.route?.grade) || '',
+    grade_system: normalizeText(routeRaw.grade_system) || normalizeText(existing?.route?.grade_system) || '',
+    grade_index: normalizeNullableInteger(routeRaw.grade_index, existing?.route?.grade_index),
+    type: routeType,
+    description: normalizeText(routeRaw.description) || normalizeText(existing?.route?.description) || '',
+    rating: normalizeNullableInteger(routeRaw.rating, existing?.route?.rating),
+    latitude: normalizeNullableNumber(routeRaw.latitude, existing?.route?.latitude),
+    longitude: normalizeNullableNumber(routeRaw.longitude, existing?.route?.longitude),
+    area_id: area.id,
+    crag_id: crag?.id || null,
+    sector_id: sector?.id || null,
+    photo_uri: normalizeNullableText(routeRaw.photo_uri, existing?.route?.photo_uri),
+    rock_type: normalizeText(routeRaw.rock_type) || normalizeText(existing?.route?.rock_type) || '',
+    indoor_color: normalizeText(routeRaw.indoor_color) || normalizeText(existing?.route?.indoor_color) || '',
+    route_date: normalizeNullableDate(routeRaw.route_date, existing?.route?.route_date || now.slice(0, 10)),
+    route_status: normalizeText(routeRaw.route_status) || normalizeText(existing?.route?.route_status) || '',
+    favorite: Boolean(routeRaw.favorite ?? existing?.route?.favorite ?? false),
+    last_ascent_date: normalizeNullableDate(routeRaw.last_ascent_date, existing?.route?.last_ascent_date),
+    ascent_count: normalizeNonNegativeInteger(routeRaw.ascent_count, existing?.route?.ascent_count),
+    created_at: normalizeText(routeRaw.created_at) || existing?.route?.created_at || now,
+    updated_at: now,
+    synced: true,
+  };
+
+  return {
+    id: entryId,
+    source: normalizeText(input.source) || normalizeText(existing?.source) || 'Open Climb DB',
+    source_url:
+      normalizeText(input.source_url) ||
+      normalizeText(existing?.source_url) ||
+      `https://local.open-climb-db/catalog/${entryId}`,
+    area,
+    crag,
+    sector,
+    route,
+  };
+}
+
+function ensureRecordObject(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CatalogValidationError(`${label} must be an object.`);
+  }
+  return value;
+}
+
+function normalizeOptionalRecord(value) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new CatalogValidationError('Optional catalog records must be objects or null.');
+  }
+  return value;
+}
+
+function hasMeaningfulRecord(record) {
+  return Boolean(
+    normalizeText(record.name) ||
+      normalizeId(record.id) ||
+      normalizeNullableNumber(record.latitude) !== null ||
+      normalizeNullableNumber(record.longitude) !== null
+  );
+}
+
+function requireNonEmptyText(value, label) {
+  const normalized = normalizeText(value);
+  if (!normalized) {
+    throw new CatalogValidationError(`${label} must be a non-empty string.`);
+  }
+  return normalized;
+}
+
+function normalizeText(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : '';
+}
+
+function normalizeNullableText(value, fallback = null) {
+  const normalized = normalizeText(value);
+  if (normalized) {
+    return normalized;
+  }
+  if (fallback === null || fallback === undefined || fallback === '') {
+    return null;
+  }
+  return String(fallback);
+}
+
+function normalizeId(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : '';
+}
+
+function normalizeNullableNumber(value, fallback = null) {
+  if (value === null || value === undefined || value === '') {
+    return fallback ?? null;
+  }
+
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    throw new CatalogValidationError(`Value "${value}" must be a valid number.`);
+  }
+
+  return parsed;
+}
+
+function normalizeNullableInteger(value, fallback = null) {
+  if (value === null || value === undefined || value === '') {
+    return fallback ?? null;
+  }
+
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed)) {
+    throw new CatalogValidationError(`Value "${value}" must be a valid integer.`);
+  }
+
+  return parsed;
+}
+
+function normalizeNullableDate(value, fallback = null) {
+  if (value === null || value === undefined || value === '') {
+    return fallback || null;
+  }
+
+  const normalized = String(value).trim();
+  if (!normalized) {
+    return fallback || null;
+  }
+
+  return normalized;
+}
+
+function normalizeNonNegativeInteger(value, fallback = 0) {
+  const normalized = normalizeNullableInteger(value, fallback);
+  if (normalized === null) {
+    return 0;
+  }
+  if (normalized < 0) {
+    throw new CatalogValidationError('Value must not be negative.');
+  }
+  return normalized;
+}
+
+function toSlug(value) {
+  const normalized = String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  return normalized || 'item';
+}
+
+function uniqueIds(values) {
+  return Array.from(
+    new Set(values.filter((value) => typeof value === 'string' && value.trim()).map((value) => value.trim()))
+  );
+}
+
+function toIsoString(value) {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
+}
+
+function toDateText(value) {
+  if (!value) {
+    return null;
+  }
+
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+
+  return String(value);
+}
+
+function toNullableNumber(value) {
+  return value === null || value === undefined ? null : Number(value);
+}
+
+function toNullableInteger(value) {
+  return value === null || value === undefined ? null : Number(value);
+}
+
+function toNonNegativeInteger(value) {
+  return value === null || value === undefined ? 0 : Math.max(Number(value), 0);
+}
+
+module.exports = {
+  CatalogValidationError,
+  buildCatalogSelectQuery,
+  cleanupCatalogOrphans,
+  mapCatalogRow,
+  normalizeCatalogEntry,
+  upsertCatalogEntry,
+};

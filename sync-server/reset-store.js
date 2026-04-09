@@ -1,8 +1,8 @@
 const { resetStore } = require('./store');
 
 resetStore()
-  .then(({ storeFilePath }) => {
-    console.log(`[sync-server] store reset: ${storeFilePath}`);
+  .then(({ target }) => {
+    console.log(`[sync-server] database reset: ${target}`);
   })
   .catch((error) => {
     console.error('[sync-server] reset failed');

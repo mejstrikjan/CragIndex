@@ -23,6 +23,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -37,6 +41,27 @@ body {
 
 body {
   padding: 32px 18px 48px;
+}
+
+.auth-shell {
+  min-height: calc(100vh - 80px);
+  display: grid;
+  place-items: center;
+}
+
+.auth-card {
+  width: min(520px, 100%);
+  padding: 28px;
+  border: 1px solid rgba(189, 155, 125, 0.48);
+  border-radius: var(--radius-xl);
+  background:
+    linear-gradient(135deg, rgba(255, 253, 249, 0.96), rgba(248, 237, 223, 0.9)),
+    var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.auth-form {
+  margin-top: 20px;
 }
 
 button,
@@ -100,6 +125,13 @@ textarea {
   gap: 12px;
 }
 
+.hero-button-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
@@ -129,7 +161,7 @@ textarea {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 22px;
 }
@@ -416,6 +448,27 @@ textarea {
   color: var(--text-muted);
 }
 
+.checkbox-field {
+  justify-content: flex-end;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-strong);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.toggle input {
+  width: 18px;
+  height: 18px;
+}
+
 .field textarea {
   resize: vertical;
   min-height: 92px;
@@ -485,6 +538,10 @@ textarea {
 
   .hero-actions {
     align-items: flex-start;
+  }
+
+  .hero-button-row {
+    justify-content: flex-start;
   }
 
   .field-grid-double,
