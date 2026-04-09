@@ -9,7 +9,7 @@ import { AreaChip } from '../components/AreaChip';
 import { MapyWebView } from '../components/MapyWebView';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { hasMapyApiKey } from '../config/mapy';
-import { colors } from '../theme/colors';
+import { AppColors, useThemedStyles } from '../theme';
 
 type Region = {
   latitude: number;
@@ -26,6 +26,7 @@ const DEFAULT_REGION: Region = {
 };
 
 export function MapScreen() {
+  const styles = useThemedStyles(createStyles);
   const [routes, setRoutes] = useState<ClimbingRoute[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [selectedTypes, setSelectedTypes] = useState<RouteType[]>([]);
@@ -93,6 +94,7 @@ export function MapScreen() {
         latitude: area.latitude!,
         longitude: area.longitude!,
         subtitle: `${routesByAreaId.get(area.id) ?? 0} cest`,
+        actionLabel: 'Otevřít detail oblasti',
         previewUri: area.preview_uri,
         emoji: ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type)?.icon ?? '🪨',
       })),
@@ -243,7 +245,8 @@ export function MapScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
   scrollContent: { padding: 16, paddingBottom: 28 },
@@ -404,4 +407,5 @@ const styles = StyleSheet.create({
     color: colors.primarySoft,
     marginBottom: 2,
   },
-});
+  });
+}

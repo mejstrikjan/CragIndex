@@ -8,11 +8,13 @@ import { getRouteById } from '../database/routeRepository';
 import { getActiveSessionSummary, getRecentSessions, SessionSummary } from '../database/sessionRepository';
 import { AscentStylePicker } from '../components/AscentStylePicker';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
 
 export function AddAscentScreen() {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation();
   const route = useRoute<RouteProp<RootStackParamList, 'AddAscent'>>();
   const { routeId, ascentId } = route.params;
@@ -245,7 +247,8 @@ export function AddAscentScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, paddingBottom: 40 },
   routeInfo: {
@@ -335,4 +338,5 @@ const styles = StyleSheet.create({
   },
   saveButtonDisabled: { opacity: 0.6 },
   saveButtonText: { color: colors.textOnDark, fontSize: 17, fontWeight: '700' },
-});
+  });
+}

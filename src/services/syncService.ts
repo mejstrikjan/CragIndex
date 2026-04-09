@@ -33,7 +33,7 @@ export async function syncNow(): Promise<SyncRunSummary> {
   const payload = await buildPendingSyncPayload();
   const account = await getSyncAccount();
   if (!account.profile) {
-    throw new Error('Sync ucet zatim neni nastaveny.');
+    throw new Error('Sync účet zatím není nastavený.');
   }
 
   await ensureRemoteAccount({
@@ -128,7 +128,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(url, init);
   } catch (error) {
-    throw new Error(`Nepodarilo se spojit se sync serverem na ${url}: ${String(error)}`);
+    throw new Error(`Nepodařilo se spojit se sync serverem na ${url}: ${String(error)}`);
   }
 
   const text = await response.text();
@@ -138,7 +138,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     try {
       parsed = JSON.parse(text);
     } catch (error) {
-      throw new Error(`Sync server vratil neplatny JSON: ${String(error)}`);
+      throw new Error(`Sync server vrátil neplatný JSON: ${String(error)}`);
     }
   }
 

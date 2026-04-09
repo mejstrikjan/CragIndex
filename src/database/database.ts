@@ -1,7 +1,12 @@
 import * as SQLite from 'expo-sqlite';
+import {
+  buildRouteNameUniquenessKey,
+  getRouteNameUniquenessIndexSql,
+  ROUTE_NAME_UNIQUE_INDEX,
+} from './routeNameUniqueness';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 16;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -148,6 +153,11 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       current_user_id TEXT,
       last_cursor INTEGER NOT NULL DEFAULT 0,
       last_synced_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS app_preferences (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
     );
   `);
 
@@ -300,6 +310,24 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
     `);
   }
 
+  if (currentVersion < 15) {
+    await deduplicateRouteNamesByPlace(database);
+  }
+
+  if (currentVersion < 16) {
+    await database.execAsync(`
+      CREATE TABLE IF NOT EXISTS app_preferences (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
+  }
+
+  await database.execAsync(
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${ROUTE_NAME_UNIQUE_INDEX}
+     ON routes (${getRouteNameUniquenessIndexSql()});`
+  );
+
   await database.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
 }
 
@@ -313,5 +341,55 @@ async function ensureColumn(
   const columnExists = columns.some((column) => column.name === columnName);
   if (!columnExists) {
     await database.execAsync(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition};`);
+  }
+}
+
+async function deduplicateRouteNamesByPlace(database: SQLite.SQLiteDatabase): Promise<void> {
+  const routes = await database.getAllAsync<{
+    id: string;
+    name: string;
+    area_id: string | null;
+    crag_id: string | null;
+    sector_id: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  }>(
+    `SELECT id, name, area_id, crag_id, sector_id, latitude, longitude
+       FROM routes
+      ORDER BY created_at ASC, id ASC`
+  );
+  const usedKeys = new Set<string>();
+
+  for (const route of routes) {
+    const baseName = route.name.trim() || 'Bez názvu';
+    let nextName = route.name;
+    let suffix = 2;
+    let uniquenessKey = buildRouteNameUniquenessKey({
+      name: baseName,
+      area_id: route.area_id,
+      crag_id: route.crag_id,
+      sector_id: route.sector_id,
+      latitude: route.latitude,
+      longitude: route.longitude,
+    });
+
+    while (usedKeys.has(uniquenessKey)) {
+      nextName = `${baseName} (${suffix})`;
+      uniquenessKey = buildRouteNameUniquenessKey({
+        name: nextName,
+        area_id: route.area_id,
+        crag_id: route.crag_id,
+        sector_id: route.sector_id,
+        latitude: route.latitude,
+        longitude: route.longitude,
+      });
+      suffix += 1;
+    }
+
+    usedKeys.add(uniquenessKey);
+
+    if (nextName !== route.name) {
+      await database.runAsync(`UPDATE routes SET name = ? WHERE id = ?`, [nextName, route.id]);
+    }
   }
 }

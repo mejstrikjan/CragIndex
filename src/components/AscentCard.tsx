@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ascent } from '../types';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { formatStoredDate } from '../utils/date';
 
 interface Props {
@@ -12,27 +12,16 @@ interface Props {
   onDelete?: () => void;
 }
 
-const STYLE_LABELS: Record<string, { label: string; icon: string; color: string }> = {
-  onsight: { label: 'On-sight', icon: '👁️', color: '#6E4E94' },
-  flash: { label: 'Flash', icon: '⚡', color: colors.accent },
-  redpoint: { label: 'Redpoint', icon: '🔴', color: colors.primaryDark },
-  toprope: { label: 'Top rope', icon: '🪢', color: '#3E7B8C' },
-  project: { label: 'Projekt', icon: '🎯', color: '#4F6E8F' },
-};
-
-const CATEGORY_LABELS: Record<string, { label: string; color: string }> = {
-  training: { label: 'Trénink', color: colors.surfaceMuted },
-  trip: { label: 'Výjezd', color: colors.primarySoft },
-  milestone: { label: 'Milník', color: '#F6D9A8' },
-  competition: { label: 'Závody', color: '#E6D7C7' },
-};
-
 export function AscentCard({ ascent, routeName, routeGrade, onPress, onDelete }: Props) {
-  const style = STYLE_LABELS[ascent.style] ?? STYLE_LABELS.redpoint;
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
+  const styleLabels = getStyleLabels(colors);
+  const categoryLabels = getCategoryLabels(colors);
+  const style = styleLabels[ascent.style] ?? styleLabels.redpoint;
   const dateStr = formatStoredDate(ascent.date);
 
-  return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7} disabled={!onPress}>
+  const content = (
+    <>
       <View style={styles.header}>
         <View style={styles.left}>
           <Text style={styles.date}>{dateStr}</Text>
@@ -52,9 +41,9 @@ export function AscentCard({ ascent, routeName, routeGrade, onPress, onDelete }:
             {ascent.success ? '✅ Slezeno' : '🔄 Pokus'}
           </Text>
           {ascent.category ? (
-            <View style={[styles.categoryBadge, { backgroundColor: CATEGORY_LABELS[ascent.category]?.color ?? colors.surfaceMuted }]}>
+            <View style={[styles.categoryBadge, { backgroundColor: categoryLabels[ascent.category]?.color ?? colors.surfaceMuted }]}>
               <Text style={styles.categoryBadgeText}>
-                {CATEGORY_LABELS[ascent.category]?.label ?? ascent.category}
+                {categoryLabels[ascent.category]?.label ?? ascent.category}
               </Text>
             </View>
           ) : null}
@@ -63,16 +52,52 @@ export function AscentCard({ ascent, routeName, routeGrade, onPress, onDelete }:
           <Text style={styles.notes} numberOfLines={2}>{ascent.notes}</Text>
         ) : null}
       </View>
-      {onDelete && (
-        <TouchableOpacity style={styles.deleteBtn} onPress={onDelete}>
-          <Text style={styles.deleteBtnText}>Smazat</Text>
+    </>
+  );
+
+  return (
+    <View style={styles.card}>
+      {onPress ? (
+        <TouchableOpacity style={styles.pressableArea} onPress={onPress} activeOpacity={0.7}>
+          {content}
         </TouchableOpacity>
+      ) : (
+        <View style={styles.pressableArea}>
+          {content}
+        </View>
       )}
-    </TouchableOpacity>
+      {onDelete ? (
+        <View style={styles.actionRow}>
+          <TouchableOpacity style={styles.deleteBtn} onPress={onDelete}>
+            <Text style={styles.deleteBtnText}>🗑 Smazat záznam</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
+function getStyleLabels(colors: AppColors): Record<string, { label: string; icon: string; color: string }> {
+  return {
+    onsight: { label: 'On-sight', icon: '👁️', color: '#6E4E94' },
+    flash: { label: 'Flash', icon: '⚡', color: colors.accent },
+    redpoint: { label: 'Redpoint', icon: '🔴', color: colors.primaryDark },
+    toprope: { label: 'Top rope', icon: '🪢', color: '#3E7B8C' },
+    project: { label: 'Projekt', icon: '🎯', color: '#4F6E8F' },
+  };
+}
+
+function getCategoryLabels(colors: AppColors): Record<string, { label: string; color: string }> {
+  return {
+    training: { label: 'Trénink', color: colors.surfaceMuted },
+    trip: { label: 'Výjezd', color: colors.primarySoft },
+    milestone: { label: 'Milník', color: '#F6D9A8' },
+    competition: { label: 'Závody', color: '#E6D7C7' },
+  };
+}
+
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   card: {
     backgroundColor: colors.surface, borderRadius: 10,
     marginHorizontal: 16, marginVertical: 4,
@@ -81,6 +106,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1, shadowRadius: 2,
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  pressableArea: {
+    padding: 12,
   },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
   left: { flex: 1, marginRight: 8 },
@@ -96,6 +124,23 @@ const styles = StyleSheet.create({
   categoryBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
   categoryBadgeText: { fontSize: 11, color: colors.text, fontWeight: '700' },
   notes: { fontSize: 13, color: colors.textMuted, marginTop: 4, fontStyle: 'italic' },
-  deleteBtn: { position: 'absolute', top: 8, right: 8 },
-  deleteBtnText: { fontSize: 11, color: colors.danger },
-});
+  actionRow: {
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    alignItems: 'flex-end',
+  },
+  deleteBtn: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E5B2AA',
+    backgroundColor: '#FBE8E5',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  deleteBtnText: {
+    fontSize: 12,
+    color: colors.danger,
+    fontWeight: '700',
+  },
+  });
+}

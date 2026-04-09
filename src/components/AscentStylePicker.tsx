@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { AscentStyle } from '../types';
-import { colors } from '../theme/colors';
+import { AppColors, useThemedStyles } from '../theme';
 
 interface Props {
   value: AscentStyle;
@@ -17,6 +17,7 @@ const STYLES: { value: AscentStyle; label: string; icon: string }[] = [
 ];
 
 export function AscentStylePicker({ value, onChange }: Props) {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.container}>
       <Text style={styles.label}>Styl přelezu</Text>
@@ -38,7 +39,8 @@ export function AscentStylePicker({ value, onChange }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { marginBottom: 12 },
   label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
@@ -51,4 +53,5 @@ const styles = StyleSheet.create({
   icon: { fontSize: 18, marginBottom: 2 },
   chipText: { fontSize: 11, color: colors.textMuted },
   chipTextActive: { color: colors.textOnDark, fontWeight: '600' },
-});
+  });
+}

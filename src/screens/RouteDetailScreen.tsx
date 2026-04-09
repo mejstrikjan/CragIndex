@@ -13,7 +13,8 @@ import { StarRating } from '../components/StarRating';
 import { AscentCard } from '../components/AscentCard';
 import { MapyWebView } from '../components/MapyWebView';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { getIndoorColorAppearance } from '../utils/indoorColor';
 import { formatStoredDate } from '../utils/date';
 
 const TYPE_LABELS: Record<string, string> = {
@@ -30,6 +31,8 @@ const ROUTE_STATUS_ACCENTS: Record<string, string> = {
 };
 
 export function RouteDetailScreen() {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const { params } = useRoute<RouteProp<RootStackParamList, 'RouteDetail'>>();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [route, setRoute] = useState<ClimbingRoute | null>(null);
@@ -146,6 +149,8 @@ export function RouteDetailScreen() {
       : route.rock_type
         ? `Skála: ${rockTypeLabel ?? route.rock_type}`
         : null;
+  const indoorColorAppearance =
+    route.type === 'indoor' ? getIndoorColorAppearance(route.indoor_color) : null;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -166,7 +171,18 @@ export function RouteDetailScreen() {
       </View>
       {typeContextLabel ? (
         <View style={styles.contextMetaWrap}>
-          <Text style={styles.contextMeta}>{typeContextLabel}</Text>
+          <Text
+            style={[
+              styles.contextMeta,
+              indoorColorAppearance ? {
+                backgroundColor: indoorColorAppearance.fill,
+                color: indoorColorAppearance.text,
+                borderColor: indoorColorAppearance.fill === '#F8FAFC' ? colors.border : indoorColorAppearance.fill,
+              } : null,
+            ]}
+          >
+            {typeContextLabel}
+          </Text>
         </View>
       ) : null}
 
@@ -240,6 +256,8 @@ export function RouteDetailScreen() {
                   longitude: route.longitude,
                   subtitle: TYPE_LABELS[route.type] || route.type,
                   previewUri: route.photo_uri ?? areaPreviewUri,
+                  bubbleColor: indoorColorAppearance?.fill ?? null,
+                  bubbleTextColor: indoorColorAppearance?.text ?? null,
                   emoji:
                     route.type === 'boulder'
                       ? '🪨'
@@ -304,7 +322,8 @@ export function RouteDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 40 },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
@@ -335,6 +354,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.primarySoft,
   },
   section: {
     backgroundColor: colors.surface, marginHorizontal: 16, marginTop: 12,
@@ -401,7 +422,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.danger, borderRadius: 12, alignItems: 'center',
   },
   deleteButtonText: { color: colors.textOnDark, fontSize: 16, fontWeight: '700' },
-});
+  });
+}
 
 function formatRouteDate(value: string): string {
   if (!value) {

@@ -12,7 +12,7 @@ import {
   getGradesForSystem,
 } from '../types';
 import { StarRating } from './StarRating';
-import { colors } from '../theme/colors';
+import { AppColors, useThemedStyles } from '../theme';
 
 interface Props {
   filter: FilterState;
@@ -36,6 +36,7 @@ const SORT_OPTIONS: { field: SortField; label: string }[] = [
 ];
 
 export function FilterSortBar({ filter, sort, onFilterChange, onSortChange }: Props) {
+  const styles = useThemedStyles(createStyles);
   const [expanded, setExpanded] = useState(false);
   const [gradeModal, setGradeModal] = useState<'min' | 'max' | null>(null);
 
@@ -221,7 +222,8 @@ export function FilterSortBar({ filter, sort, onFilterChange, onSortChange }: Pr
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { paddingHorizontal: 16, marginBottom: 4 },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   filterToggle: {
@@ -305,4 +307,5 @@ const styles = StyleSheet.create({
     paddingVertical: 12, backgroundColor: colors.surfaceMuted, borderRadius: 8, alignItems: 'center',
   },
   closeBtnText: { fontSize: 16, fontWeight: '600', color: colors.textMuted },
-});
+  });
+}

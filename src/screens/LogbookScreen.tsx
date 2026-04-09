@@ -3,12 +3,12 @@ import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, Te
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ascent, ClimbingRoute } from '../types';
-import { deleteAscent, getAllAscents } from '../database/ascentRepository';
+import { getAllAscents } from '../database/ascentRepository';
 import { getAllRoutes, getRouteById } from '../database/routeRepository';
 import { endActiveSession, getActiveSessionSummary, getSessionAnalytics, getSuggestedSessionName, SessionAnalytics, SessionSummary, startSession, updateSession } from '../database/sessionRepository';
 import { AscentCard } from '../components/AscentCard';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { formatStoredDate } from '../utils/date';
 
 interface AscentWithRoute extends Ascent {
@@ -23,6 +23,8 @@ interface LogbookSection {
 }
 
 export function LogbookScreen() {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const [ascents, setAscents] = useState<AscentWithRoute[]>([]);
   const [activeSession, setActiveSession] = useState<SessionSummary | null>(null);
   const [sessionModalVisible, setSessionModalVisible] = useState(false);
@@ -129,20 +131,6 @@ export function LogbookScreen() {
 
     setSessionModalVisible(false);
     await loadData();
-  };
-
-  const handleDeleteAscent = (ascentId: string) => {
-    Alert.alert('Smazat záznam', 'Opravdu chcete smazat tento záznam z deníku?', [
-      { text: 'Zrušit', style: 'cancel' },
-      {
-        text: 'Smazat',
-        style: 'destructive',
-        onPress: async () => {
-          await deleteAscent(ascentId);
-          await loadData();
-        },
-      },
-    ]);
   };
 
   useEffect(() => {
@@ -261,7 +249,6 @@ export function LogbookScreen() {
             routeName={item.routeName}
             routeGrade={item.routeGrade}
             onPress={() => navigation.navigate('RouteDetail', { routeId: item.route_id })}
-            onDelete={() => handleDeleteAscent(item.id)}
           />
         )}
         renderSectionHeader={({ section }) => (
@@ -384,7 +371,8 @@ function formatSectionDate(date: string): string {
   });
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   list: { paddingVertical: 8 },
   sessionPanel: {
@@ -613,7 +601,8 @@ const styles = StyleSheet.create({
   emptyIcon: { fontSize: 48, marginBottom: 12 },
   emptyText: { fontSize: 18, fontWeight: '600', color: colors.textMuted },
   emptySubtext: { fontSize: 14, color: colors.textMuted, marginTop: 4, textAlign: 'center', paddingHorizontal: 40 },
-});
+  });
+}
 
 function styleLabel(style: keyof SessionAnalytics['styleCounts']): string {
   switch (style) {

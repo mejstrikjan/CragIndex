@@ -1,9 +1,9 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Text } from 'react-native';
-import { colors } from '../theme/colors';
+import { useAppTheme } from '../theme';
 
 import { HomeScreen } from '../screens/HomeScreen';
 import { AddRouteScreen } from '../screens/AddRouteScreen';
@@ -16,18 +16,18 @@ import { AddAreaScreen } from '../screens/AddAreaScreen';
 import { RouteCatalogScreen } from '../screens/RouteCatalogScreen';
 
 export type RootStackParamList = {
-  MainTabs: undefined;
+  MainTabs: NavigatorScreenParams<TabParamList> | undefined;
   AddRoute: { routeId?: string } | undefined;
   AddArea: { areaId?: string } | undefined;
   RouteDetail: { routeId: string };
   AddAscent: { routeId: string; ascentId?: string };
-  RouteCatalog: undefined;
 };
 
-type TabParamList = {
+export type TabParamList = {
   Home: undefined;
   Logbook: undefined;
   Map: undefined;
+  Catalog: undefined;
   Profile: undefined;
 };
 
@@ -39,6 +39,7 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
     Home: '🏠',
     Logbook: '📖',
     Map: '🗺️',
+    Catalog: '🗂️',
     Profile: '👤',
   };
   return (
@@ -49,6 +50,7 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
 }
 
 function MainTabs() {
+  const { colors } = useAppTheme();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -64,14 +66,16 @@ function MainTabs() {
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Cesty' }} />
       <Tab.Screen name="Logbook" component={LogbookScreen} options={{ title: 'Deník' }} />
       <Tab.Screen name="Map" component={MapScreen} options={{ title: 'Mapa' }} />
+      <Tab.Screen name="Catalog" component={RouteCatalogScreen} options={{ title: 'Katalog' }} />
       <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil' }} />
     </Tab.Navigator>
   );
 }
 
 export function AppNavigator() {
+  const { colors, navigationTheme } = useAppTheme();
   return (
-    <NavigationContainer>
+    <NavigationContainer theme={navigationTheme}>
       <Stack.Navigator
         screenOptions={{
           headerStyle: { backgroundColor: colors.surfaceDark },
@@ -95,11 +99,6 @@ export function AppNavigator() {
           })}
         />
         <Stack.Screen name="RouteDetail" component={RouteDetailScreen} options={{ title: 'Detail cesty' }} />
-        <Stack.Screen
-          name="RouteCatalog"
-          component={RouteCatalogScreen}
-          options={{ title: 'Otevrena databaze cest' }}
-        />
         <Stack.Screen
           name="AddAscent"
           component={AddAscentScreen}

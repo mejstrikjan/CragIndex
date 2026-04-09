@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { MAPY_API_KEY, MAPY_WEBVIEW_USER_AGENT, hasMapyApiKey } from '../config/mapy';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 
 type MarkerItem = {
   id: string;
@@ -10,8 +10,11 @@ type MarkerItem = {
   latitude: number;
   longitude: number;
   subtitle?: string;
+  actionLabel?: string;
   previewUri?: string | null;
   emoji?: string;
+  bubbleColor?: string | null;
+  bubbleTextColor?: string | null;
 };
 
 type PickerMessage =
@@ -53,6 +56,8 @@ export function MapyWebView({
   onMapError,
   onInteractionChange,
 }: Props) {
+  const { colors, isDark } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const canRenderMap = hasMapyApiKey();
 
   const html = useMemo(() => {
@@ -164,6 +169,7 @@ export function MapyWebView({
       .area-marker-fallback {
         font-size: 24px;
         line-height: 1;
+        color: inherit;
       }
       .area-marker-emoji {
         font-size: 22px;
@@ -188,10 +194,18 @@ export function MapyWebView({
         color: ${colors.textMuted};
       }
       .popup-action {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         margin-top: 8px;
+        padding: 8px 12px;
+        border: 0;
+        border-radius: 999px;
+        background: ${colors.primarySoft};
         font-size: 12px;
         font-weight: 700;
         color: ${colors.primaryDark};
+        cursor: pointer;
       }
       .marker-cluster-small,
       .marker-cluster-medium,
@@ -253,11 +267,17 @@ export function MapyWebView({
       }
 
       function createAreaIcon(marker) {
+        const hasCustomBubbleColor =
+          typeof marker.bubbleColor === 'string' && marker.bubbleColor.length > 0;
         const hasPreview = typeof marker.previewUri === 'string' && marker.previewUri.length > 0;
         const emoji = typeof marker.emoji === 'string' && marker.emoji.length > 0 ? marker.emoji : '🪨';
-        const html = hasPreview
+        const bubbleStyle = hasCustomBubbleColor
+          ? ' style="background:' + escapeHtml(marker.bubbleColor)
+            + ';color:' + escapeHtml(marker.bubbleTextColor || '#FFFFFF') + ';"'
+          : '';
+        const html = hasPreview && !hasCustomBubbleColor
           ? '<div class="area-marker"><img src="' + escapeHtml(marker.previewUri) + '" alt="' + escapeHtml(marker.title) + '" /></div>'
-          : '<div class="area-marker"><div class="area-marker-fallback area-marker-emoji">' + escapeHtml(emoji) + '</div></div>';
+          : '<div class="area-marker"' + bubbleStyle + '><div class="area-marker-fallback area-marker-emoji">' + escapeHtml(emoji) + '</div></div>';
 
         return L.divIcon({
           html,
@@ -283,6 +303,10 @@ export function MapyWebView({
         }
       }
 
+      function openMarkerDetail(markerId) {
+        postMessage({ type: 'open-marker', id: markerId });
+      }
+
       function setPickerMarker(latitude, longitude) {
         if (pickerMarker) {
           pickerMarker.setLatLng([latitude, longitude]);
@@ -304,6 +328,8 @@ export function MapyWebView({
             maxZoom: 19,
           }).addTo(map);
 
+          ${isDark ? "map.getContainer().style.filter = 'brightness(0.82) saturate(0.9)';" : ''}
+
           const markerLayer = mode === 'browse'
             ? L.markerClusterGroup({
                 showCoverageOnHover: false,
@@ -319,9 +345,12 @@ export function MapyWebView({
             );
             const popupHtml = '<div class="popup-title">' + marker.title + '</div>'
               + (marker.subtitle ? '<div class="popup-subtitle">' + marker.subtitle + '</div>' : '')
-              + '<div class="popup-action">Otevrit detail oblasti</div>';
+              + (marker.actionLabel
+                ? '<button type="button" class="popup-action" onclick="openMarkerDetail(\\'' + escapeHtml(marker.id) + '\\')">'
+                  + escapeHtml(marker.actionLabel)
+                  + '</button>'
+                : '');
             leafletMarker.bindPopup(popupHtml);
-            leafletMarker.on('click', () => postMessage({ type: 'open-marker', id: marker.id }));
             markerLayer.addLayer(leafletMarker);
           });
 
@@ -357,6 +386,8 @@ export function MapyWebView({
 </html>`;
   }, [
     canRenderMap,
+    colors,
+    isDark,
     markers,
     mode,
     selectedLatitude,
@@ -421,7 +452,8 @@ export function MapyWebView({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   webviewWrap: {
     borderRadius: 16,
     overflow: 'hidden',
@@ -454,4 +486,5 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     lineHeight: 18,
   },
-});
+  });
+}

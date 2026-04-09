@@ -114,16 +114,16 @@ export async function saveSyncAccount(input: {
   const serverUrl = normalizeServerUrl(input.serverUrl || DEFAULT_SYNC_SERVER_URL);
 
   if (!email) {
-    throw new Error('Zadejte email sync uctu.');
+    throw new Error('Zadejte email sync účtu.');
   }
   if (!/^https?:\/\//.test(serverUrl)) {
-    throw new Error('URL sync serveru musi zacinat na http:// nebo https://.');
+    throw new Error('URL sync serveru musí začínat na http:// nebo https://.');
   }
 
   const userId = buildSyncUserId(email);
   const existingAccount = await getSyncAccount();
   if (existingAccount.profile && existingAccount.profile.id !== userId) {
-    throw new Error('Zmena sync uctu zatim neni podporena. Pro jiny ucet bude potreba samostatny reset flow.');
+    throw new Error('Změna sync účtu zatím není podporovaná. Pro jiný účet bude potřeba samostatný reset flow.');
   }
 
   const db = await getDatabase();
@@ -168,7 +168,7 @@ export async function buildPendingSyncPayload(): Promise<{
 }> {
   const account = await getSyncAccount();
   if (!account.profile) {
-    throw new Error('Sync ucet zatim neni nastaveny.');
+    throw new Error('Sync účet zatím není nastavený.');
   }
 
   const db = await getDatabase();

@@ -21,11 +21,14 @@ import { RouteTypePicker } from '../components/RouteTypePicker';
 import { LocationPicker } from '../components/LocationPicker';
 import { HierarchyPicker } from '../components/HierarchyPicker';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { getIndoorColorAppearance } from '../utils/indoorColor';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
 
 export function AddRouteScreen() {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation();
   const route = useRoute<RouteProp<RootStackParamList, 'AddRoute'>>();
   const editId = route.params?.routeId;
@@ -264,22 +267,52 @@ export function AddRouteScreen() {
             <Text style={styles.label}>Barva cesty / stěny</Text>
             <View style={styles.contextRow}>
               <TouchableOpacity
-                style={[styles.contextChip, indoorColor === '' && styles.contextChipActive]}
+                style={[
+                  styles.contextChip,
+                  styles.neutralColorChip,
+                  indoorColor === '' && styles.neutralColorChipActive,
+                ]}
                 onPress={() => setIndoorColor('')}
               >
-                <Text style={[styles.contextChipText, indoorColor === '' && styles.contextChipTextActive]}>
+                <Text style={[styles.neutralColorChipText, indoorColor === '' && styles.neutralColorChipTextActive]}>
                   Bez určení
                 </Text>
               </TouchableOpacity>
               {INDOOR_COLOR_OPTIONS.map((colorName) => {
                 const active = indoorColor === colorName;
+                const appearance = getIndoorColorAppearance(colorName);
                 return (
                   <TouchableOpacity
                     key={colorName}
-                    style={[styles.contextChip, active && styles.contextChipActive]}
+                    style={[
+                      styles.contextChip,
+                      styles.colorChip,
+                      appearance ? {
+                        backgroundColor: appearance.fill,
+                        borderColor: active ? colors.text : appearance.fill,
+                      } : null,
+                      active && styles.colorChipActive,
+                    ]}
                     onPress={() => setIndoorColor(colorName)}
                   >
-                    <Text style={[styles.contextChipText, active && styles.contextChipTextActive]}>{colorName}</Text>
+                    <View
+                      style={[
+                        styles.colorChipDot,
+                        appearance ? {
+                          backgroundColor: appearance.text,
+                          borderColor: appearance.text,
+                        } : null,
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.colorChipText,
+                        appearance ? { color: appearance.text } : null,
+                        active && styles.colorChipTextActive,
+                      ]}
+                    >
+                      {active ? `✓ ${colorName}` : colorName}
+                    </Text>
                   </TouchableOpacity>
                 );
               })}
@@ -411,7 +444,8 @@ export function AddRouteScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
   scrollContent: { padding: 16, paddingBottom: 40 },
@@ -484,6 +518,47 @@ const styles = StyleSheet.create({
   contextChipTextActive: {
     color: colors.textOnDark,
   },
+  neutralColorChip: {
+    backgroundColor: colors.surfaceMuted,
+  },
+  neutralColorChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primaryDark,
+  },
+  neutralColorChipText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    fontWeight: '700',
+  },
+  neutralColorChipTextActive: {
+    color: colors.textOnDark,
+  },
+  colorChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  colorChipActive: {
+    borderWidth: 2,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.16,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  colorChipDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  colorChipText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  colorChipTextActive: {
+    textDecorationLine: 'underline',
+  },
   textArea: { minHeight: 100 },
   ratingRow: {
     flexDirection: 'row', justifyContent: 'space-between',
@@ -525,4 +600,5 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.primaryDark,
   },
-});
+  });
+}

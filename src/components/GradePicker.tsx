@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal } from 'react-native';
 import { GradeSystem, getGradesForSystem } from '../types';
-import { colors } from '../theme/colors';
+import { AppColors, useThemedStyles } from '../theme';
 
 interface Props {
   system: GradeSystem;
@@ -14,6 +14,7 @@ const SYSTEMS: GradeSystem[] = ['French', 'Česká', 'UIAA', 'V-scale'];
 
 export function GradePicker({ system, grade, onSystemChange, onGradeChange }: Props) {
   const [modalVisible, setModalVisible] = useState(false);
+  const styles = useThemedStyles(createStyles);
   const grades = getGradesForSystem(system);
 
   return (
@@ -65,7 +66,8 @@ export function GradePicker({ system, grade, onSystemChange, onGradeChange }: Pr
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { marginBottom: 12 },
   label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
   helperText: { fontSize: 12, color: colors.textMuted, marginBottom: 8 },
@@ -105,4 +107,5 @@ const styles = StyleSheet.create({
     borderRadius: 8, alignItems: 'center',
   },
   closeButtonText: { fontSize: 16, fontWeight: '600', color: colors.textMuted },
-});
+  });
+}

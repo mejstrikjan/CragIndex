@@ -1,7 +1,7 @@
 import React from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Area, ROUTE_TYPE_OPTIONS } from '../types';
-import { colors } from '../theme/colors';
+import { AppColors, useThemedStyles } from '../theme';
 
 interface Props {
   area: Area;
@@ -11,6 +11,7 @@ interface Props {
 }
 
 export function AreaChip({ area, routeCount, onPress, onToggleFavorite }: Props) {
+  const styles = useThemedStyles(createStyles);
   const typeOption = ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type);
   const meta = [typeOption?.label, `${routeCount} cest`].filter(Boolean).join(' • ');
 
@@ -50,7 +51,8 @@ export function AreaChip({ area, routeCount, onPress, onToggleFavorite }: Props)
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   card: {
     width: 104,
     marginRight: 12,
@@ -126,4 +128,5 @@ const styles = StyleSheet.create({
   favoriteButtonTextActive: {
     color: colors.textOnDark,
   },
-});
+  });
+}

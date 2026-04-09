@@ -3,7 +3,7 @@ import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Location from 'expo-location';
 import { MapyWebView } from './MapyWebView';
 import { hasMapyApiKey } from '../config/mapy';
-import { colors } from '../theme/colors';
+import { AppColors, useThemedStyles } from '../theme';
 
 interface Props {
   latitude: number | null;
@@ -35,6 +35,7 @@ export function MapLocationPicker({
   onInteractionChange,
 }: Props) {
   const [loadingCurrentLocation, setLoadingCurrentLocation] = useState(false);
+  const styles = useThemedStyles(createStyles);
 
   const region = useMemo<Region>(() => {
     if (latitude === null || longitude === null) {
@@ -115,7 +116,8 @@ export function MapLocationPicker({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: {
     marginBottom: 12,
   },
@@ -172,4 +174,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.primaryDark,
   },
-});
+  });
+}

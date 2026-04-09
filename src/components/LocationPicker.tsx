@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, Modal } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import * as Location from 'expo-location';
-import { colors } from '../theme/colors';
+import { AppColors, useThemedStyles } from '../theme';
 
 interface Props {
   latitude: number | null;
@@ -12,6 +12,7 @@ interface Props {
 
 export function LocationPicker({ latitude, longitude, onLocationChange, onLocationClear }: Props) {
   const [loading, setLoading] = useState(false);
+  const styles = useThemedStyles(createStyles);
 
   const getCurrentLocation = async () => {
     setLoading(true);
@@ -60,7 +61,8 @@ export function LocationPicker({ latitude, longitude, onLocationChange, onLocati
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { marginBottom: 12 },
   label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
   button: {
@@ -81,4 +83,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.danger, borderRadius: 8,
   },
   clearButtonText: { color: colors.textOnDark, fontWeight: '600', fontSize: 12 },
-});
+  });
+}

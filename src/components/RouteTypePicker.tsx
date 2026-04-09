@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { ROUTE_TYPE_OPTIONS, RouteType } from '../types';
-import { colors } from '../theme/colors';
+import { AppColors, useThemedStyles } from '../theme';
 
 interface Props {
   value: RouteType;
@@ -10,6 +10,7 @@ interface Props {
 }
 
 export function RouteTypePicker({ value, onChange, label = 'Typ cesty' }: Props) {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.container}>
       <Text style={styles.label}>{label}</Text>
@@ -31,7 +32,8 @@ export function RouteTypePicker({ value, onChange, label = 'Typ cesty' }: Props)
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { marginBottom: 12 },
   label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
   row: { flexDirection: 'row', gap: 8 },
@@ -44,4 +46,5 @@ const styles = StyleSheet.create({
   icon: { fontSize: 20, marginBottom: 2 },
   chipText: { fontSize: 12, color: colors.textMuted },
   chipTextActive: { color: colors.textOnDark, fontWeight: '600' },
-});
+  });
+}

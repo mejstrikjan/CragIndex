@@ -8,7 +8,7 @@ import { getAllAreas } from '../database/areaRepository';
 import { RouteCard } from '../components/RouteCard';
 import { FilterSortBar } from '../components/FilterSortBar';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { formatStoredDate } from '../utils/date';
 
 const DEFAULT_FILTER: FilterState = {
@@ -34,6 +34,8 @@ type RouteSection = {
 };
 
 export function HomeScreen() {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const [routes, setRoutes] = useState<ClimbingRoute[]>([]);
   const [areaNames, setAreaNames] = useState<Record<string, string>>({});
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
@@ -109,20 +111,6 @@ export function HomeScreen() {
           onSubmitEditing={loadRoutes}
           returnKeyType="search"
         />
-      </View>
-      <View style={styles.catalogPanel}>
-        <View style={styles.catalogPanelCopy}>
-          <Text style={styles.catalogPanelTitle}>Otevrena databaze cest</Text>
-          <Text style={styles.catalogPanelText}>
-            Stahujte verejne cesty ze serveru do sve lokalni databaze.
-          </Text>
-        </View>
-        <TouchableOpacity
-          style={styles.catalogPanelButton}
-          onPress={() => navigation.navigate('RouteCatalog')}
-        >
-          <Text style={styles.catalogPanelButtonText}>Otevrit</Text>
-        </TouchableOpacity>
       </View>
       <FilterSortBar
         filter={filter}
@@ -210,7 +198,8 @@ export function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   searchContainer: { padding: 16, paddingBottom: 8 },
   searchInput: {
@@ -219,43 +208,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1,
     shadowRadius: 2, elevation: 2,
     borderWidth: 1, borderColor: colors.border, color: colors.text,
-  },
-  catalogPanel: {
-    marginHorizontal: 16,
-    marginBottom: 8,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 12,
-  },
-  catalogPanelCopy: {
-    flex: 1,
-  },
-  catalogPanelTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  catalogPanelText: {
-    marginTop: 4,
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  catalogPanelButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: colors.primary,
-  },
-  catalogPanelButtonText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textOnDark,
   },
   list: { paddingBottom: 80 },
   recentPanel: {
@@ -357,7 +309,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3, shadowRadius: 4,
   },
   fabText: { color: colors.textOnDark, fontSize: 28, fontWeight: '300', marginTop: -2 },
-});
+  });
+}
 
 function buildSections(
   routes: ClimbingRoute[],

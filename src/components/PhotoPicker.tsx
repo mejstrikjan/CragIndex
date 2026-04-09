@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { colors } from '../theme/colors';
+import { AppColors, useThemedStyles } from '../theme';
 
 interface Props {
   photoUri: string | null;
@@ -28,6 +28,8 @@ export function PhotoPicker({
   onPhotoRemoved,
   output = 'uri',
 }: Props) {
+  const styles = useThemedStyles(createStyles);
+
   const pickFromGallery = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
@@ -66,7 +68,8 @@ export function PhotoPicker({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { marginBottom: 12 },
   label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
   button: {
@@ -83,4 +86,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.danger, borderRadius: 8,
   },
   removeButtonText: { color: colors.textOnDark, fontWeight: '600' },
-});
+  });
+}

@@ -2,10 +2,10 @@
   "expo": {
     "name": "CragIndex",
     "slug": "cragindex",
-    "version": "1.0.4",
+    "version": "1.1.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
@@ -15,7 +15,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 4,
+      "versionCode": 8,
       "adaptiveIcon": {
         "backgroundColor": "#F4EFEA",
         "foregroundImage": "./assets/android-icon-foreground.png",

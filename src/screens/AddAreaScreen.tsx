@@ -17,10 +17,12 @@ import { MapLocationPicker } from '../components/MapLocationPicker';
 import { RouteTypePicker } from '../components/RouteTypePicker';
 import { deleteArea, getAreaById, insertArea, updateArea } from '../database/areaRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import type { RouteType } from '../types';
 
 export function AddAreaScreen() {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation();
   const route = useRoute<RouteProp<RootStackParamList, 'AddArea'>>();
   const areaId = route.params?.areaId;
@@ -214,7 +216,8 @@ export function AddAreaScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
   scrollContent: { padding: 16, paddingBottom: 40 },
@@ -278,4 +281,5 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   deleteButtonText: { color: colors.textOnDark, fontSize: 17, fontWeight: '700' },
-});
+  });
+}

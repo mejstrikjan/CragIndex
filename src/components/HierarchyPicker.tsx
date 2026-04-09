@@ -5,7 +5,7 @@ import { getAllAreas, insertArea } from '../database/areaRepository';
 import { getCragsByArea, getAllCrags, insertCrag } from '../database/cragRepository';
 import { getSectorsByCrag, getSectorsByArea, getAllSectors, insertSector } from '../database/sectorRepository';
 import { RouteTypePicker } from './RouteTypePicker';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 
 interface Props {
   areaId: string | null;
@@ -19,6 +19,8 @@ type PickerLevel = 'area' | 'crag' | 'sector';
 type PickerEntity = Area | Crag | Sector;
 
 export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport', onChange }: Props) {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const [areas, setAreas] = useState<Area[]>([]);
   const [crags, setCrags] = useState<Crag[]>([]);
   const [sectors, setSectors] = useState<Sector[]>([]);
@@ -281,7 +283,8 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: { marginBottom: 12 },
   label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
   row: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
@@ -338,7 +341,8 @@ const styles = StyleSheet.create({
     borderRadius: 8, alignItems: 'center',
   },
   closeButtonText: { fontSize: 16, fontWeight: '600', color: colors.textMuted },
-});
+  });
+}
 
 function getItemMeta(item: PickerEntity): string | null {
   if ('type' in item) {

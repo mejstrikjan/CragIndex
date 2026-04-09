@@ -4,9 +4,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import { getLocalRouteIds, getSyncAccount } from '../database/syncRepository';
 import { downloadPublicRoute, fetchPublicRouteCatalog } from '../services/syncService';
 import { PublicRouteBundle } from '../types';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 
 export function RouteCatalogScreen() {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const [search, setSearch] = useState('');
   const [items, setItems] = useState<PublicRouteBundle[]>([]);
   const [localRouteIds, setLocalRouteIds] = useState<Set<string>>(new Set());
@@ -29,7 +31,7 @@ export function RouteCatalogScreen() {
       setServerUrl(account.config.server_url);
       setAccountConfigured(Boolean(account.profile));
     } catch (error) {
-      Alert.alert('Katalog neni dostupny', String(error));
+      Alert.alert('Katalog není dostupný', String(error));
     } finally {
       setLoading(false);
     }
@@ -46,7 +48,7 @@ export function RouteCatalogScreen() {
     try {
       const result = await downloadPublicRoute(bundle, accountConfigured);
       if (result.alreadyPresent) {
-        Alert.alert('Uz stazeno', 'Tato cesta uz je v lokalni databazi.');
+        Alert.alert('Už staženo', 'Tato cesta už je v lokální databázi.');
         return;
       }
 
@@ -54,16 +56,16 @@ export function RouteCatalogScreen() {
 
       if (result.syncSummary) {
         Alert.alert(
-          'Cesta stazena a synchronizovana',
-          `Pushnuto: ${result.syncSummary.pushed}, stazeno zpet: ${result.syncSummary.upserted}.`
+          'Cesta stažena a synchronizována',
+          `Odesláno: ${result.syncSummary.pushed}, staženo zpět: ${result.syncSummary.upserted}.`
         );
       } else if (accountConfigured) {
-        Alert.alert('Cesta stazena', 'Cesta byla ulozena lokalne. Synchronizaci muzete spustit i pozdeji z profilu.');
+        Alert.alert('Cesta stažena', 'Cesta byla uložená lokálně. Synchronizaci můžete spustit i později z profilu.');
       } else {
-        Alert.alert('Cesta stazena', 'Cesta byla ulozena lokalne. Pro sync mezi zarizenimi si nejdriv nastavte sync ucet v profilu.');
+        Alert.alert('Cesta stažena', 'Cesta byla uložená lokálně. Pro sync mezi zařízeními si nejdřív nastavte sync účet v profilu.');
       }
     } catch (error) {
-      Alert.alert('Stazeni selhalo', String(error));
+      Alert.alert('Stahování selhalo', String(error));
     } finally {
       setDownloadingRouteId(null);
     }
@@ -73,13 +75,13 @@ export function RouteCatalogScreen() {
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.heroCard}>
-          <Text style={styles.heroTitle}>Otevrena databaze cest</Text>
+          <Text style={styles.heroTitle}>Otevřená databáze cest</Text>
           <Text style={styles.heroText}>
-            Verejne trasy ze sync serveru si muzete stahnout do lokalni databaze a pak je pripadne dosyncovat pod svym uctem.
+            Veřejné trasy ze sync serveru si můžete stáhnout do lokální databáze a pak je případně dosynchronizovat pod svým účtem.
           </Text>
           <Text style={styles.heroMeta}>Server: {serverUrl || 'nenastaven'}</Text>
           <Text style={styles.heroMeta}>
-            Sync ucet: {accountConfigured ? 'nastaveny' : 'zatim nenastaveny'}
+            Sync účet: {accountConfigured ? 'nastavený' : 'zatím nenastavený'}
           </Text>
         </View>
 
@@ -88,7 +90,7 @@ export function RouteCatalogScreen() {
             style={styles.searchInput}
             value={search}
             onChangeText={setSearch}
-            placeholder="Hledat v otevrene databazi..."
+            placeholder="Hledat v otevřené databázi..."
             placeholderTextColor={colors.textMuted}
             returnKeyType="search"
             onSubmitEditing={loadCatalog}
@@ -100,11 +102,11 @@ export function RouteCatalogScreen() {
 
         {loading ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyStateText}>Nacitam verejny katalog...</Text>
+            <Text style={styles.emptyStateText}>Načítám veřejný katalog...</Text>
           </View>
         ) : items.length === 0 ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyStateText}>V katalogu zatim nic neodpovida hledani.</Text>
+            <Text style={styles.emptyStateText}>V katalogu zatím nic neodpovídá hledání.</Text>
           </View>
         ) : (
           items.map((bundle) => {
@@ -140,7 +142,7 @@ export function RouteCatalogScreen() {
                   onPress={() => handleDownload(bundle)}
                 >
                   <Text style={styles.downloadButtonText}>
-                    {downloaded ? 'Uz stazeno' : downloading ? 'Stahuju...' : 'Stahnout do aplikace'}
+                    {downloaded ? 'Už staženo' : downloading ? 'Stahuji...' : 'Stáhnout do aplikace'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -159,7 +161,8 @@ function buildLocationLabel(bundle: PublicRouteBundle): string {
   return parts.length > 0 ? parts.join(' > ') : 'Bez lokace';
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -300,4 +303,5 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textOnDark,
   },
-});
+  });
+}

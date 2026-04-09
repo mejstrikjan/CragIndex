@@ -2,8 +2,9 @@ import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import { ClimbingRoute, ROCK_TYPE_OPTIONS, ROUTE_STATUS_OPTIONS } from '../types';
 import { StarRating } from './StarRating';
-import { colors } from '../theme/colors';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { formatStoredDate } from '../utils/date';
+import { getIndoorColorAppearance } from '../utils/indoorColor';
 
 interface Props {
   route: ClimbingRoute;
@@ -19,13 +20,6 @@ const TYPE_ICONS: Record<string, string> = {
   indoor: '🏢',
 };
 
-const TYPE_ACCENTS: Record<string, string> = {
-  sport: colors.primary,
-  boulder: '#6A5B4D',
-  trad: '#7A6242',
-  indoor: '#4E6A8A',
-};
-
 const STATUS_ACCENTS: Record<string, string> = {
   wishlist: '#D89C3D',
   project: '#4F6E8F',
@@ -33,8 +27,12 @@ const STATUS_ACCENTS: Record<string, string> = {
 };
 
 export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Props) {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
+  const typeAccents = getTypeAccents(colors);
   const rockTypeLabel = ROCK_TYPE_OPTIONS.find((item) => item.value === route.rock_type)?.label;
   const routeStatus = ROUTE_STATUS_OPTIONS.find((item) => item.value === route.route_status);
+  const indoorColorAppearance = route.type === 'indoor' ? getIndoorColorAppearance(route.indoor_color) : null;
   const contextualMeta =
     route.type === 'indoor'
       ? route.indoor_color
@@ -66,8 +64,25 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
             <StarRating rating={route.rating} size={16} readonly />
           </View>
           {contextualMeta ? (
-            <View style={[styles.contextBadge, { backgroundColor: TYPE_ACCENTS[route.type] ?? colors.primary }]}>
-              <Text style={styles.contextBadgeText}>{contextualMeta}</Text>
+            <View
+              style={[
+                styles.contextBadge,
+                {
+                  backgroundColor: indoorColorAppearance?.fill ?? typeAccents[route.type] ?? colors.primary,
+                  borderColor: indoorColorAppearance?.fill === '#F8FAFC'
+                    ? colors.border
+                    : indoorColorAppearance?.fill ?? typeAccents[route.type] ?? colors.primary,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.contextBadgeText,
+                  indoorColorAppearance ? { color: indoorColorAppearance.text } : null,
+                ]}
+              >
+                {contextualMeta}
+              </Text>
             </View>
           ) : null}
           {routeStatus && routeStatus.value ? (
@@ -107,7 +122,17 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
   );
 }
 
-const styles = StyleSheet.create({
+function getTypeAccents(colors: AppColors): Record<string, string> {
+  return {
+    sport: colors.primary,
+    boulder: '#6A5B4D',
+    trad: '#7A6242',
+    indoor: '#4E6A8A',
+  };
+}
+
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   card: {
     backgroundColor: colors.surface, borderRadius: 12,
     marginHorizontal: 16, marginVertical: 6,
@@ -134,6 +159,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 999,
     marginTop: 2,
+    borderWidth: 1,
   },
   contextBadgeText: { color: colors.textOnDark, fontWeight: '700', fontSize: 11 },
   lastAscentText: {
@@ -186,4 +212,5 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textOnDark,
   },
-});
+  });
+}

@@ -1,5 +1,12 @@
 import { getDatabase } from './database';
 import { ClimbingRoute, FilterState, SortState, getGradeIndex } from '../types';
+import {
+  buildRouteNameUniquenessParams,
+  DUPLICATE_ROUTE_NAME_MESSAGE,
+  getRouteNameUniquenessWhereSql,
+  isDuplicateRouteNameError,
+  RouteNameUniquenessInput,
+} from './routeNameUniqueness';
 
 const ROUTE_STATS_JOIN = `
   FROM routes
@@ -119,17 +126,48 @@ export async function insertRoute(route: Omit<ClimbingRoute, 'id' | 'created_at'
   const id = generateId();
   const now = new Date().toISOString();
   const gradeIdx = getGradeIndex(route.grade, route.grade_system);
-  await db.runAsync(
-    `INSERT INTO routes (id, name, grade, grade_system, grade_index, type, description, rating, latitude, longitude, area_id, crag_id, sector_id, photo_uri, rock_type, indoor_color, route_date, route_status, favorite, created_at, updated_at, synced)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-    [id, route.name, route.grade, route.grade_system, gradeIdx, route.type, route.description, route.rating,
-     route.latitude, route.longitude, route.area_id, route.crag_id, route.sector_id, route.photo_uri, route.rock_type, route.indoor_color, route.route_date, route.route_status, route.favorite ? 1 : 0, now, now]
-  );
+  await assertRouteNameUnique(db, {
+    name: route.name,
+    area_id: route.area_id,
+    crag_id: route.crag_id,
+    sector_id: route.sector_id,
+    latitude: route.latitude,
+    longitude: route.longitude,
+  });
+
+  try {
+    await db.runAsync(
+      `INSERT INTO routes (id, name, grade, grade_system, grade_index, type, description, rating, latitude, longitude, area_id, crag_id, sector_id, photo_uri, rock_type, indoor_color, route_date, route_status, favorite, created_at, updated_at, synced)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      [id, route.name, route.grade, route.grade_system, gradeIdx, route.type, route.description, route.rating,
+       route.latitude, route.longitude, route.area_id, route.crag_id, route.sector_id, route.photo_uri, route.rock_type, route.indoor_color, route.route_date, route.route_status, route.favorite ? 1 : 0, now, now]
+    );
+  } catch (error) {
+    throw normalizeRoutePersistenceError(error);
+  }
   return id;
 }
 
 export async function updateRoute(id: string, route: Partial<Omit<ClimbingRoute, 'id' | 'created_at' | 'synced'>>): Promise<void> {
   const db = await getDatabase();
+  const currentRoute = await getRouteById(id);
+  if (!currentRoute) {
+    throw new Error('Cesta nebyla nalezena.');
+  }
+
+  await assertRouteNameUnique(
+    db,
+    {
+      name: route.name ?? currentRoute.name,
+      area_id: route.area_id !== undefined ? route.area_id : currentRoute.area_id,
+      crag_id: route.crag_id !== undefined ? route.crag_id : currentRoute.crag_id,
+      sector_id: route.sector_id !== undefined ? route.sector_id : currentRoute.sector_id,
+      latitude: route.latitude !== undefined ? route.latitude : currentRoute.latitude,
+      longitude: route.longitude !== undefined ? route.longitude : currentRoute.longitude,
+    },
+    id
+  );
+
   const now = new Date().toISOString();
   const fields: string[] = ['updated_at = ?', 'synced = 0'];
   const values: any[] = [now];
@@ -157,7 +195,11 @@ export async function updateRoute(id: string, route: Partial<Omit<ClimbingRoute,
   if (route.favorite !== undefined) { fields.push('favorite = ?'); values.push(route.favorite ? 1 : 0); }
 
   values.push(id);
-  await db.runAsync(`UPDATE routes SET ${fields.join(', ')} WHERE id = ?`, values);
+  try {
+    await db.runAsync(`UPDATE routes SET ${fields.join(', ')} WHERE id = ?`, values);
+  } catch (error) {
+    throw normalizeRoutePersistenceError(error);
+  }
 }
 
 export async function deleteRoute(id: string): Promise<void> {
@@ -196,4 +238,32 @@ function mapRow(row: any): ClimbingRoute {
     updated_at: row.updated_at,
     synced: row.synced === 1,
   };
+}
+
+async function assertRouteNameUnique(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  route: RouteNameUniquenessInput,
+  excludeRouteId?: string
+): Promise<void> {
+  const params = buildRouteNameUniquenessParams(route);
+  const existing = await db.getFirstAsync<{ id: string }>(
+    `SELECT id
+       FROM routes
+      WHERE ${getRouteNameUniquenessWhereSql()}
+        ${excludeRouteId ? 'AND id <> ?' : ''}
+      LIMIT 1`,
+    excludeRouteId ? [...params, excludeRouteId] : params
+  );
+
+  if (existing) {
+    throw new Error(DUPLICATE_ROUTE_NAME_MESSAGE);
+  }
+}
+
+function normalizeRoutePersistenceError(error: unknown): Error {
+  if (isDuplicateRouteNameError(error)) {
+    return new Error(DUPLICATE_ROUTE_NAME_MESSAGE);
+  }
+
+  return error instanceof Error ? error : new Error(String(error));
 }
