@@ -1,15 +1,33 @@
 const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { URL } = require('node:url');
 const { DEFAULT_HOST, DEFAULT_PORT, DEFAULT_USER_ID, ENTITY_NAMES } = require('./contracts');
-const { getPublicRouteCatalog } = require('./catalog');
+const {
+  deleteCatalogRoute,
+  getCatalogRoute,
+  getPublicRouteCatalog,
+  listCatalogRoutes,
+  upsertCatalogRoute,
+} = require('./catalog');
 const {
   SyncRequestError,
   applyPushBatch,
   buildPullResponse,
+  deleteAccountCascade,
   getAccount,
+  listAccounts,
   readStoreSnapshot,
   upsertAccount,
 } = require('./store');
+
+const ADMIN_DIR = path.join(__dirname, 'admin');
+const ADMIN_FILES = {
+  '/admin': { filePath: path.join(ADMIN_DIR, 'index.html'), contentType: 'text/html; charset=utf-8' },
+  '/admin/': { filePath: path.join(ADMIN_DIR, 'index.html'), contentType: 'text/html; charset=utf-8' },
+  '/admin/app.js': { filePath: path.join(ADMIN_DIR, 'app.js'), contentType: 'application/javascript; charset=utf-8' },
+  '/admin/styles.css': { filePath: path.join(ADMIN_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
+};
 
 const server = http.createServer(async (request, response) => {
   try {
@@ -23,14 +41,23 @@ const server = http.createServer(async (request, response) => {
 
     const requestUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
 
+    if (request.method === 'GET' && ADMIN_FILES[requestUrl.pathname]) {
+      await sendStaticFile(response, ADMIN_FILES[requestUrl.pathname]);
+      return;
+    }
+
     if (request.method === 'GET' && requestUrl.pathname === '/health') {
       const store = await readStoreSnapshot();
+      const accounts = await listAccounts();
+      const catalogItems = await listCatalogRoutes();
       sendJson(response, 200, {
         status: 'ok',
         service: 'climb-local-sync-server',
         schemaVersion: store.schemaVersion,
         lastMutationId: store.lastMutationId,
         totals: buildEntityTotals(store),
+        accountCount: accounts.length,
+        publicCatalogCount: catalogItems.length,
       });
       return;
     }
@@ -64,7 +91,28 @@ const server = http.createServer(async (request, response) => {
     if (request.method === 'GET' && requestUrl.pathname === '/catalog/routes') {
       const query = requestUrl.searchParams.get('q') || '';
       sendJson(response, 200, {
-        items: getPublicRouteCatalog(query),
+        items: await getPublicRouteCatalog(query),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/admin/api/summary') {
+      const store = await readStoreSnapshot();
+      const accounts = await listAccounts();
+      const catalogItems = await listCatalogRoutes();
+      sendJson(response, 200, {
+        accountCount: accounts.length,
+        activeRouteCount: catalogItems.length,
+        lastMutationId: store.lastMutationId,
+        schemaVersion: store.schemaVersion,
+        totals: buildEntityTotals(store),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/admin/api/accounts') {
+      sendJson(response, 200, {
+        items: await listAccounts(),
       });
       return;
     }
@@ -78,6 +126,78 @@ const server = http.createServer(async (request, response) => {
       });
       sendJson(response, 200, {
         account,
+      });
+      return;
+    }
+
+    if (request.method === 'PUT' && requestUrl.pathname.startsWith('/admin/api/accounts/')) {
+      const userId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/accounts/', ''));
+      const body = await readJsonBody(request);
+      const account = await upsertAccount({
+        userId,
+        username: body.username,
+        email: body.email,
+      });
+      sendJson(response, 200, {
+        account,
+      });
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/admin/api/accounts/')) {
+      const userId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/accounts/', ''));
+      const result = await deleteAccountCascade(userId);
+      sendJson(response, 200, result);
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/admin/api/catalog/routes') {
+      sendJson(response, 200, {
+        items: await listCatalogRoutes(),
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/admin/api/catalog/routes') {
+      const body = await readJsonBody(request);
+      const item = await upsertCatalogRoute(body);
+      sendJson(response, 201, {
+        item,
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname.startsWith('/admin/api/catalog/routes/')) {
+      const itemId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/catalog/routes/', ''));
+      const item = await getCatalogRoute(itemId);
+      if (!item) {
+        sendJson(response, 404, {
+          error: 'Not Found',
+          message: `Catalog route "${itemId}" was not found.`,
+        });
+        return;
+      }
+      sendJson(response, 200, {
+        item,
+      });
+      return;
+    }
+
+    if (request.method === 'PUT' && requestUrl.pathname.startsWith('/admin/api/catalog/routes/')) {
+      const itemId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/catalog/routes/', ''));
+      const body = await readJsonBody(request);
+      const item = await upsertCatalogRoute(body, itemId);
+      sendJson(response, 200, {
+        item,
+      });
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/admin/api/catalog/routes/')) {
+      const itemId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/catalog/routes/', ''));
+      const item = await deleteCatalogRoute(itemId);
+      sendJson(response, 200, {
+        item,
       });
       return;
     }
@@ -100,12 +220,12 @@ const server = http.createServer(async (request, response) => {
 
     sendJson(response, 404, {
       error: 'Not Found',
-      message: 'Use GET /health, GET /sync/pull, POST /sync/push, POST /accounts/upsert, GET /accounts/:userId or GET /catalog/routes.',
+      message: 'Use GET /admin, GET /health, GET /sync/pull, POST /sync/push, POST /accounts/upsert, GET /accounts/:userId or GET /catalog/routes.',
     });
   } catch (error) {
-    const statusCode = error instanceof SyncRequestError ? error.statusCode : 500;
+    const statusCode = typeof error?.statusCode === 'number' ? error.statusCode : 500;
     sendJson(response, statusCode, {
-      error: error instanceof SyncRequestError ? 'Bad Request' : 'Internal Server Error',
+      error: statusCode >= 500 ? 'Internal Server Error' : 'Bad Request',
       message: error instanceof Error ? error.message : 'Unknown error',
     });
   }
@@ -119,8 +239,28 @@ server.listen(DEFAULT_PORT, DEFAULT_HOST, () => {
 
 function applyCorsHeaders(response) {
   response.setHeader('Access-Control-Allow-Origin', '*');
-  response.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  response.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
   response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+}
+
+async function sendStaticFile(response, asset) {
+  try {
+    const contents = await fs.readFile(asset.filePath);
+    response.writeHead(200, {
+      'Content-Type': asset.contentType,
+      'Cache-Control': 'no-cache',
+    });
+    response.end(contents);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') {
+      sendJson(response, 404, {
+        error: 'Not Found',
+        message: 'Admin asset was not found.',
+      });
+      return;
+    }
+    throw error;
+  }
 }
 
 function sendJson(response, statusCode, payload) {

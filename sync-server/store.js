@@ -277,9 +277,60 @@ async function upsertAccount({ userId, username, email }) {
 }
 
 async function getAccount(userId) {
+  await mutationQueue;
   const store = await ensureStoreLoaded();
   const account = store.entities.user_profile[userId];
   return account?.record ? cloneValue(account.record) : null;
+}
+
+async function listAccounts() {
+  await mutationQueue;
+  const store = await ensureStoreLoaded();
+  return buildAccountSummaries(store);
+}
+
+async function deleteAccountCascade(userId) {
+  if (typeof userId !== 'string' || !userId.trim()) {
+    throw new SyncRequestError('Account userId must be a non-empty string.');
+  }
+
+  return enqueueMutation(async () => {
+    const normalizedUserId = userId.trim();
+    const store = await ensureStoreLoaded();
+    const summaryBeforeDelete = buildAccountSummary(store, normalizedUserId);
+
+    if (!summaryBeforeDelete.exists) {
+      throw new SyncRequestError(`Account "${normalizedUserId}" was not found.`, 404);
+    }
+
+    let removedRecords = 0;
+
+    for (const entityName of ENTITY_NAMES) {
+      for (const [recordId, record] of Object.entries(store.entities[entityName])) {
+        if (record.userId === normalizedUserId) {
+          delete store.entities[entityName][recordId];
+          removedRecords += 1;
+        }
+      }
+    }
+
+    let removedMutationKeys = 0;
+    for (const mutationKey of Object.keys(store.appliedMutations)) {
+      if (mutationKey.startsWith(`${normalizedUserId}:`)) {
+        delete store.appliedMutations[mutationKey];
+        removedMutationKeys += 1;
+      }
+    }
+
+    await persistStore(store);
+
+    return {
+      deletedAt: new Date().toISOString(),
+      removedMutationKeys,
+      removedRecords,
+      userId: normalizedUserId,
+    };
+  });
 }
 
 function normalizeIncomingRecord({ previousRecord, mutation, now, entityName, userId }) {
@@ -386,12 +437,90 @@ function compareRecordsForPull(left, right) {
   return left.id.localeCompare(right.id);
 }
 
+function buildAccountSummaries(store) {
+  const userIds = new Set();
+
+  ENTITY_NAMES.forEach((entityName) => {
+    Object.values(store.entities[entityName] || {}).forEach((record) => {
+      if (typeof record.userId === 'string' && record.userId.trim()) {
+        userIds.add(record.userId.trim());
+      }
+    });
+  });
+
+  return Array.from(userIds)
+    .map((userId) => buildAccountSummary(store, userId))
+    .filter((summary) => summary.exists)
+    .sort((left, right) => {
+      if (left.latestActivityAt !== right.latestActivityAt) {
+        return String(right.latestActivityAt || '').localeCompare(String(left.latestActivityAt || ''));
+      }
+      return left.userId.localeCompare(right.userId);
+    })
+    .map((summary) => cloneValue(summary));
+}
+
+function buildAccountSummary(store, userId) {
+  const normalizedUserId = userId.trim();
+  const profileRecord = store.entities.user_profile[normalizedUserId] || null;
+  const entityCounts = {};
+  let latestActivityAt = profileRecord?.serverUpdatedAt || null;
+  let activeRecords = 0;
+  let tombstones = 0;
+  let totalRecords = 0;
+
+  ENTITY_NAMES.forEach((entityName) => {
+    const records = Object.values(store.entities[entityName] || {}).filter(
+      (record) => record.userId === normalizedUserId
+    );
+
+    const activeCount = records.filter((record) => record.record && !record.deletedAt).length;
+    const tombstoneCount = records.filter((record) => record.deletedAt).length;
+    entityCounts[entityName] = {
+      active: activeCount,
+      tombstones: tombstoneCount,
+      total: records.length,
+    };
+
+    activeRecords += activeCount;
+    tombstones += tombstoneCount;
+    totalRecords += records.length;
+
+    records.forEach((record) => {
+      if (!latestActivityAt || record.serverUpdatedAt > latestActivityAt) {
+        latestActivityAt = record.serverUpdatedAt;
+      }
+    });
+  });
+
+  return {
+    userId: normalizedUserId,
+    username: profileRecord?.record?.username || '',
+    email: profileRecord?.record?.email || '',
+    hasProfile: Boolean(profileRecord?.record),
+    exists: totalRecords > 0,
+    activeRecords,
+    tombstones,
+    totalRecords,
+    latestActivityAt,
+    routes: entityCounts.routes?.active || 0,
+    ascents: entityCounts.ascents?.active || 0,
+    sessions: entityCounts.sessions?.active || 0,
+    areas: entityCounts.areas?.active || 0,
+    crags: entityCounts.crags?.active || 0,
+    sectors: entityCounts.sectors?.active || 0,
+    entityCounts,
+  };
+}
+
 module.exports = {
   STORE_FILE_PATH,
   SyncRequestError,
   applyPushBatch,
   buildPullResponse,
+  deleteAccountCascade,
   getAccount,
+  listAccounts,
   readStoreSnapshot,
   resetStore,
   upsertAccount,

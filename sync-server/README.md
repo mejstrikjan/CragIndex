@@ -5,12 +5,20 @@ This is the first local bootstrap for the future sync backend described in `road
 Current scope:
 
 - local file-based persistence in `sync-server/data/store.json`
+- local admin web at `GET /admin`
 - `GET /health`
 - `POST /accounts/upsert`
 - `GET /accounts/:userId`
 - `POST /sync/push`
 - `GET /sync/pull`
 - `GET /catalog/routes`
+- `GET /admin/api/accounts`
+- `PUT /admin/api/accounts/:userId`
+- `DELETE /admin/api/accounts/:userId`
+- `GET /admin/api/catalog/routes`
+- `POST /admin/api/catalog/routes`
+- `PUT /admin/api/catalog/routes/:id`
+- `DELETE /admin/api/catalog/routes/:id`
 - tombstones for deletes
 - idempotency via optional `clientMutationId`
 
@@ -18,7 +26,6 @@ Current limitations:
 
 - no auth yet
 - no Postgres yet
-- no admin web yet
 - not wired into the mobile app yet
 
 ## Run
@@ -39,6 +46,12 @@ The server will be available on:
 
 ```bash
 http://localhost:4000/health
+```
+
+Admin web:
+
+```bash
+http://localhost:4000/admin
 ```
 
 Stop it with:
@@ -164,6 +177,33 @@ Search example:
 ```bash
 curl "http://localhost:4000/catalog/routes?q=labak"
 ```
+
+## Admin web
+
+The local server now also serves a small admin web for managing:
+
+- public open route catalog
+- local sync accounts
+
+Open it in the browser:
+
+```bash
+http://localhost:4000/admin
+```
+
+What it does:
+
+- list, create, edit and delete catalog routes
+- list, create, edit and delete sync accounts
+- delete an account together with its synced local server data
+- show a quick server summary
+
+Important:
+
+- this is still a local JSON-backed admin, not a Postgres-backed production backend
+- sync data live in `sync-server/data/store.json`
+- public catalog data live in `sync-server/public-route-library.json`
+- there is still no authentication on the admin page
 
 ## Notes for the next step
 
