@@ -34,8 +34,8 @@ export async function insertCrag(crag: { name: string; area_id?: string | null; 
   const id = generateId();
   const now = new Date().toISOString();
   await db.runAsync(
-    'INSERT INTO crags (id, name, area_id, latitude, longitude, created_at, synced) VALUES (?, ?, ?, ?, ?, ?, 0)',
-    [id, crag.name, crag.area_id ?? null, crag.latitude ?? null, crag.longitude ?? null, now]
+    'INSERT INTO crags (id, name, area_id, latitude, longitude, created_at, updated_at, synced) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
+    [id, crag.name, crag.area_id ?? null, crag.latitude ?? null, crag.longitude ?? null, now, now]
   );
   return id;
 }
@@ -53,6 +53,7 @@ function mapRow(row: any): Crag {
     latitude: row.latitude,
     longitude: row.longitude,
     created_at: row.created_at,
+    updated_at: row.updated_at ?? row.created_at,
     synced: row.synced === 1,
   };
 }

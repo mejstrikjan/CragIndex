@@ -1,10 +1,12 @@
-import React, { useState, useCallback, useMemo } from 'react';
-import { ScrollView, View, Text, StyleSheet } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import { Alert, ScrollView, View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { getAllRoutes } from '../database/routeRepository';
 import { ActivityAnalytics as ClimbingActivityAnalytics, ActivityDay, getActivityAnalytics, getAllAscents } from '../database/ascentRepository';
 import {
   getActiveSessionSummary,
+  getAllSessionSummaries,
   getLatestSessionSummary,
   getSessionAnalytics,
   getSessionCount,
@@ -12,6 +14,10 @@ import {
   SessionAnalytics,
   SessionSummary,
 } from '../database/sessionRepository';
+import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
+import { getSyncAccount, saveSyncAccount } from '../database/syncRepository';
+import { syncNow } from '../services/syncService';
+import type { RootStackParamList } from '../navigation/AppNavigator';
 import { colors } from '../theme/colors';
 import { formatStoredDate } from '../utils/date';
 
@@ -21,49 +27,74 @@ export function ProfileScreen() {
   const [sessionStats, setSessionStats] = useState({ total: 0, activeCount: 0, latestCount: 0 });
   const [featuredSession, setFeaturedSession] = useState<SessionAnalytics | null>(null);
   const [recentSessions, setRecentSessions] = useState<SessionSummary[]>([]);
+  const [allSessions, setAllSessions] = useState<SessionSummary[]>([]);
+  const [showAllSessions, setShowAllSessions] = useState(false);
+  const [expandedMonths, setExpandedMonths] = useState<Record<string, boolean>>({});
   const [activityAnalytics, setActivityAnalytics] = useState<ClimbingActivityAnalytics | null>(null);
+  const [syncUsername, setSyncUsername] = useState('');
+  const [syncEmail, setSyncEmail] = useState('');
+  const [syncServerUrl, setSyncServerUrl] = useState(DEFAULT_SYNC_SERVER_URL);
+  const [syncAccountId, setSyncAccountId] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [savingSyncAccount, setSavingSyncAccount] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+
+  const loadProfileData = useCallback(() => {
+    getAllRoutes().then((routes) => {
+      setRouteStats({
+        total: routes.length,
+        synced: routes.filter((r) => r.synced).length,
+        unsynced: routes.filter((r) => !r.synced).length,
+      });
+    });
+    getAllAscents().then((ascents) => {
+      const succeeded = ascents.filter((a) => a.success).length;
+      setAscentStats({
+        total: ascents.length,
+        onsights: ascents.filter((a) => a.style === 'onsight').length,
+        flashes: ascents.filter((a) => a.style === 'flash').length,
+        redpoints: ascents.filter((a) => a.style === 'redpoint').length,
+        topropes: ascents.filter((a) => a.style === 'toprope').length,
+        projects: ascents.filter((a) => a.style === 'project').length,
+        successRate: ascents.length > 0 ? Math.round((succeeded / ascents.length) * 100) : 0,
+      });
+    });
+    Promise.all([getSessionCount(), getActiveSessionSummary(), getLatestSessionSummary()]).then(
+      ([total, active, latest]) => {
+        setSessionStats({
+          total,
+          activeCount: active?.ascentCount ?? 0,
+          latestCount: latest?.ascentCount ?? 0,
+        });
+      }
+    );
+    Promise.all([getRecentSessionSummaries(3), getAllSessionSummaries()]).then(([recent, all]) => {
+      setRecentSessions(recent);
+      setAllSessions(all);
+    });
+    getActivityAnalytics().then(setActivityAnalytics);
+    Promise.all([getActiveSessionSummary(), getLatestSessionSummary()]).then(async ([active, latest]) => {
+      const targetSessionId = active?.id ?? latest?.id ?? null;
+      if (!targetSessionId) {
+        setFeaturedSession(null);
+        return;
+      }
+      setFeaturedSession(await getSessionAnalytics(targetSessionId));
+    });
+    getSyncAccount().then((account) => {
+      setSyncUsername(account.profile?.username ?? '');
+      setSyncEmail(account.profile?.email ?? '');
+      setSyncServerUrl(account.config.server_url || DEFAULT_SYNC_SERVER_URL);
+      setSyncAccountId(account.profile?.id ?? null);
+      setLastSyncedAt(account.config.last_synced_at);
+    });
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      getAllRoutes().then((routes) => {
-        setRouteStats({
-          total: routes.length,
-          synced: routes.filter((r) => r.synced).length,
-          unsynced: routes.filter((r) => !r.synced).length,
-        });
-      });
-      getAllAscents().then((ascents) => {
-        const succeeded = ascents.filter((a) => a.success).length;
-        setAscentStats({
-          total: ascents.length,
-          onsights: ascents.filter((a) => a.style === 'onsight').length,
-          flashes: ascents.filter((a) => a.style === 'flash').length,
-          redpoints: ascents.filter((a) => a.style === 'redpoint').length,
-          topropes: ascents.filter((a) => a.style === 'toprope').length,
-          projects: ascents.filter((a) => a.style === 'project').length,
-          successRate: ascents.length > 0 ? Math.round((succeeded / ascents.length) * 100) : 0,
-        });
-      });
-      Promise.all([getSessionCount(), getActiveSessionSummary(), getLatestSessionSummary()]).then(
-        ([total, active, latest]) => {
-          setSessionStats({
-            total,
-            activeCount: active?.ascentCount ?? 0,
-            latestCount: latest?.ascentCount ?? 0,
-          });
-        }
-      );
-      getRecentSessionSummaries(8).then(setRecentSessions);
-      getActivityAnalytics().then(setActivityAnalytics);
-      Promise.all([getActiveSessionSummary(), getLatestSessionSummary()]).then(async ([active, latest]) => {
-        const targetSessionId = active?.id ?? latest?.id ?? null;
-        if (!targetSessionId) {
-          setFeaturedSession(null);
-          return;
-        }
-        setFeaturedSession(await getSessionAnalytics(targetSessionId));
-      });
-    }, [])
+      loadProfileData();
+    }, [loadProfileData])
   );
 
   const featuredSessionMaxStyleCount = featuredSession
@@ -72,6 +103,13 @@ export function ProfileScreen() {
   const recentSessionsMaxAscentCount = recentSessions.length > 0
     ? Math.max(...recentSessions.map((session) => session.ascentCount), 1)
     : 1;
+  const allSessionsMaxAscentCount = allSessions.length > 0
+    ? Math.max(...allSessions.map((session) => session.ascentCount), 1)
+    : 1;
+  const sessionMonthSections = useMemo(
+    () => buildSessionMonthSections(allSessions),
+    [allSessions]
+  );
   const heatmapWeeks = useMemo(
     () => buildHeatmapWeeks(activityAnalytics?.heatmap ?? []),
     [activityAnalytics]
@@ -81,6 +119,64 @@ export function ProfileScreen() {
     [activityAnalytics]
   );
 
+  useEffect(() => {
+    setExpandedMonths((current) => {
+      const next: Record<string, boolean> = {};
+
+      sessionMonthSections.forEach((section, index) => {
+        next[section.key] = current[section.key] ?? index === 0;
+      });
+
+      return next;
+    });
+  }, [sessionMonthSections]);
+
+  const toggleMonth = useCallback((monthKey: string) => {
+    setExpandedMonths((current) => ({
+      ...current,
+      [monthKey]: !current[monthKey],
+    }));
+  }, []);
+
+  const handleSaveSyncAccount = useCallback(async () => {
+    setSavingSyncAccount(true);
+    try {
+      const account = await saveSyncAccount({
+        username: syncUsername,
+        email: syncEmail,
+        serverUrl: syncServerUrl,
+      });
+      setSyncUsername(account.profile?.username ?? '');
+      setSyncEmail(account.profile?.email ?? '');
+      setSyncServerUrl(account.config.server_url);
+      setSyncAccountId(account.profile?.id ?? null);
+      setLastSyncedAt(account.config.last_synced_at);
+      await loadProfileData();
+      Alert.alert('Sync ucet ulozeny', 'Profil je pripraveny na synchronizaci.');
+    } catch (error) {
+      Alert.alert('Ulozeni selhalo', String(error));
+    } finally {
+      setSavingSyncAccount(false);
+    }
+  }, [loadProfileData, syncEmail, syncServerUrl, syncUsername]);
+
+  const handleRunSync = useCallback(async () => {
+    setSyncingNow(true);
+    try {
+      const summary = await syncNow();
+      setLastSyncedAt(summary.lastSyncedAt);
+      await loadProfileData();
+      Alert.alert(
+        'Synchronizace hotova',
+        `Pushnuto: ${summary.pushed}\nStazeno: ${summary.upserted}\nSmazano: ${summary.deleted}`
+      );
+    } catch (error) {
+      Alert.alert('Synchronizace selhala', String(error));
+    } finally {
+      setSyncingNow(false);
+    }
+  }, [loadProfileData]);
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.avatarContainer}>
@@ -89,6 +185,72 @@ export function ProfileScreen() {
         </View>
         <Text style={styles.username}>Lokální uživatel</Text>
         <Text style={styles.subtitle}>Registrace bude dostupná po připojení k serveru</Text>
+      </View>
+
+      <View style={styles.syncPanel}>
+        <Text style={styles.syncPanelTitle}>Sync ucet</Text>
+        <Text style={styles.syncPanelSubtitle}>
+          Jedno zarizeni je zatim vazane na jeden aktivni sync ucet. Verejny katalog tras je ale pristupny i bez nej.
+        </Text>
+        <Text style={styles.syncLabel}>Uzivatelske jmeno</Text>
+        <TextInput
+          style={styles.syncInput}
+          value={syncUsername}
+          onChangeText={setSyncUsername}
+          placeholder="napr. honza"
+          placeholderTextColor={colors.textMuted}
+        />
+        <Text style={styles.syncLabel}>Email / ID uctu</Text>
+        <TextInput
+          style={styles.syncInput}
+          value={syncEmail}
+          onChangeText={setSyncEmail}
+          placeholder="napr. honza@example.com"
+          placeholderTextColor={colors.textMuted}
+          autoCapitalize="none"
+          keyboardType="email-address"
+        />
+        <Text style={styles.syncLabel}>URL sync serveru</Text>
+        <TextInput
+          style={styles.syncInput}
+          value={syncServerUrl}
+          onChangeText={setSyncServerUrl}
+          placeholder={DEFAULT_SYNC_SERVER_URL}
+          placeholderTextColor={colors.textMuted}
+          autoCapitalize="none"
+        />
+        <Text style={styles.syncStatusText}>
+          {syncAccountId ? `Aktivni ucet: ${syncAccountId}` : 'Sync ucet zatim neni nastaveny.'}
+        </Text>
+        <Text style={styles.syncStatusText}>
+          {lastSyncedAt ? `Posledni sync: ${formatTimestamp(lastSyncedAt)}` : 'Posledni sync: nikdy'}
+        </Text>
+        <View style={styles.syncActionRow}>
+          <TouchableOpacity
+            style={[styles.syncSecondaryButton, savingSyncAccount && styles.syncButtonDisabled]}
+            onPress={handleSaveSyncAccount}
+            disabled={savingSyncAccount}
+          >
+            <Text style={styles.syncSecondaryButtonText}>
+              {savingSyncAccount ? 'Ukladam...' : 'Ulozit ucet'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.syncPrimaryButton, syncingNow && styles.syncButtonDisabled]}
+            onPress={handleRunSync}
+            disabled={syncingNow}
+          >
+            <Text style={styles.syncPrimaryButtonText}>
+              {syncingNow ? 'Synchronizuji...' : 'Synchronizovat ted'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+        <TouchableOpacity
+          style={styles.syncCatalogButton}
+          onPress={() => navigation.navigate('RouteCatalog')}
+        >
+          <Text style={styles.syncCatalogButtonText}>Otevrit otevrenou databazi cest</Text>
+        </TouchableOpacity>
       </View>
 
       <Text style={styles.sectionLabel}>Cesty</Text>
@@ -187,27 +349,76 @@ export function ProfileScreen() {
 
       {recentSessions.length > 0 ? (
         <View style={styles.sessionHistory}>
-          <Text style={styles.sessionHistoryTitle}>Historie session</Text>
-          <Text style={styles.sessionHistorySubtitle}>Přehled posledních session a intenzity lezení v čase.</Text>
-          <View style={styles.sessionHistoryChart}>
-            {recentSessions.map((session) => {
-              const widthPercent = `${Math.max((session.ascentCount / recentSessionsMaxAscentCount) * 100, session.ascentCount > 0 ? 10 : 0)}%` as const;
-              return (
-                <View key={session.id} style={styles.sessionHistoryRow}>
-                  <View style={styles.sessionHistoryMeta}>
-                    <Text style={styles.sessionHistoryDate}>{formatStoredDate(session.date)}</Text>
-                    <Text style={styles.sessionHistoryName} numberOfLines={1}>
-                      {session.name}
-                    </Text>
-                  </View>
-                  <View style={styles.sessionHistoryTrack}>
-                    <View style={[styles.sessionHistoryFill, { width: widthPercent }]} />
-                  </View>
-                  <Text style={styles.sessionHistoryValue}>{session.ascentCount}</Text>
-                </View>
-              );
-            })}
+          <View style={styles.sessionHistoryHeader}>
+            <View style={styles.sessionHistoryHeaderCopy}>
+              <Text style={styles.sessionHistoryTitle}>Historie session</Text>
+              <Text style={styles.sessionHistorySubtitle}>
+                {allSessions.length > 3
+                  ? showAllSessions
+                    ? 'Všechny session jsou seskupené podle měsíců a každá sekce jde sbalit.'
+                    : 'Zobrazené jsou poslední 3 session. Celou historii lze rozbalit po měsících.'
+                  : 'Zobrazené jsou všechny dosavadní session.'}
+              </Text>
+            </View>
+            {allSessions.length > 3 ? (
+              <TouchableOpacity
+                style={styles.sessionHistoryToggle}
+                onPress={() => setShowAllSessions((current) => !current)}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.sessionHistoryToggleText}>
+                  {showAllSessions ? 'Skrýt vše' : 'Zobrazit vše'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
+          {showAllSessions ? (
+            <View style={styles.sessionMonths}>
+              {sessionMonthSections.map((section) => {
+                const expanded = expandedMonths[section.key] ?? false;
+                return (
+                  <View key={section.key} style={styles.sessionMonthSection}>
+                    <TouchableOpacity
+                      style={styles.sessionMonthHeader}
+                      onPress={() => toggleMonth(section.key)}
+                      activeOpacity={0.85}
+                    >
+                      <View style={styles.sessionMonthHeaderCopy}>
+                        <Text style={styles.sessionMonthTitle}>{section.label}</Text>
+                        <Text style={styles.sessionMonthMeta}>
+                          {section.sessions.length} session · {section.totalAscents} výstupů
+                        </Text>
+                      </View>
+                      <Text style={styles.sessionMonthChevron}>{expanded ? '−' : '+'}</Text>
+                    </TouchableOpacity>
+                    {expanded ? (
+                      <View style={styles.sessionMonthContent}>
+                        {section.sessions.map((session) => (
+                          <SessionHistoryRow
+                            key={session.id}
+                            session={session}
+                            maxAscentCount={allSessionsMaxAscentCount}
+                          />
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
+            <View style={styles.sessionHistoryChart}>
+              {recentSessions.map((session) => {
+                return (
+                  <SessionHistoryRow
+                    key={session.id}
+                    session={session}
+                    maxAscentCount={recentSessionsMaxAscentCount}
+                  />
+                );
+              })}
+            </View>
+          )}
         </View>
       ) : null}
 
@@ -309,6 +520,93 @@ const styles = StyleSheet.create({
   avatarText: { fontSize: 32 },
   username: { fontSize: 20, fontWeight: '700', color: colors.text },
   subtitle: { fontSize: 13, color: colors.textMuted, marginTop: 4, textAlign: 'center' },
+  syncPanel: {
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  syncPanelTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  syncPanelSubtitle: {
+    marginTop: 4,
+    marginBottom: 12,
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.textMuted,
+  },
+  syncLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 6,
+  },
+  syncInput: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: colors.border,
+    color: colors.text,
+    marginBottom: 10,
+  },
+  syncStatusText: {
+    fontSize: 12,
+    color: colors.primaryDark,
+    marginTop: 2,
+  },
+  syncActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  syncSecondaryButton: {
+    flex: 1,
+    borderRadius: 10,
+    paddingVertical: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+  },
+  syncSecondaryButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  syncPrimaryButton: {
+    flex: 1,
+    borderRadius: 10,
+    paddingVertical: 12,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+  },
+  syncPrimaryButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textOnDark,
+  },
+  syncButtonDisabled: {
+    opacity: 0.65,
+  },
+  syncCatalogButton: {
+    marginTop: 10,
+    borderRadius: 10,
+    paddingVertical: 12,
+    backgroundColor: colors.surfaceDark,
+    alignItems: 'center',
+  },
+  syncCatalogButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textOnDark,
+  },
   sectionLabel: { fontSize: 16, fontWeight: '700', color: colors.text, marginBottom: 8, marginTop: 8 },
   statsRow: { flexDirection: 'row', gap: 10, marginBottom: 16 },
   statCard: {
@@ -355,8 +653,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  sessionHistoryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 12,
+  },
+  sessionHistoryHeaderCopy: {
+    flex: 1,
+  },
   sessionHistoryTitle: { fontSize: 15, fontWeight: '800', color: colors.text },
-  sessionHistorySubtitle: { fontSize: 12, color: colors.textMuted, marginTop: 4, marginBottom: 12 },
+  sessionHistorySubtitle: { fontSize: 12, color: colors.textMuted, marginTop: 4 },
+  sessionHistoryToggle: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  sessionHistoryToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primaryDark,
+  },
   sessionHistoryChart: { gap: 10 },
   sessionHistoryRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   sessionHistoryMeta: { width: 124 },
@@ -375,6 +696,50 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   sessionHistoryValue: { width: 24, textAlign: 'right', fontSize: 12, fontWeight: '700', color: colors.primaryDark },
+  sessionMonths: {
+    marginTop: 14,
+    gap: 10,
+  },
+  sessionMonthSection: {
+    borderRadius: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  sessionMonthHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  sessionMonthHeaderCopy: {
+    flex: 1,
+  },
+  sessionMonthTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  sessionMonthMeta: {
+    marginTop: 2,
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  sessionMonthChevron: {
+    width: 24,
+    textAlign: 'center',
+    fontSize: 20,
+    lineHeight: 22,
+    color: colors.primaryDark,
+  },
+  sessionMonthContent: {
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+  },
   activityPanel: {
     backgroundColor: colors.surface,
     borderRadius: 14,
@@ -517,4 +882,56 @@ function getHeatmapCellColor(ascentCount: number, maxCount: number): string {
     return colors.accent;
   }
   return colors.primaryDark;
+}
+
+interface SessionMonthSection {
+  key: string;
+  label: string;
+  totalAscents: number;
+  sessions: SessionSummary[];
+}
+
+function SessionHistoryRow({ session, maxAscentCount }: { session: SessionSummary; maxAscentCount: number }) {
+  const widthPercent = `${Math.max((session.ascentCount / maxAscentCount) * 100, session.ascentCount > 0 ? 10 : 0)}%` as const;
+
+  return (
+    <View style={styles.sessionHistoryRow}>
+      <View style={styles.sessionHistoryMeta}>
+        <Text style={styles.sessionHistoryDate}>{formatStoredDate(session.date)}</Text>
+        <Text style={styles.sessionHistoryName} numberOfLines={1}>
+          {session.name}
+        </Text>
+      </View>
+      <View style={styles.sessionHistoryTrack}>
+        <View style={[styles.sessionHistoryFill, { width: widthPercent }]} />
+      </View>
+      <Text style={styles.sessionHistoryValue}>{session.ascentCount}</Text>
+    </View>
+  );
+}
+
+function buildSessionMonthSections(sessions: SessionSummary[]): SessionMonthSection[] {
+  return sessions.reduce<SessionMonthSection[]>((grouped, session) => {
+    const monthKey = session.date.slice(0, 7);
+    const existingSection = grouped.find((section) => section.key === monthKey);
+
+    if (existingSection) {
+      existingSection.sessions.push(session);
+      existingSection.totalAscents += session.ascentCount;
+      return grouped;
+    }
+
+    grouped.push({
+      key: monthKey,
+      label: formatStoredDate(session.date, { month: 'long', year: 'numeric' }),
+      totalAscents: session.ascentCount,
+      sessions: [session],
+    });
+    return grouped;
+  }, []);
+}
+
+function formatTimestamp(value: string): string {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('cs-CZ');
 }

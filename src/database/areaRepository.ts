@@ -34,8 +34,8 @@ export async function insertArea(area: {
   const sanitizedName = sanitizeAreaName(area.name);
   await assertAreaNameAvailable(sanitizedName);
   await db.runAsync(
-    'INSERT INTO areas (id, name, type, favorite, preview_uri, latitude, longitude, created_at, synced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)',
-    [id, sanitizedName, area.type ?? 'sport', area.favorite ? 1 : 0, area.preview_uri ?? null, area.latitude ?? null, area.longitude ?? null, now]
+    'INSERT INTO areas (id, name, type, favorite, preview_uri, latitude, longitude, created_at, updated_at, synced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
+    [id, sanitizedName, area.type ?? 'sport', area.favorite ? 1 : 0, area.preview_uri ?? null, area.latitude ?? null, area.longitude ?? null, now, now]
   );
   return id;
 }
@@ -45,8 +45,9 @@ export async function updateArea(
   area: Partial<Pick<Area, 'name' | 'type' | 'favorite' | 'preview_uri' | 'latitude' | 'longitude'>>
 ): Promise<void> {
   const db = await getDatabase();
-  const fields: string[] = ['synced = 0'];
-  const values: Array<string | number | null> = [];
+  const now = new Date().toISOString();
+  const fields: string[] = ['updated_at = ?', 'synced = 0'];
+  const values: Array<string | number | null> = [now];
 
   if (area.name !== undefined) {
     const sanitizedName = sanitizeAreaName(area.name);
@@ -104,6 +105,7 @@ function mapRow(row: any): Area {
     latitude: row.latitude,
     longitude: row.longitude,
     created_at: row.created_at,
+    updated_at: row.updated_at ?? row.created_at,
     synced: row.synced === 1,
   };
 }

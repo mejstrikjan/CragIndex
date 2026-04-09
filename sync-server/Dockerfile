@@ -1,0 +1,12 @@
+FROM node:24-alpine
+
+WORKDIR /app
+
+COPY . .
+
+ENV SYNC_SERVER_HOST=0.0.0.0
+ENV SYNC_SERVER_PORT=4000
+
+EXPOSE 4000
+
+CMD ["node", "server.js"]

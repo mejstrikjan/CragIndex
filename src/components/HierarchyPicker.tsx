@@ -127,18 +127,19 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
           latitude: null,
           longitude: null,
           created_at: '',
+          updated_at: '',
           synced: false,
         };
         selectArea(area);
       } else if (modalLevel === 'crag') {
         const id = await insertCrag({ name: newName.trim(), area_id: areaId });
-        const crag: Crag = { id, name: newName.trim(), area_id: areaId, latitude: null, longitude: null, created_at: '', synced: false };
+        const crag: Crag = { id, name: newName.trim(), area_id: areaId, latitude: null, longitude: null, created_at: '', updated_at: '', synced: false };
         selectCrag(crag);
       } else if (modalLevel === 'sector') {
         const nextCragId = routeType === 'indoor' ? null : cragId;
         const nextAreaId = nextCragId ? null : areaId;
         const id = await insertSector({ name: newName.trim(), crag_id: nextCragId, area_id: nextAreaId });
-        const sector: Sector = { id, name: newName.trim(), crag_id: nextCragId, area_id: nextAreaId, latitude: null, longitude: null, created_at: '', synced: false };
+        const sector: Sector = { id, name: newName.trim(), crag_id: nextCragId, area_id: nextAreaId, latitude: null, longitude: null, created_at: '', updated_at: '', synced: false };
         selectSector(sector);
       }
     } catch (e) {

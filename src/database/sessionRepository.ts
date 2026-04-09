@@ -113,17 +113,25 @@ export async function getRecentSessions(limit = 5): Promise<ClimbingSession[]> {
 }
 
 export async function getRecentSessionSummaries(limit = 8): Promise<SessionSummary[]> {
+  const rows = await getSessionSummaryRows(limit);
+  return rows.map(mapSummaryRow);
+}
+
+export async function getAllSessionSummaries(): Promise<SessionSummary[]> {
+  const rows = await getSessionSummaryRows();
+  return rows.map(mapSummaryRow);
+}
+
+async function getSessionSummaryRows(limit?: number): Promise<any[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<any>(
-    `SELECT s.*, COUNT(a.id) as ascent_count
+  const query = `SELECT s.*, COUNT(a.id) as ascent_count
      FROM sessions s
      LEFT JOIN ascents a ON a.session_id = s.id
      GROUP BY s.id
-     ORDER BY s.started_at DESC
-     LIMIT ?`,
-    [limit]
-  );
-  return rows.map(mapSummaryRow);
+     ORDER BY s.started_at DESC${typeof limit === 'number' ? '\n     LIMIT ?' : ''}`;
+  return typeof limit === 'number'
+    ? db.getAllAsync<any>(query, [limit])
+    : db.getAllAsync<any>(query);
 }
 
 export async function updateSession(

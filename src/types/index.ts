@@ -64,6 +64,7 @@ export interface Area {
   latitude: number | null;
   longitude: number | null;
   created_at: string;
+  updated_at: string;
   synced: boolean;
 }
 
@@ -74,6 +75,7 @@ export interface Crag {
   latitude: number | null;
   longitude: number | null;
   created_at: string;
+  updated_at: string;
   synced: boolean;
 }
 
@@ -85,6 +87,7 @@ export interface Sector {
   latitude: number | null;
   longitude: number | null;
   created_at: string;
+  updated_at: string;
   synced: boolean;
 }
 
@@ -156,6 +159,30 @@ export interface UserProfile {
   username: string;
   email: string;
   created_at: string;
+  updated_at: string;
+  synced: boolean;
+}
+
+export interface SyncConfig {
+  server_url: string;
+  current_user_id: string | null;
+  last_cursor: number;
+  last_synced_at: string | null;
+}
+
+export interface SyncAccount {
+  profile: UserProfile | null;
+  config: SyncConfig;
+}
+
+export interface PublicRouteBundle {
+  id: string;
+  source: string;
+  source_url: string | null;
+  area: Area | null;
+  crag: Crag | null;
+  sector: Sector | null;
+  route: ClimbingRoute;
 }
 
 export const UIAA_GRADES = [

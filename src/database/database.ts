@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -45,6 +45,7 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       latitude REAL,
       longitude REAL,
       created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
       synced INTEGER NOT NULL DEFAULT 0
     );
 
@@ -55,6 +56,7 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       latitude REAL,
       longitude REAL,
       created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
       synced INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (area_id) REFERENCES areas(id) ON DELETE SET NULL
     );
@@ -67,6 +69,7 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       latitude REAL,
       longitude REAL,
       created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
       synced INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (crag_id) REFERENCES crags(id) ON DELETE SET NULL,
       FOREIGN KEY (area_id) REFERENCES areas(id) ON DELETE SET NULL
@@ -134,7 +137,17 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       id TEXT PRIMARY KEY,
       username TEXT NOT NULL,
       email TEXT NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      synced INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_config (
+      id TEXT PRIMARY KEY,
+      server_url TEXT NOT NULL,
+      current_user_id TEXT,
+      last_cursor INTEGER NOT NULL DEFAULT 0,
+      last_synced_at TEXT
     );
   `);
 
@@ -243,6 +256,48 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
 
   if (currentVersion < 13) {
     await ensureColumn(database, 'areas', 'favorite', 'INTEGER NOT NULL DEFAULT 0');
+  }
+
+  if (currentVersion < 14) {
+    await ensureColumn(database, 'areas', 'updated_at', "TEXT NOT NULL DEFAULT ''");
+    await ensureColumn(database, 'crags', 'updated_at', "TEXT NOT NULL DEFAULT ''");
+    await ensureColumn(database, 'sectors', 'updated_at', "TEXT NOT NULL DEFAULT ''");
+    await ensureColumn(database, 'user_profile', 'updated_at', "TEXT NOT NULL DEFAULT ''");
+    await ensureColumn(database, 'user_profile', 'synced', 'INTEGER NOT NULL DEFAULT 0');
+    await database.execAsync(`
+      UPDATE areas
+         SET updated_at = CASE
+           WHEN updated_at IS NULL OR updated_at = '' THEN created_at
+           ELSE updated_at
+         END;
+      UPDATE crags
+         SET updated_at = CASE
+           WHEN updated_at IS NULL OR updated_at = '' THEN created_at
+           ELSE updated_at
+         END;
+      UPDATE sectors
+         SET updated_at = CASE
+           WHEN updated_at IS NULL OR updated_at = '' THEN created_at
+           ELSE updated_at
+         END;
+    `);
+    await database.execAsync(`
+      UPDATE user_profile
+         SET updated_at = CASE
+           WHEN updated_at IS NULL OR updated_at = '' THEN created_at
+           ELSE updated_at
+         END,
+             synced = COALESCE(synced, 0);
+    `);
+    await database.execAsync(`
+      CREATE TABLE IF NOT EXISTS sync_config (
+        id TEXT PRIMARY KEY,
+        server_url TEXT NOT NULL,
+        current_user_id TEXT,
+        last_cursor INTEGER NOT NULL DEFAULT 0,
+        last_synced_at TEXT
+      );
+    `);
   }
 
   await database.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);

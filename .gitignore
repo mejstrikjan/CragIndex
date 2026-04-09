@@ -36,6 +36,7 @@ yarn-error.*
 .env
 .env.local
 .env*.local
+sync-server/data/*.json
 
 # typescript
 *.tsbuildinfo

@@ -110,6 +110,20 @@ export function HomeScreen() {
           returnKeyType="search"
         />
       </View>
+      <View style={styles.catalogPanel}>
+        <View style={styles.catalogPanelCopy}>
+          <Text style={styles.catalogPanelTitle}>Otevrena databaze cest</Text>
+          <Text style={styles.catalogPanelText}>
+            Stahujte verejne cesty ze serveru do sve lokalni databaze.
+          </Text>
+        </View>
+        <TouchableOpacity
+          style={styles.catalogPanelButton}
+          onPress={() => navigation.navigate('RouteCatalog')}
+        >
+          <Text style={styles.catalogPanelButtonText}>Otevrit</Text>
+        </TouchableOpacity>
+      </View>
       <FilterSortBar
         filter={filter}
         sort={sort}
@@ -205,6 +219,43 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1,
     shadowRadius: 2, elevation: 2,
     borderWidth: 1, borderColor: colors.border, color: colors.text,
+  },
+  catalogPanel: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  catalogPanelCopy: {
+    flex: 1,
+  },
+  catalogPanelTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  catalogPanelText: {
+    marginTop: 4,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  catalogPanelButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+  },
+  catalogPanelButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textOnDark,
   },
   list: { paddingBottom: 80 },
   recentPanel: {

@@ -6,7 +6,12 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "sync:server": "node sync-server/server.js",
+    "sync:server:reset": "node sync-server/reset-store.js",
+    "sync:server:docker:up": "docker compose up -d --build sync-server",
+    "sync:server:docker:down": "docker compose down",
+    "sync:server:docker:logs": "docker compose logs -f sync-server"
   },
   "dependencies": {
     "@react-native-community/datetimepicker": "8.6.0",

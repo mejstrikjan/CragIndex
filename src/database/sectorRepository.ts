@@ -43,8 +43,8 @@ export async function insertSector(sector: { name: string; crag_id?: string | nu
   const id = generateId();
   const now = new Date().toISOString();
   await db.runAsync(
-    'INSERT INTO sectors (id, name, crag_id, area_id, latitude, longitude, created_at, synced) VALUES (?, ?, ?, ?, NULL, NULL, ?, 0)',
-    [id, sector.name, sector.crag_id ?? null, sector.area_id ?? null, now]
+    'INSERT INTO sectors (id, name, crag_id, area_id, latitude, longitude, created_at, updated_at, synced) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, 0)',
+    [id, sector.name, sector.crag_id ?? null, sector.area_id ?? null, now, now]
   );
   return id;
 }
@@ -63,6 +63,7 @@ function mapRow(row: any): Sector {
     latitude: row.latitude,
     longitude: row.longitude,
     created_at: row.created_at,
+    updated_at: row.updated_at ?? row.created_at,
     synced: row.synced === 1,
   };
 }

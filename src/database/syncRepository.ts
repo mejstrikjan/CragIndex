@@ -1,0 +1,421 @@
+import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../config/sync';
+import { PublicRouteBundle, SyncAccount, SyncConfig, UserProfile } from '../types';
+import { getDatabase } from './database';
+
+const SYNC_CONFIG_ID = 'default';
+
+export const SYNC_ENTITY_ORDER = [
+  'user_profile',
+  'areas',
+  'crags',
+  'sectors',
+  'routes',
+  'sessions',
+  'ascents',
+] as const;
+
+export type SyncEntityName = typeof SYNC_ENTITY_ORDER[number];
+
+export interface PendingSyncMutation {
+  entity: SyncEntityName;
+  operation: 'upsert';
+  clientMutationId: string;
+  record: Record<string, unknown>;
+}
+
+export interface SyncPullChange {
+  id: string;
+  version: number;
+  server_updated_at: string;
+  deleted_at: string | null;
+  record: Record<string, unknown> | null;
+}
+
+interface TableSpec {
+  columns: readonly string[];
+  booleanColumns: readonly string[];
+}
+
+const TABLE_SPECS: Record<SyncEntityName, TableSpec> = {
+  user_profile: {
+    columns: ['id', 'username', 'email', 'created_at', 'updated_at', 'synced'],
+    booleanColumns: ['synced'],
+  },
+  areas: {
+    columns: ['id', 'name', 'type', 'favorite', 'preview_uri', 'latitude', 'longitude', 'created_at', 'updated_at', 'synced'],
+    booleanColumns: ['favorite', 'synced'],
+  },
+  crags: {
+    columns: ['id', 'name', 'area_id', 'latitude', 'longitude', 'created_at', 'updated_at', 'synced'],
+    booleanColumns: ['synced'],
+  },
+  sectors: {
+    columns: ['id', 'name', 'crag_id', 'area_id', 'latitude', 'longitude', 'created_at', 'updated_at', 'synced'],
+    booleanColumns: ['synced'],
+  },
+  routes: {
+    columns: [
+      'id',
+      'name',
+      'grade',
+      'grade_system',
+      'grade_index',
+      'type',
+      'description',
+      'rating',
+      'latitude',
+      'longitude',
+      'area_id',
+      'crag_id',
+      'sector_id',
+      'photo_uri',
+      'rock_type',
+      'indoor_color',
+      'route_date',
+      'route_status',
+      'favorite',
+      'created_at',
+      'updated_at',
+      'synced',
+    ],
+    booleanColumns: ['favorite', 'synced'],
+  },
+  sessions: {
+    columns: ['id', 'name', 'notes', 'date', 'auto_name', 'started_at', 'ended_at', 'active', 'created_at', 'updated_at', 'synced'],
+    booleanColumns: ['auto_name', 'active', 'synced'],
+  },
+  ascents: {
+    columns: ['id', 'route_id', 'session_id', 'date', 'style', 'category', 'success', 'notes', 'created_at', 'updated_at', 'synced'],
+    booleanColumns: ['success', 'synced'],
+  },
+};
+
+export async function getSyncAccount(): Promise<SyncAccount> {
+  const db = await getDatabase();
+  const configRow = await db.getFirstAsync<any>('SELECT * FROM sync_config WHERE id = ?', [SYNC_CONFIG_ID]);
+  const config = mapSyncConfig(configRow);
+  const profile = config.current_user_id
+    ? await db.getFirstAsync<any>('SELECT * FROM user_profile WHERE id = ?', [config.current_user_id])
+    : null;
+
+  return {
+    config,
+    profile: profile ? mapUserProfile(profile) : null,
+  };
+}
+
+export async function saveSyncAccount(input: {
+  username: string;
+  email: string;
+  serverUrl: string;
+}): Promise<SyncAccount> {
+  const username = input.username.trim() || input.email.trim().split('@')[0] || 'local-user';
+  const email = normalizeEmail(input.email);
+  const serverUrl = normalizeServerUrl(input.serverUrl || DEFAULT_SYNC_SERVER_URL);
+
+  if (!email) {
+    throw new Error('Zadejte email sync uctu.');
+  }
+  if (!/^https?:\/\//.test(serverUrl)) {
+    throw new Error('URL sync serveru musi zacinat na http:// nebo https://.');
+  }
+
+  const userId = buildSyncUserId(email);
+  const existingAccount = await getSyncAccount();
+  if (existingAccount.profile && existingAccount.profile.id !== userId) {
+    throw new Error('Zmena sync uctu zatim neni podporena. Pro jiny ucet bude potreba samostatny reset flow.');
+  }
+
+  const db = await getDatabase();
+  const existingProfile = await db.getFirstAsync<any>('SELECT * FROM user_profile WHERE id = ?', [userId]);
+  const now = new Date().toISOString();
+  const createdAt = existingProfile?.created_at ?? now;
+  const lastCursor = existingAccount.config.current_user_id === userId ? existingAccount.config.last_cursor : 0;
+  const lastSyncedAt = existingAccount.config.current_user_id === userId ? existingAccount.config.last_synced_at : null;
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO user_profile (id, username, email, created_at, updated_at, synced)
+       VALUES (?, ?, ?, ?, ?, 0)
+       ON CONFLICT(id) DO UPDATE SET
+         username = excluded.username,
+         email = excluded.email,
+         updated_at = excluded.updated_at,
+         synced = 0`,
+      [userId, username, email, createdAt, now]
+    );
+
+    await db.runAsync(
+      `INSERT INTO sync_config (id, server_url, current_user_id, last_cursor, last_synced_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         server_url = excluded.server_url,
+         current_user_id = excluded.current_user_id,
+         last_cursor = excluded.last_cursor,
+         last_synced_at = excluded.last_synced_at`,
+      [SYNC_CONFIG_ID, serverUrl, userId, lastCursor, lastSyncedAt]
+    );
+  });
+
+  return getSyncAccount();
+}
+
+export async function buildPendingSyncPayload(): Promise<{
+  userId: string;
+  serverUrl: string;
+  cursor: number;
+  mutations: PendingSyncMutation[];
+}> {
+  const account = await getSyncAccount();
+  if (!account.profile) {
+    throw new Error('Sync ucet zatim neni nastaveny.');
+  }
+
+  const db = await getDatabase();
+  const mutations: PendingSyncMutation[] = [];
+
+  for (const entity of SYNC_ENTITY_ORDER) {
+    const spec = TABLE_SPECS[entity];
+    const query =
+      entity === 'user_profile'
+        ? `SELECT ${spec.columns.join(', ')} FROM ${entity} WHERE id = ? AND synced = 0`
+        : `SELECT ${spec.columns.join(', ')} FROM ${entity} WHERE synced = 0`;
+    const params = entity === 'user_profile' ? [account.profile.id] : [];
+    const rows = await db.getAllAsync<Record<string, unknown>>(query, params);
+
+    rows.forEach((row) => {
+      const timestampCandidate = typeof row.updated_at === 'string' && row.updated_at
+        ? row.updated_at
+        : typeof row.created_at === 'string' && row.created_at
+          ? row.created_at
+          : 'initial';
+
+      mutations.push({
+        entity,
+        operation: 'upsert',
+        clientMutationId: `${entity}:${String(row.id)}:${timestampCandidate}`,
+        record: normalizeRecordForSync(entity, row, true),
+      });
+    });
+  }
+
+  return {
+    userId: account.profile.id,
+    serverUrl: normalizeServerUrl(account.config.server_url),
+    cursor: account.config.last_cursor,
+    mutations,
+  };
+}
+
+export async function markMutationsSynced(mutations: PendingSyncMutation[]): Promise<void> {
+  const db = await getDatabase();
+  const grouped = new Map<SyncEntityName, Set<string>>();
+
+  mutations.forEach((mutation) => {
+    const ids = grouped.get(mutation.entity) ?? new Set<string>();
+    const recordId = typeof mutation.record.id === 'string' ? mutation.record.id : null;
+    if (recordId) {
+      ids.add(recordId);
+    }
+    grouped.set(mutation.entity, ids);
+  });
+
+  await db.withTransactionAsync(async () => {
+    for (const [entity, ids] of grouped.entries()) {
+      for (const id of ids) {
+        await db.runAsync(`UPDATE ${entity} SET synced = 1 WHERE id = ?`, [id]);
+      }
+    }
+  });
+}
+
+export async function applyPullChanges(changes: Partial<Record<SyncEntityName, SyncPullChange[]>>): Promise<{
+  upserted: number;
+  deleted: number;
+}> {
+  const db = await getDatabase();
+  let upserted = 0;
+  let deleted = 0;
+
+  await db.withTransactionAsync(async () => {
+    for (const entity of SYNC_ENTITY_ORDER) {
+      const entityChanges = changes[entity] ?? [];
+      for (const change of entityChanges) {
+        if (change.deleted_at) {
+          await db.runAsync(`DELETE FROM ${entity} WHERE id = ?`, [change.id]);
+          deleted += 1;
+          continue;
+        }
+
+        if (!change.record) {
+          continue;
+        }
+
+        await upsertEntityRecord(db, entity, {
+          ...change.record,
+          synced: 1,
+        });
+        upserted += 1;
+      }
+    }
+  });
+
+  return { upserted, deleted };
+}
+
+export async function updateSyncCursor(lastCursor: number, lastSyncedAt: string | null): Promise<void> {
+  const account = await getSyncAccount();
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO sync_config (id, server_url, current_user_id, last_cursor, last_synced_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       server_url = excluded.server_url,
+       current_user_id = excluded.current_user_id,
+       last_cursor = excluded.last_cursor,
+       last_synced_at = excluded.last_synced_at`,
+    [
+      SYNC_CONFIG_ID,
+      normalizeServerUrl(account.config.server_url),
+      account.config.current_user_id,
+      lastCursor,
+      lastSyncedAt,
+    ]
+  );
+}
+
+export async function getLocalRouteIds(): Promise<Set<string>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM routes');
+  return new Set(rows.map((row) => row.id));
+}
+
+export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promise<{ alreadyPresent: boolean }> {
+  const db = await getDatabase();
+  const existing = await db.getFirstAsync<{ id: string }>('SELECT id FROM routes WHERE id = ?', [bundle.route.id]);
+  if (existing) {
+    return { alreadyPresent: true };
+  }
+
+  const now = new Date().toISOString();
+
+  await db.withTransactionAsync(async () => {
+    if (bundle.area) {
+      await upsertEntityRecord(db, 'areas', {
+        ...bundle.area,
+        created_at: bundle.area.created_at || now,
+        updated_at: bundle.area.updated_at || bundle.area.created_at || now,
+        synced: 0,
+      });
+    }
+
+    if (bundle.crag) {
+      await upsertEntityRecord(db, 'crags', {
+        ...bundle.crag,
+        created_at: bundle.crag.created_at || now,
+        updated_at: bundle.crag.updated_at || bundle.crag.created_at || now,
+        synced: 0,
+      });
+    }
+
+    if (bundle.sector) {
+      await upsertEntityRecord(db, 'sectors', {
+        ...bundle.sector,
+        created_at: bundle.sector.created_at || now,
+        updated_at: bundle.sector.updated_at || bundle.sector.created_at || now,
+        synced: 0,
+      });
+    }
+
+    await upsertEntityRecord(db, 'routes', {
+      ...bundle.route,
+      area_id: bundle.area?.id ?? bundle.route.area_id ?? null,
+      crag_id: bundle.crag?.id ?? bundle.route.crag_id ?? null,
+      sector_id: bundle.sector?.id ?? bundle.route.sector_id ?? null,
+      created_at: bundle.route.created_at || now,
+      updated_at: bundle.route.updated_at || bundle.route.created_at || now,
+      synced: 0,
+    });
+  });
+
+  return { alreadyPresent: false };
+}
+
+export function buildSyncUserId(email: string): string {
+  return normalizeEmail(email);
+}
+
+function mapSyncConfig(row: any): SyncConfig {
+  return {
+    server_url: normalizeServerUrl(row?.server_url ?? DEFAULT_SYNC_SERVER_URL),
+    current_user_id: row?.current_user_id ?? null,
+    last_cursor: typeof row?.last_cursor === 'number' ? row.last_cursor : 0,
+    last_synced_at: row?.last_synced_at ?? null,
+  };
+}
+
+function mapUserProfile(row: any): UserProfile {
+  return {
+    id: row.id,
+    username: row.username,
+    email: row.email,
+    created_at: row.created_at,
+    updated_at: row.updated_at ?? row.created_at,
+    synced: row.synced === 1,
+  };
+}
+
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+function normalizeRecordForSync(entity: SyncEntityName, record: Record<string, unknown>, forceSyncedBoolean: boolean): Record<string, unknown> {
+  const spec = TABLE_SPECS[entity];
+  return Object.fromEntries(
+    spec.columns.map((column) => {
+      let value = record[column];
+      if (column === 'synced' && forceSyncedBoolean) {
+        value = false;
+      } else if (spec.booleanColumns.includes(column)) {
+        value = value === 1 || value === true;
+      }
+      return [column, value ?? null];
+    })
+  );
+}
+
+async function upsertEntityRecord(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  entity: SyncEntityName,
+  record: Record<string, unknown>
+): Promise<void> {
+  const spec = TABLE_SPECS[entity];
+  const columns = spec.columns;
+  const placeholders = columns.map(() => '?').join(', ');
+  const updateAssignments = columns
+    .filter((column) => column !== 'id')
+    .map((column) => `${column} = excluded.${column}`)
+    .join(', ');
+
+  const values = columns.map((column) => normalizeSqlValue(entity, column, record[column]));
+
+  await db.runAsync(
+    `INSERT INTO ${entity} (${columns.join(', ')})
+     VALUES (${placeholders})
+     ON CONFLICT(id) DO UPDATE SET ${updateAssignments}`,
+    values
+  );
+}
+
+function normalizeSqlValue(entity: SyncEntityName, column: string, value: unknown): string | number | null {
+  if (TABLE_SPECS[entity].booleanColumns.includes(column)) {
+    return value === true || value === 1 ? 1 : 0;
+  }
+  if (value === undefined) {
+    return null;
+  }
+  if (typeof value === 'number' || typeof value === 'string' || value === null) {
+    return value;
+  }
+  return JSON.stringify(value);
+}

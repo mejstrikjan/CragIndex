@@ -13,6 +13,7 @@ import { ProfileScreen } from '../screens/ProfileScreen';
 import { LogbookScreen } from '../screens/LogbookScreen';
 import { AddAscentScreen } from '../screens/AddAscentScreen';
 import { AddAreaScreen } from '../screens/AddAreaScreen';
+import { RouteCatalogScreen } from '../screens/RouteCatalogScreen';
 
 export type RootStackParamList = {
   MainTabs: undefined;
@@ -20,6 +21,7 @@ export type RootStackParamList = {
   AddArea: { areaId?: string } | undefined;
   RouteDetail: { routeId: string };
   AddAscent: { routeId: string; ascentId?: string };
+  RouteCatalog: undefined;
 };
 
 type TabParamList = {
@@ -93,6 +95,11 @@ export function AppNavigator() {
           })}
         />
         <Stack.Screen name="RouteDetail" component={RouteDetailScreen} options={{ title: 'Detail cesty' }} />
+        <Stack.Screen
+          name="RouteCatalog"
+          component={RouteCatalogScreen}
+          options={{ title: 'Otevrena databaze cest' }}
+        />
         <Stack.Screen
           name="AddAscent"
           component={AddAscentScreen}
