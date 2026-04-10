@@ -5,6 +5,7 @@ import { StarRating } from './StarRating';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { formatStoredDate } from '../utils/date';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
+import { routeNeedsPublishRefresh } from '../utils/publishState';
 
 interface Props {
   route: ClimbingRoute;
@@ -33,6 +34,12 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
   const rockTypeLabel = ROCK_TYPE_OPTIONS.find((item) => item.value === route.rock_type)?.label;
   const routeStatus = ROUTE_STATUS_OPTIONS.find((item) => item.value === route.route_status);
   const indoorColorAppearance = route.type === 'indoor' ? getIndoorColorAppearance(route.indoor_color) : null;
+  const publishNeedsRefresh = routeNeedsPublishRefresh(route);
+  const publishLabel = route.published_to_catalog
+    ? publishNeedsRefresh
+      ? 'Zveřejněno • čeká aktualizace'
+      : 'Zveřejněno'
+    : null;
   const contextualMeta =
     route.type === 'indoor'
       ? route.indoor_color
@@ -88,6 +95,19 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
           {routeStatus && routeStatus.value ? (
             <View style={[styles.contextBadge, { backgroundColor: STATUS_ACCENTS[routeStatus.value] ?? colors.primaryDark }]}>
               <Text style={styles.contextBadgeText}>{routeStatus.icon} {routeStatus.label}</Text>
+            </View>
+          ) : null}
+          {publishLabel ? (
+            <View
+              style={[
+                styles.contextBadge,
+                {
+                  backgroundColor: publishNeedsRefresh ? colors.warning : colors.accent,
+                  borderColor: publishNeedsRefresh ? colors.warning : colors.accent,
+                },
+              ]}
+            >
+              <Text style={styles.contextBadgeText}>☁ {publishLabel}</Text>
             </View>
           ) : null}
           {route.last_ascent_date ? (

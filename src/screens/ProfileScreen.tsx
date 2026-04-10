@@ -15,14 +15,15 @@ import {
 } from '../database/sessionRepository';
 import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
 import { getSyncAccount, saveSyncAccount } from '../database/syncRepository';
-import { syncNow } from '../services/syncService';
+import { publishAllRoutesToCatalog, syncNow } from '../services/syncService';
 import { AppColors, ThemePreference, useAppTheme, useThemedStyles } from '../theme';
 import { formatStoredDate } from '../utils/date';
+import { routeNeedsPublishRefresh } from '../utils/publishState';
 
 export function ProfileScreen() {
   const { colors, themePreference, setThemePreference } = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  const [routeStats, setRouteStats] = useState({ total: 0, synced: 0, unsynced: 0 });
+  const [routeStats, setRouteStats] = useState({ total: 0, synced: 0, unsynced: 0, published: 0, pendingPublishUpdate: 0 });
   const [ascentStats, setAscentStats] = useState({ total: 0, onsights: 0, flashes: 0, redpoints: 0, topropes: 0, projects: 0, successRate: 0 });
   const [sessionStats, setSessionStats] = useState({ total: 0, activeCount: 0, latestCount: 0 });
   const [featuredSession, setFeaturedSession] = useState<SessionAnalytics | null>(null);
@@ -38,6 +39,7 @@ export function ProfileScreen() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [savingSyncAccount, setSavingSyncAccount] = useState(false);
   const [syncingNow, setSyncingNow] = useState(false);
+  const [publishingAllRoutes, setPublishingAllRoutes] = useState(false);
   const [updatingTheme, setUpdatingTheme] = useState(false);
   const loadProfileData = useCallback(() => {
     getAllRoutes().then((routes) => {
@@ -45,6 +47,8 @@ export function ProfileScreen() {
         total: routes.length,
         synced: routes.filter((r) => r.synced).length,
         unsynced: routes.filter((r) => !r.synced).length,
+        published: routes.filter((r) => r.published_to_catalog).length,
+        pendingPublishUpdate: routes.filter((r) => routeNeedsPublishRefresh(r)).length,
       });
     });
     getAllAscents().then((ascents) => {
@@ -191,6 +195,37 @@ export function ProfileScreen() {
     }
   }, [setThemePreference, themePreference]);
 
+  const handlePublishAllRoutes = useCallback(async () => {
+    setPublishingAllRoutes(true);
+    try {
+      const summary = await publishAllRoutesToCatalog();
+      await loadProfileData();
+
+      const lines = [
+        `Nově zveřejněno: ${summary.created}`,
+        `Aktualizováno: ${summary.updated}`,
+        `Přeskočeno: ${summary.skipped}`,
+      ];
+
+      if (summary.failed.length > 0) {
+        const preview = summary.failed
+          .slice(0, 3)
+          .map((item) => `• ${item.routeName}: ${item.reason}`)
+          .join('\n');
+        lines.push(`Chyby: ${summary.failed.length}`);
+        if (preview) {
+          lines.push(preview);
+        }
+      }
+
+      Alert.alert('Zveřejnění dokončeno', lines.join('\n'));
+    } catch (error) {
+      Alert.alert('Hromadné zveřejnění selhalo', String(error));
+    } finally {
+      setPublishingAllRoutes(false);
+    }
+  }, [loadProfileData]);
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.avatarContainer}>
@@ -274,6 +309,14 @@ export function ProfileScreen() {
         <Text style={styles.syncStatusText}>
           {lastSyncedAt ? `Poslední sync: ${formatTimestamp(lastSyncedAt)}` : 'Poslední sync: nikdy'}
         </Text>
+        <Text style={styles.syncStatusText}>
+          {`Zveřejněno v open databázi: ${routeStats.published}/${routeStats.total}`}
+        </Text>
+        {routeStats.pendingPublishUpdate > 0 ? (
+          <Text style={styles.syncStatusText}>
+            {`Čeká na aktualizaci: ${routeStats.pendingPublishUpdate}`}
+          </Text>
+        ) : null}
         <View style={styles.syncActionRow}>
           <TouchableOpacity
             style={[styles.syncSecondaryButton, savingSyncAccount && styles.syncButtonDisabled]}
@@ -294,6 +337,18 @@ export function ProfileScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+        <TouchableOpacity
+          style={[
+            styles.publishAllButton,
+            (publishingAllRoutes || !syncAccountId || routeStats.total === 0) && styles.syncButtonDisabled,
+          ]}
+          onPress={handlePublishAllRoutes}
+          disabled={publishingAllRoutes || !syncAccountId || routeStats.total === 0}
+        >
+          <Text style={styles.publishAllButtonText}>
+            {publishingAllRoutes ? 'Zveřejňuji cesty...' : 'Zveřejnit všechny nové a změněné cesty'}
+          </Text>
+        </TouchableOpacity>
       </View>
 
       <Text style={styles.sectionLabel}>Cesty</Text>
@@ -690,6 +745,18 @@ function createStyles(colors: AppColors) {
     },
     syncButtonDisabled: {
       opacity: 0.65,
+    },
+    publishAllButton: {
+      marginTop: 10,
+      borderRadius: 10,
+      paddingVertical: 12,
+      backgroundColor: colors.accent,
+      alignItems: 'center',
+    },
+    publishAllButtonText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.textOnDark,
     },
     sectionLabel: { fontSize: 16, fontWeight: '700', color: colors.text, marginBottom: 8, marginTop: 8 },
     statsRow: { flexDirection: 'row', gap: 10, marginBottom: 16 },

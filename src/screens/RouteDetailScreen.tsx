@@ -16,6 +16,8 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
 import { formatStoredDate } from '../utils/date';
+import { publishRouteToCatalog } from '../services/syncService';
+import { getRoutePublishStatusLabel, routeNeedsPublishRefresh } from '../utils/publishState';
 
 const TYPE_LABELS: Record<string, string> = {
   sport: '🧗 Sport',
@@ -39,6 +41,7 @@ export function RouteDetailScreen() {
   const [ascents, setAscents] = useState<Ascent[]>([]);
   const [locationBreadcrumb, setLocationBreadcrumb] = useState('');
   const [areaPreviewUri, setAreaPreviewUri] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -132,6 +135,29 @@ export function RouteDetailScreen() {
     ]);
   };
 
+  const handlePublish = async () => {
+    if (!route || publishing) {
+      return;
+    }
+
+    const wasPublished = Boolean(route.published_to_catalog);
+    setPublishing(true);
+    try {
+      const published = await publishRouteToCatalog(route.id);
+      await loadRoute();
+      Alert.alert(
+        wasPublished ? 'Zveřejněná cesta aktualizována' : 'Cesta zveřejněna',
+        wasPublished
+          ? `Cesta "${published.route.name}" byla v otevřené databázi aktualizovaná.`
+          : `Cesta "${published.route.name}" byla přidaná do otevřené databáze.`
+      );
+    } catch (error) {
+      Alert.alert('Zveřejnění selhalo', String(error));
+    } finally {
+      setPublishing(false);
+    }
+  };
+
   if (!route) {
     return (
       <View style={styles.loading}>
@@ -151,6 +177,15 @@ export function RouteDetailScreen() {
         : null;
   const indoorColorAppearance =
     route.type === 'indoor' ? getIndoorColorAppearance(route.indoor_color) : null;
+  const publishNeedsRefresh = routeNeedsPublishRefresh(route);
+  const publishStatusLabel = getRoutePublishStatusLabel(route);
+  const publishButtonLabel = publishing
+    ? 'Zveřejňuji...'
+    : route.published_to_catalog
+      ? publishNeedsRefresh
+        ? 'Aktualizovat zveřejněnou cestu'
+        : 'Znovu zveřejnit cestu'
+      : 'Zveřejnit do otevřené databáze';
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -306,6 +341,10 @@ export function RouteDetailScreen() {
         <Text style={styles.info}>
           Stav: {route.synced ? '✅ Synchronizováno' : '⏳ Čeká na synchronizaci'}
         </Text>
+        <Text style={styles.info}>Open databáze: {publishStatusLabel}</Text>
+        {route.published_at ? (
+          <Text style={styles.info}>Poslední zveřejnění: {formatPublishTimestamp(route.published_at)}</Text>
+        ) : null}
       </View>
 
       <TouchableOpacity
@@ -313,6 +352,12 @@ export function RouteDetailScreen() {
         onPress={() => navigation.navigate('AddRoute', { routeId: route.id })}
       >
         <Text style={styles.editButtonText}>Upravit cestu</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity style={styles.publishButton} onPress={handlePublish} disabled={publishing}>
+        <Text style={styles.publishButtonText}>
+          {publishButtonLabel}
+        </Text>
       </TouchableOpacity>
 
       <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
@@ -417,6 +462,15 @@ function createStyles(colors: AppColors) {
     backgroundColor: colors.primary, borderRadius: 12, alignItems: 'center',
   },
   editButtonText: { color: colors.textOnDark, fontSize: 16, fontWeight: '700' },
+  publishButton: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    paddingVertical: 14,
+    backgroundColor: colors.accent,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  publishButtonText: { color: colors.textOnDark, fontSize: 16, fontWeight: '700' },
   deleteButton: {
     marginHorizontal: 16, marginTop: 12, paddingVertical: 14,
     backgroundColor: colors.danger, borderRadius: 12, alignItems: 'center',
@@ -430,4 +484,9 @@ function formatRouteDate(value: string): string {
     return 'Neuvedeno';
   }
   return formatStoredDate(value);
+}
+
+function formatPublishTimestamp(value: string): string {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('cs-CZ');
 }

@@ -335,6 +335,24 @@ textarea {
   background: rgba(215, 91, 26, 0.05);
 }
 
+.catalog-group-row td {
+  padding: 0;
+  background: rgba(255, 252, 247, 0.98);
+}
+
+.catalog-group-row:hover {
+  background: transparent;
+}
+
+.catalog-group-card {
+  padding: 14px 16px 10px;
+  background:
+    linear-gradient(135deg, rgba(215, 91, 26, 0.12), rgba(46, 111, 98, 0.08)),
+    rgba(255, 248, 241, 0.86);
+  border-top: 1px solid rgba(189, 155, 125, 0.18);
+  border-bottom: 1px solid rgba(189, 155, 125, 0.12);
+}
+
 .row-title {
   display: block;
   font-weight: 800;

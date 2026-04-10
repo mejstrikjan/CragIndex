@@ -111,6 +111,9 @@ export interface ClimbingRoute {
   route_date: string;
   route_status: RouteStatus;
   favorite: boolean;
+  published_to_catalog?: boolean;
+  published_catalog_id?: string | null;
+  published_at?: string | null;
   last_ascent_date?: string | null;
   ascent_count?: number;
   created_at: string;

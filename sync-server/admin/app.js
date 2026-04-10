@@ -352,25 +352,36 @@ function renderCatalogTable() {
     return;
   }
 
-  elements.catalogTableBody.innerHTML = items.map((item) => `
-    <tr>
-      <td>
-        <span class="row-title">${escapeHtml(item.route?.name || item.id)}</span>
-        <span class="row-subtitle">${escapeHtml(item.id)}</span>
-      </td>
-      <td>
-        <span class="row-title">${escapeHtml(item.area?.name || 'Bez oblasti')}</span>
-        <span class="row-subtitle">${escapeHtml(item.sector?.name || item.crag?.name || 'Bez sektoru')}</span>
-      </td>
-      <td>${escapeHtml(item.route?.type || item.area?.type || '')}</td>
-      <td>${escapeHtml(item.route?.grade || '—')}</td>
-      <td>${escapeHtml(formatTimestamp(item.route?.updated_at || item.area?.updated_at || ''))}</td>
-      <td>
-        <div class="row-actions">
-          <button class="button button-ghost" type="button" data-catalog-id="${escapeHtml(item.id)}">Upravit</button>
+  const groups = groupCatalogItemsByArea(items);
+  elements.catalogTableBody.innerHTML = groups.map((group) => `
+    <tr class="catalog-group-row">
+      <td colspan="6">
+        <div class="catalog-group-card">
+          <span class="row-title">${escapeHtml(group.label)}</span>
+          <span class="row-subtitle">${escapeHtml(String(group.items.length))} cest v oblasti</span>
         </div>
       </td>
     </tr>
+    ${group.items.map((item) => `
+      <tr>
+        <td>
+          <span class="row-title">${escapeHtml(item.route?.name || item.id)}</span>
+          <span class="row-subtitle">${escapeHtml(item.id)}</span>
+        </td>
+        <td>
+          <span class="row-title">${escapeHtml(item.sector?.name || item.crag?.name || 'Bez bližší lokace')}</span>
+          <span class="row-subtitle">${escapeHtml(item.crag?.name && item.sector?.name ? item.crag.name : item.route?.type || item.area?.type || '')}</span>
+        </td>
+        <td>${escapeHtml(item.route?.type || item.area?.type || '')}</td>
+        <td>${escapeHtml(item.route?.grade || '—')}</td>
+        <td>${escapeHtml(formatTimestamp(item.route?.updated_at || item.area?.updated_at || ''))}</td>
+        <td>
+          <div class="row-actions">
+            <button class="button button-ghost" type="button" data-catalog-id="${escapeHtml(item.id)}">Upravit</button>
+          </div>
+        </td>
+      </tr>
+    `).join('')}
   `).join('');
 }
 
@@ -855,6 +866,41 @@ function matchesCatalogQuery(item, query) {
     .join(' ')
     .toLowerCase();
   return haystack.includes(needle);
+}
+
+function groupCatalogItemsByArea(items) {
+  const sorted = [...items].sort((left, right) => {
+    return [
+      left.area?.name || 'Bez oblasti',
+      left.crag?.name || '',
+      left.sector?.name || '',
+      left.route?.name || left.id,
+    ]
+      .join('\u0000')
+      .localeCompare(
+        [
+          right.area?.name || 'Bez oblasti',
+          right.crag?.name || '',
+          right.sector?.name || '',
+          right.route?.name || right.id,
+        ].join('\u0000'),
+        'cs'
+      );
+  });
+
+  return sorted.reduce((groups, item) => {
+    const label = item.area?.name || 'Bez oblasti';
+    const key = item.area?.id || `area-${label.toLowerCase()}`;
+    const current = groups[groups.length - 1];
+
+    if (!current || current.key !== key) {
+      groups.push({ key, label, items: [item] });
+      return groups;
+    }
+
+    current.items.push(item);
+    return groups;
+  }, []);
 }
 
 function matchesAccountQuery(item, query) {

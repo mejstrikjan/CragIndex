@@ -1,4 +1,4 @@
-import { PublicRouteBundle } from '../types';
+import { ClimbingRoute, PublicRouteBundle } from '../types';
 import {
   applyPullChanges,
   buildPendingSyncPayload,
@@ -10,6 +10,11 @@ import {
   updateSyncCursor,
 } from '../database/syncRepository';
 import { normalizeServerUrl } from '../config/sync';
+import { getAllRoutes, getRouteById, setRoutePublishedState } from '../database/routeRepository';
+import { getAreaById } from '../database/areaRepository';
+import { getCragById } from '../database/cragRepository';
+import { getSectorById } from '../database/sectorRepository';
+import { routeNeedsPublishRefresh } from '../utils/publishState';
 
 interface PullResponse {
   cursor: number;
@@ -19,6 +24,17 @@ interface PullResponse {
 
 interface CatalogResponse {
   items: PublicRouteBundle[];
+}
+
+interface PublishCatalogResponse {
+  item: PublicRouteBundle;
+}
+
+export interface PublishAllRoutesSummary {
+  created: number;
+  updated: number;
+  skipped: number;
+  failed: Array<{ routeId: string; routeName: string; reason: string }>;
 }
 
 export interface SyncRunSummary {
@@ -120,6 +136,149 @@ export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterIm
     alreadyPresent: false,
     syncSummary: await syncNow(),
   };
+}
+
+export async function publishRouteToCatalog(routeId: string): Promise<PublicRouteBundle> {
+  const accountContext = await getPublishAccountContext();
+  const route = await getRouteById(routeId);
+  if (!route) {
+    throw new Error('Cesta nebyla nalezena.');
+  }
+  return publishLoadedRouteToCatalog(route, accountContext);
+}
+
+export async function publishAllRoutesToCatalog(): Promise<PublishAllRoutesSummary> {
+  const accountContext = await getPublishAccountContext();
+  const routes = await getAllRoutes();
+  const summary: PublishAllRoutesSummary = {
+    created: 0,
+    updated: 0,
+    skipped: 0,
+    failed: [],
+  };
+
+  for (const route of routes) {
+    if (!route.area_id) {
+      summary.skipped += 1;
+      continue;
+    }
+
+    if (route.published_to_catalog && !routeNeedsPublishRefresh(route)) {
+      summary.skipped += 1;
+      continue;
+    }
+
+    try {
+      await publishLoadedRouteToCatalog(route, accountContext);
+      if (route.published_to_catalog) {
+        summary.updated += 1;
+      } else {
+        summary.created += 1;
+      }
+    } catch (error) {
+      summary.failed.push({
+        routeId: route.id,
+        routeName: route.name,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  return summary;
+}
+
+async function getPublishAccountContext(): Promise<{
+  userId: string;
+  username: string;
+  email: string;
+  serverUrl: string;
+}> {
+  const account = await getSyncAccount();
+  if (!account.profile) {
+    throw new Error('Nejdřív si v profilu nastavte sync účet.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  await ensureRemoteAccount({
+    serverUrl,
+    userId: account.profile.id,
+    username: account.profile.username,
+    email: account.profile.email,
+  });
+
+  return {
+    userId: account.profile.id,
+    username: account.profile.username,
+    email: account.profile.email,
+    serverUrl,
+  };
+}
+
+async function publishLoadedRouteToCatalog(
+  route: ClimbingRoute,
+  accountContext: {
+    userId: string;
+    username: string;
+    email: string;
+    serverUrl: string;
+  }
+): Promise<PublicRouteBundle> {
+  if (!route.area_id) {
+    throw new Error('Pro zveřejnění musí být cesta přiřazená k oblasti.');
+  }
+
+  const [area, crag, sector] = await Promise.all([
+    getAreaById(route.area_id),
+    route.crag_id ? getCragById(route.crag_id) : Promise.resolve(null),
+    route.sector_id ? getSectorById(route.sector_id) : Promise.resolve(null),
+  ]);
+
+  if (!area) {
+    throw new Error('Pro zveřejnění musí mít cesta platnou oblast.');
+  }
+
+  const response = await fetchJson<PublishCatalogResponse>(`${accountContext.serverUrl}/catalog/publish`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      userId: accountContext.userId,
+      username: accountContext.username,
+      email: accountContext.email,
+      item: {
+        id: `published-${route.id}`,
+        source: 'ClimbApp',
+        source_url: '',
+        area: {
+          ...area,
+          favorite: false,
+          preview_uri: keepRemoteUri(area.preview_uri),
+        },
+        crag,
+        sector,
+        route: {
+          ...route,
+          photo_uri: keepRemoteUri(route.photo_uri),
+          route_status: '',
+          favorite: false,
+          last_ascent_date: null,
+          ascent_count: 0,
+        },
+      } satisfies PublicRouteBundle,
+    }),
+  });
+
+  await setRoutePublishedState({
+    routeId: route.id,
+    published: true,
+    publishedCatalogId: response.item.id,
+    publishedAt: new Date().toISOString(),
+  });
+
+  return response.item;
+}
+
+function keepRemoteUri(value: string | null | undefined): string | null {
+  return typeof value === 'string' && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {

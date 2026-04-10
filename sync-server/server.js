@@ -19,6 +19,7 @@ const {
   getCatalogRoute,
   getPublicRouteCatalog,
   listCatalogRoutes,
+  publishCatalogRoute,
   upsertCatalogRoute,
 } = require('./catalog');
 const {
@@ -136,6 +137,20 @@ const server = http.createServer(async (request, response) => {
       const query = requestUrl.searchParams.get('q') || '';
       sendJson(response, 200, {
         items: await getPublicRouteCatalog(query),
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/catalog/publish') {
+      const body = await readJsonBody(request);
+      await upsertAccount({
+        userId: body.userId,
+        username: body.username,
+        email: body.email,
+      });
+      const item = await publishCatalogRoute(body);
+      sendJson(response, 201, {
+        item,
       });
       return;
     }
@@ -342,7 +357,7 @@ const server = http.createServer(async (request, response) => {
     sendJson(response, 404, {
       error: 'Not Found',
       message:
-        'Use GET /admin, GET /health, GET /sync/pull, POST /sync/push, POST /accounts/upsert, GET /accounts/:userId or GET /catalog/routes.',
+        'Use GET /admin, GET /health, GET /sync/pull, POST /sync/push, POST /accounts/upsert, GET /accounts/:userId, GET /catalog/routes or POST /catalog/publish.',
     });
   } catch (error) {
     const statusCode = typeof error?.statusCode === 'number' ? error.statusCode : 500;

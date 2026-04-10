@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { getLocalRouteIds, getSyncAccount } from '../database/syncRepository';
@@ -16,6 +16,7 @@ export function RouteCatalogScreen() {
   const [accountConfigured, setAccountConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [downloadingRouteId, setDownloadingRouteId] = useState<string | null>(null);
+  const groupedItems = useMemo(() => groupCatalogByArea(items), [items]);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -77,7 +78,7 @@ export function RouteCatalogScreen() {
         <View style={styles.heroCard}>
           <Text style={styles.heroTitle}>Otevřená databáze cest</Text>
           <Text style={styles.heroText}>
-            Veřejné trasy ze sync serveru si můžete stáhnout do lokální databáze a pak je případně dosynchronizovat pod svým účtem.
+            Veřejné trasy ze sync serveru jsou seskupené podle oblastí. Můžete si je stáhnout do lokální databáze a pak je případně dosynchronizovat pod svým účtem.
           </Text>
           <Text style={styles.heroMeta}>Server: {serverUrl || 'nenastaven'}</Text>
           <Text style={styles.heroMeta}>
@@ -109,56 +110,102 @@ export function RouteCatalogScreen() {
             <Text style={styles.emptyStateText}>V katalogu zatím nic neodpovídá hledání.</Text>
           </View>
         ) : (
-          items.map((bundle) => {
-            const downloaded = localRouteIds.has(bundle.route.id);
-            const downloading = downloadingRouteId === bundle.route.id;
-
-            return (
-              <View key={bundle.id} style={styles.card}>
-                <View style={styles.cardHeader}>
-                  <View style={styles.cardHeaderCopy}>
-                    <Text style={styles.cardName}>{bundle.route.name}</Text>
-                    <Text style={styles.cardLocation}>{buildLocationLabel(bundle)}</Text>
-                  </View>
-                  <View style={styles.gradeBadge}>
-                    <Text style={styles.gradeText}>{bundle.route.grade || '?'}</Text>
-                  </View>
+          groupedItems.map((section) => (
+            <View key={section.key} style={styles.areaSection}>
+              <View style={styles.areaSectionHeader}>
+                <View style={styles.areaSectionHeaderCopy}>
+                  <Text style={styles.areaSectionTitle}>{section.label}</Text>
+                  <Text style={styles.areaSectionMeta}>{section.items.length} cest</Text>
                 </View>
-
-                <Text style={styles.cardType}>
-                  {bundle.route.type} · {bundle.route.grade_system}
-                </Text>
-                {bundle.route.description ? (
-                  <Text style={styles.cardDescription}>{bundle.route.description}</Text>
-                ) : null}
-                <Text style={styles.cardSource}>Zdroj: {bundle.source}</Text>
-
-                <TouchableOpacity
-                  style={[
-                    styles.downloadButton,
-                    (downloaded || downloading) && styles.downloadButtonDisabled,
-                  ]}
-                  disabled={downloaded || downloading}
-                  onPress={() => handleDownload(bundle)}
-                >
-                  <Text style={styles.downloadButtonText}>
-                    {downloaded ? 'Už staženo' : downloading ? 'Stahuji...' : 'Stáhnout do aplikace'}
-                  </Text>
-                </TouchableOpacity>
               </View>
-            );
-          })
+
+              {section.items.map((bundle) => {
+                const downloaded = localRouteIds.has(bundle.route.id);
+                const downloading = downloadingRouteId === bundle.route.id;
+
+                return (
+                  <View key={bundle.id} style={styles.card}>
+                    <View style={styles.cardHeader}>
+                      <View style={styles.cardHeaderCopy}>
+                        <Text style={styles.cardName}>{bundle.route.name}</Text>
+                        <Text style={styles.cardLocation}>{buildSectionLocationLabel(bundle)}</Text>
+                      </View>
+                      <View style={styles.gradeBadge}>
+                        <Text style={styles.gradeText}>{bundle.route.grade || '?'}</Text>
+                      </View>
+                    </View>
+
+                    <Text style={styles.cardType}>
+                      {bundle.route.type} · {bundle.route.grade_system}
+                    </Text>
+                    {bundle.route.description ? (
+                      <Text style={styles.cardDescription}>{bundle.route.description}</Text>
+                    ) : null}
+                    <Text style={styles.cardSource}>Zdroj: {bundle.source}</Text>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.downloadButton,
+                        (downloaded || downloading) && styles.downloadButtonDisabled,
+                      ]}
+                      disabled={downloaded || downloading}
+                      onPress={() => handleDownload(bundle)}
+                    >
+                      <Text style={styles.downloadButtonText}>
+                        {downloaded ? 'Už staženo' : downloading ? 'Stahuji...' : 'Stáhnout do aplikace'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </View>
+          ))
         )}
       </ScrollView>
     </View>
   );
 }
 
-function buildLocationLabel(bundle: PublicRouteBundle): string {
-  const parts = [bundle.area?.name, bundle.crag?.name, bundle.sector?.name].filter(
+function buildSectionLocationLabel(bundle: PublicRouteBundle): string {
+  const parts = [bundle.crag?.name, bundle.sector?.name].filter(
     (value): value is string => typeof value === 'string' && value.trim().length > 0
   );
-  return parts.length > 0 ? parts.join(' > ') : 'Bez lokace';
+  return parts.length > 0 ? parts.join(' > ') : 'Bez bližší lokace';
+}
+
+function groupCatalogByArea(items: PublicRouteBundle[]): Array<{ key: string; label: string; items: PublicRouteBundle[] }> {
+  const sorted = [...items].sort((left, right) => {
+    return [
+      left.area?.name || 'Bez oblasti',
+      left.crag?.name || '',
+      left.sector?.name || '',
+      left.route.name || '',
+    ]
+      .join('\u0000')
+      .localeCompare(
+        [
+          right.area?.name || 'Bez oblasti',
+          right.crag?.name || '',
+          right.sector?.name || '',
+          right.route.name || '',
+        ].join('\u0000'),
+        'cs'
+      );
+  });
+
+  return sorted.reduce<Array<{ key: string; label: string; items: PublicRouteBundle[] }>>((groups, item) => {
+    const label = item.area?.name?.trim() || 'Bez oblasti';
+    const key = item.area?.id || `area-${label.toLowerCase()}`;
+    const currentGroup = groups[groups.length - 1];
+
+    if (!currentGroup || currentGroup.key !== key) {
+      groups.push({ key, label, items: [item] });
+      return groups;
+    }
+
+    currentGroup.items.push(item);
+    return groups;
+  }, []);
 }
 
 function createStyles(colors: AppColors) {
@@ -231,6 +278,31 @@ function createStyles(colors: AppColors) {
   },
   emptyStateText: {
     fontSize: 14,
+    color: colors.textMuted,
+  },
+  areaSection: {
+    marginBottom: 14,
+  },
+  areaSectionHeader: {
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  areaSectionHeaderCopy: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  areaSectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  areaSectionMeta: {
+    marginTop: 3,
+    fontSize: 12,
     color: colors.textMuted,
   },
   card: {

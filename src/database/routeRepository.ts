@@ -121,7 +121,12 @@ export async function getFilteredRoutes(
   return rows.map(mapRow);
 }
 
-export async function insertRoute(route: Omit<ClimbingRoute, 'id' | 'created_at' | 'updated_at' | 'synced' | 'grade_index'>): Promise<string> {
+export async function insertRoute(
+  route: Omit<
+    ClimbingRoute,
+    'id' | 'created_at' | 'updated_at' | 'synced' | 'grade_index' | 'published_to_catalog' | 'published_catalog_id' | 'published_at'
+  >
+): Promise<string> {
   const db = await getDatabase();
   const id = generateId();
   const now = new Date().toISOString();
@@ -148,7 +153,10 @@ export async function insertRoute(route: Omit<ClimbingRoute, 'id' | 'created_at'
   return id;
 }
 
-export async function updateRoute(id: string, route: Partial<Omit<ClimbingRoute, 'id' | 'created_at' | 'synced'>>): Promise<void> {
+export async function updateRoute(
+  id: string,
+  route: Partial<Omit<ClimbingRoute, 'id' | 'created_at' | 'synced' | 'published_to_catalog' | 'published_catalog_id' | 'published_at'>>
+): Promise<void> {
   const db = await getDatabase();
   const currentRoute = await getRouteById(id);
   if (!currentRoute) {
@@ -207,6 +215,23 @@ export async function deleteRoute(id: string): Promise<void> {
   await db.runAsync('DELETE FROM routes WHERE id = ?', [id]);
 }
 
+export async function setRoutePublishedState(input: {
+  routeId: string;
+  published: boolean;
+  publishedCatalogId: string | null;
+  publishedAt: string | null;
+}): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE routes
+        SET published_to_catalog = ?,
+            published_catalog_id = ?,
+            published_at = ?
+      WHERE id = ?`,
+    [input.published ? 1 : 0, input.publishedCatalogId, input.publishedAt, input.routeId]
+  );
+}
+
 function mapRow(row: any): ClimbingRoute {
   const routeStatus =
     row.route_status === 'wishlist' || row.route_status === 'project' || row.route_status === 'sent'
@@ -232,6 +257,9 @@ function mapRow(row: any): ClimbingRoute {
     route_date: row.route_date ?? '',
     route_status: routeStatus,
     favorite: row.favorite === 1,
+    published_to_catalog: row.published_to_catalog === 1,
+    published_catalog_id: row.published_catalog_id ?? null,
+    published_at: row.published_at ?? null,
     last_ascent_date: row.last_ascent_date ?? null,
     ascent_count: row.ascent_count ?? 0,
     created_at: row.created_at,

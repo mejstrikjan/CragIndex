@@ -20,7 +20,15 @@ async function getPublicRouteCatalog(queryText = '') {
 }
 
 async function listCatalogRoutes() {
-  const result = await query(`${buildCatalogSelectQuery('ORDER BY route.updated_at DESC, route.id ASC')}`);
+  const result = await query(
+    `${buildCatalogSelectQuery(`
+      ORDER BY
+        LOWER(COALESCE(area.name, 'bez oblasti')) ASC,
+        LOWER(COALESCE(crag.name, '')) ASC,
+        LOWER(COALESCE(sector.name, '')) ASC,
+        LOWER(COALESCE(route.name, route.id)) ASC
+    `)}`
+  );
   return result.rows.map(mapCatalogRow);
 }
 
@@ -45,6 +53,49 @@ async function upsertCatalogRoute(input, existingId = null) {
     const normalizedExistingId = typeof existingId === 'string' && existingId.trim() ? existingId.trim() : null;
     const existingItem = normalizedExistingId ? await getCatalogRouteForClient(client, normalizedExistingId) : null;
     return upsertCatalogEntry(client, input, existingItem, normalizedExistingId);
+  });
+}
+
+async function publishCatalogRoute(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new ErrorWithStatus('Publish body must be an object.');
+  }
+
+  const userId =
+    typeof input.userId === 'string' && input.userId.trim() ? input.userId.trim().toLowerCase() : null;
+  const username =
+    typeof input.username === 'string' && input.username.trim() ? input.username.trim() : null;
+  const email =
+    typeof input.email === 'string' && input.email.trim() ? input.email.trim().toLowerCase() : null;
+  const item = input.item;
+
+  if (!userId || !username || !email) {
+    throw new ErrorWithStatus('Publikace vyžaduje userId, username a email.', 400);
+  }
+  if (!item || typeof item !== 'object' || Array.isArray(item)) {
+    throw new ErrorWithStatus('Publikace vyžaduje route bundle v poli "item".', 400);
+  }
+  if (!item.route || typeof item.route !== 'object' || Array.isArray(item.route)) {
+    throw new ErrorWithStatus('Publikace vyžaduje objekt "route".', 400);
+  }
+  if (!item.area || typeof item.area !== 'object' || Array.isArray(item.area)) {
+    throw new ErrorWithStatus('Publikace vyžaduje objekt "area".', 400);
+  }
+  if (typeof item.route.id !== 'string' || !item.route.id.trim()) {
+    throw new ErrorWithStatus('Publikovaná cesta musí mít route.id.', 400);
+  }
+
+  const publishedId = buildPublishedCatalogId(item.route.id);
+  const payload = {
+    ...sanitizeBundle(item),
+    id: publishedId,
+    source: `Publikoval ${username}`,
+    source_url: item.source_url || '',
+  };
+
+  return withTransaction(async (client) => {
+    const existingItem = await getCatalogRouteForClient(client, publishedId);
+    return upsertCatalogEntry(client, payload, existingItem, publishedId);
   });
 }
 
@@ -111,6 +162,60 @@ function filterCatalogItems(items, queryText = '') {
   });
 }
 
+function sanitizeBundle(item) {
+  const now = new Date().toISOString();
+  return {
+    id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : '',
+    source: typeof item.source === 'string' ? item.source : '',
+    source_url: typeof item.source_url === 'string' ? item.source_url : '',
+    area: {
+      ...item.area,
+      favorite: false,
+      preview_uri: keepRemoteUri(item.area?.preview_uri),
+      created_at: item.area?.created_at || now,
+      updated_at: item.area?.updated_at || now,
+      synced: true,
+    },
+    crag:
+      item.crag && typeof item.crag === 'object' && !Array.isArray(item.crag)
+        ? {
+            ...item.crag,
+            created_at: item.crag?.created_at || now,
+            updated_at: item.crag?.updated_at || now,
+            synced: true,
+          }
+        : null,
+    sector:
+      item.sector && typeof item.sector === 'object' && !Array.isArray(item.sector)
+        ? {
+            ...item.sector,
+            created_at: item.sector?.created_at || now,
+            updated_at: item.sector?.updated_at || now,
+            synced: true,
+          }
+        : null,
+    route: {
+      ...item.route,
+      photo_uri: keepRemoteUri(item.route?.photo_uri),
+      route_status: '',
+      favorite: false,
+      last_ascent_date: null,
+      ascent_count: 0,
+      created_at: item.route?.created_at || now,
+      updated_at: now,
+      synced: true,
+    },
+  };
+}
+
+function keepRemoteUri(value) {
+  return typeof value === 'string' && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
+}
+
+function buildPublishedCatalogId(routeId) {
+  return `published-${routeId.trim()}`;
+}
+
 class ErrorWithStatus extends Error {
   constructor(message, statusCode = 400) {
     super(message);
@@ -125,5 +230,6 @@ module.exports = {
   getCatalogRoute,
   getPublicRouteCatalog,
   listCatalogRoutes,
+  publishCatalogRoute,
   upsertCatalogRoute,
 };
