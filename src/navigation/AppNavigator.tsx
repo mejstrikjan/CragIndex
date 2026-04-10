@@ -2,7 +2,8 @@ import React from 'react';
 import { NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Text } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { useSyncAuth } from '../auth/SyncAuthContext';
 import { useAppTheme } from '../theme';
 
 import { HomeScreen } from '../screens/HomeScreen';
@@ -14,8 +15,10 @@ import { LogbookScreen } from '../screens/LogbookScreen';
 import { AddAscentScreen } from '../screens/AddAscentScreen';
 import { AddAreaScreen } from '../screens/AddAreaScreen';
 import { RouteCatalogScreen } from '../screens/RouteCatalogScreen';
+import { AuthScreen } from '../screens/AuthScreen';
 
 export type RootStackParamList = {
+  Auth: undefined;
   MainTabs: NavigatorScreenParams<TabParamList> | undefined;
   AddRoute: { routeId?: string } | undefined;
   AddArea: { areaId?: string } | undefined;
@@ -74,6 +77,16 @@ function MainTabs() {
 
 export function AppNavigator() {
   const { colors, navigationTheme } = useAppTheme();
+  const { isAuthenticated, isBootstrapping } = useSyncAuth();
+
+  if (isBootstrapping) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }}>
+        <ActivityIndicator size="small" color={colors.primary} />
+      </View>
+    );
+  }
+
   return (
     <NavigationContainer theme={navigationTheme}>
       <Stack.Navigator
@@ -83,29 +96,35 @@ export function AppNavigator() {
           headerTitleStyle: { fontWeight: '700' },
         }}
       >
-        <Stack.Screen name="MainTabs" component={MainTabs} options={{ headerShown: false }} />
-        <Stack.Screen
-          name="AddRoute"
-          component={AddRouteScreen}
-          options={({ route }) => ({
-            title: route.params?.routeId ? 'Upravit cestu' : 'Nová cesta',
-          })}
-        />
-        <Stack.Screen
-          name="AddArea"
-          component={AddAreaScreen}
-          options={({ route }) => ({
-            title: route.params?.areaId ? 'Upravit oblast' : 'Nová oblast',
-          })}
-        />
-        <Stack.Screen name="RouteDetail" component={RouteDetailScreen} options={{ title: 'Detail cesty' }} />
-        <Stack.Screen
-          name="AddAscent"
-          component={AddAscentScreen}
-          options={({ route }) => ({
-            title: route.params?.ascentId ? 'Upravit výstup' : 'Zaznamenat výstup',
-          })}
-        />
+        {isAuthenticated ? (
+          <>
+            <Stack.Screen name="MainTabs" component={MainTabs} options={{ headerShown: false }} />
+            <Stack.Screen
+              name="AddRoute"
+              component={AddRouteScreen}
+              options={({ route }) => ({
+                title: route.params?.routeId ? 'Upravit cestu' : 'Nová cesta',
+              })}
+            />
+            <Stack.Screen
+              name="AddArea"
+              component={AddAreaScreen}
+              options={({ route }) => ({
+                title: route.params?.areaId ? 'Upravit oblast' : 'Nová oblast',
+              })}
+            />
+            <Stack.Screen name="RouteDetail" component={RouteDetailScreen} options={{ title: 'Detail cesty' }} />
+            <Stack.Screen
+              name="AddAscent"
+              component={AddAscentScreen}
+              options={({ route }) => ({
+                title: route.params?.ascentId ? 'Upravit výstup' : 'Zaznamenat výstup',
+              })}
+            />
+          </>
+        ) : (
+          <Stack.Screen name="Auth" component={AuthScreen} options={{ headerShown: false }} />
+        )}
       </Stack.Navigator>
     </NavigationContainer>
   );

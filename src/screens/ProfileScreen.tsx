@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Alert, ScrollView, View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { useSyncAuth } from '../auth/SyncAuthContext';
 import { getAllRoutes } from '../database/routeRepository';
 import { ActivityAnalytics as ClimbingActivityAnalytics, ActivityDay, getActivityAnalytics, getAllAscents } from '../database/ascentRepository';
 import {
@@ -17,10 +18,8 @@ import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
 import {
   changeSyncPassword,
   getSyncAccount,
-  loginSyncAccount,
   refreshSyncSession,
   logoutSyncAccount,
-  registerSyncAccount,
   saveSyncServerUrl,
 } from '../database/syncRepository';
 import { publishAllRoutesToCatalog, syncNow } from '../services/syncService';
@@ -30,6 +29,7 @@ import { routeNeedsPublishRefresh } from '../utils/publishState';
 
 export function ProfileScreen() {
   const { colors, themePreference, setThemePreference } = useAppTheme();
+  const { reloadAuthState } = useSyncAuth();
   const styles = useThemedStyles(createStyles);
   const [routeStats, setRouteStats] = useState({ total: 0, synced: 0, unsynced: 0, published: 0, pendingPublishUpdate: 0 });
   const [ascentStats, setAscentStats] = useState({ total: 0, onsights: 0, flashes: 0, redpoints: 0, topropes: 0, projects: 0, successRate: 0 });
@@ -43,14 +43,13 @@ export function ProfileScreen() {
   const [syncUsername, setSyncUsername] = useState('');
   const [syncEmail, setSyncEmail] = useState('');
   const [syncServerUrl, setSyncServerUrl] = useState(DEFAULT_SYNC_SERVER_URL);
-  const [syncPassword, setSyncPassword] = useState('');
+  const [syncCurrentPassword, setSyncCurrentPassword] = useState('');
   const [syncNewPassword, setSyncNewPassword] = useState('');
   const [syncAccountId, setSyncAccountId] = useState<string | null>(null);
   const [syncAuthenticated, setSyncAuthenticated] = useState(false);
   const [syncSessionExpiresAt, setSyncSessionExpiresAt] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [savingServerUrl, setSavingServerUrl] = useState(false);
-  const [authSubmittingMode, setAuthSubmittingMode] = useState<'register' | 'login' | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [syncingNow, setSyncingNow] = useState(false);
   const [publishingAllRoutes, setPublishingAllRoutes] = useState(false);
@@ -176,57 +175,6 @@ export function ProfileScreen() {
     }
   }, [loadProfileData, syncServerUrl]);
 
-  const handleRegisterSyncAccount = useCallback(async () => {
-    setAuthSubmittingMode('register');
-    try {
-      const account = await registerSyncAccount({
-        username: syncUsername,
-        email: syncEmail,
-        password: syncPassword,
-        serverUrl: syncServerUrl,
-      });
-      setSyncUsername(account.profile?.username ?? '');
-      setSyncEmail(account.profile?.email ?? '');
-      setSyncServerUrl(account.config.server_url);
-      setSyncAccountId(account.profile?.id ?? null);
-      setSyncAuthenticated(account.isAuthenticated);
-      setSyncSessionExpiresAt(account.config.auth_expires_at);
-      setLastSyncedAt(account.config.last_synced_at);
-      setSyncPassword('');
-      await loadProfileData();
-      Alert.alert('Účet vytvořený', 'Jste přihlášený a zařízení je připravené na synchronizaci.');
-    } catch (error) {
-      Alert.alert('Registrace selhala', String(error));
-    } finally {
-      setAuthSubmittingMode(null);
-    }
-  }, [loadProfileData, syncEmail, syncPassword, syncServerUrl, syncUsername]);
-
-  const handleLoginSyncAccount = useCallback(async () => {
-    setAuthSubmittingMode('login');
-    try {
-      const account = await loginSyncAccount({
-        email: syncEmail,
-        password: syncPassword,
-        serverUrl: syncServerUrl,
-      });
-      setSyncUsername(account.profile?.username ?? '');
-      setSyncEmail(account.profile?.email ?? '');
-      setSyncServerUrl(account.config.server_url);
-      setSyncAccountId(account.profile?.id ?? null);
-      setSyncAuthenticated(account.isAuthenticated);
-      setSyncSessionExpiresAt(account.config.auth_expires_at);
-      setLastSyncedAt(account.config.last_synced_at);
-      setSyncPassword('');
-      await loadProfileData();
-      Alert.alert('Přihlášení hotové', 'Sync i zveřejňování cest jsou teď navázané na váš účet.');
-    } catch (error) {
-      Alert.alert('Přihlášení selhalo', String(error));
-    } finally {
-      setAuthSubmittingMode(null);
-    }
-  }, [loadProfileData, syncEmail, syncPassword, syncServerUrl]);
-
   const handleLogoutSyncAccount = useCallback(async () => {
     setLoggingOut(true);
     try {
@@ -234,13 +182,14 @@ export function ProfileScreen() {
       setSyncAuthenticated(account.isAuthenticated);
       setSyncSessionExpiresAt(account.config.auth_expires_at);
       await loadProfileData();
+      await reloadAuthState();
       Alert.alert('Odhlášeno', 'Lokální data zůstala v zařízení, ale sync a zveřejňování jsou teď uzamčené.');
     } catch (error) {
       Alert.alert('Odhlášení selhalo', String(error));
     } finally {
       setLoggingOut(false);
     }
-  }, [loadProfileData]);
+  }, [loadProfileData, reloadAuthState]);
 
   const handleRunSync = useCallback(async () => {
     setSyncingNow(true);
@@ -308,17 +257,18 @@ export function ProfileScreen() {
   const handleChangeSyncPassword = useCallback(async () => {
     setChangingPassword(true);
     try {
-      await changeSyncPassword(syncPassword, syncNewPassword);
-      setSyncPassword('');
+      await changeSyncPassword(syncCurrentPassword, syncNewPassword);
+      setSyncCurrentPassword('');
       setSyncNewPassword('');
       await loadProfileData();
+      await reloadAuthState();
       Alert.alert('Heslo změněné', 'Pro jistotu jste byli odhlášení. Přihlaste se prosím novým heslem.');
     } catch (error) {
       Alert.alert('Změna hesla selhala', String(error));
     } finally {
       setChangingPassword(false);
     }
-  }, [loadProfileData, syncNewPassword, syncPassword]);
+  }, [loadProfileData, reloadAuthState, syncCurrentPassword, syncNewPassword]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -374,30 +324,17 @@ export function ProfileScreen() {
         <Text style={styles.syncPanelSubtitle}>
           Synchronizace i zveřejňování cest jsou navázané na přihlášený účet. Veřejný katalog tras je stále přístupný i bez přihlášení.
         </Text>
-        <Text style={styles.syncLabel}>Uživatelské jméno</Text>
+        <View style={styles.syncAccountCard}>
+          <Text style={styles.syncAccountName}>{syncUsername || 'Přihlášený účet'}</Text>
+          <Text style={styles.syncAccountMeta}>{syncEmail || 'Bez e-mailu'}</Text>
+          <Text style={styles.syncAccountMeta}>{syncAccountId || 'Bez ID účtu'}</Text>
+        </View>
+        <Text style={styles.syncLabel}>Současné heslo</Text>
         <TextInput
           style={styles.syncInput}
-          value={syncUsername}
-          onChangeText={setSyncUsername}
-          placeholder="např. honza"
-          placeholderTextColor={colors.textMuted}
-        />
-        <Text style={styles.syncLabel}>Email / ID účtu</Text>
-        <TextInput
-          style={styles.syncInput}
-          value={syncEmail}
-          onChangeText={setSyncEmail}
-          placeholder="např. honza@example.com"
-          placeholderTextColor={colors.textMuted}
-          autoCapitalize="none"
-          keyboardType="email-address"
-        />
-        <Text style={styles.syncLabel}>Heslo</Text>
-        <TextInput
-          style={styles.syncInput}
-          value={syncPassword}
-          onChangeText={setSyncPassword}
-          placeholder="alespoň 8 znaků"
+          value={syncCurrentPassword}
+          onChangeText={setSyncCurrentPassword}
+          placeholder="pro změnu hesla"
           placeholderTextColor={colors.textMuted}
           secureTextEntry
           autoCapitalize="none"
@@ -452,26 +389,6 @@ export function ProfileScreen() {
           >
             <Text style={styles.syncSecondaryButtonText}>
               {savingServerUrl ? 'Ukládám...' : 'Uložit server'}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.syncPrimaryButton, authSubmittingMode === 'register' && styles.syncButtonDisabled]}
-            onPress={handleRegisterSyncAccount}
-            disabled={authSubmittingMode === 'register'}
-          >
-            <Text style={styles.syncPrimaryButtonText}>
-              {authSubmittingMode === 'register' ? 'Registruji...' : 'Registrovat'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-        <View style={styles.syncActionRow}>
-          <TouchableOpacity
-            style={[styles.syncSecondaryButton, authSubmittingMode === 'login' && styles.syncButtonDisabled]}
-            onPress={handleLoginSyncAccount}
-            disabled={authSubmittingMode === 'login'}
-          >
-            <Text style={styles.syncSecondaryButtonText}>
-              {authSubmittingMode === 'login' ? 'Přihlašuji...' : 'Přihlásit'}
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -854,6 +771,24 @@ function createStyles(colors: AppColors) {
       marginBottom: 12,
       fontSize: 12,
       lineHeight: 18,
+      color: colors.textMuted,
+    },
+    syncAccountCard: {
+      marginBottom: 12,
+      padding: 14,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+      gap: 4,
+    },
+    syncAccountName: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    syncAccountMeta: {
+      fontSize: 12,
       color: colors.textMuted,
     },
     syncLabel: {

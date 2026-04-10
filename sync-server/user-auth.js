@@ -7,7 +7,7 @@ const {
 } = require('./auth-crypto');
 const { nextMutationId, query, withTransaction } = require('./db');
 
-const DEFAULT_SESSION_DAYS = Number(process.env.SYNC_USER_SESSION_DAYS || 30);
+const DEFAULT_SESSION_DAYS = Number(process.env.SYNC_USER_SESSION_DAYS || 365);
 
 class UserAuthError extends Error {
   constructor(message, statusCode = 401) {
@@ -112,20 +112,24 @@ async function getUserSession(token, { touch = true } = {}) {
       return null;
     }
 
+    let nextExpiresAt = toIsoString(row.expires_at);
+
     if (touch) {
+      nextExpiresAt = new Date(Date.now() + DEFAULT_SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString();
       await client.query(
         `
           UPDATE app_sessions
-          SET last_seen_at = NOW()
+          SET last_seen_at = NOW(),
+              expires_at = $2
           WHERE id = $1
         `,
-        [row.session_id]
+        [row.session_id, nextExpiresAt]
       );
     }
 
     return {
       id: row.session_id,
-      expiresAt: toIsoString(row.expires_at),
+      expiresAt: nextExpiresAt,
       createdAt: toIsoString(row.session_created_at),
       lastSeenAt: toIsoString(row.last_seen_at),
       user: sanitizeUserRow(row),

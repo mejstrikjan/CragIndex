@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { AppNavigator } from './src/navigation/AppNavigator';
+import { SyncAuthProvider } from './src/auth/SyncAuthContext';
 import { AppThemeProvider, useAppTheme } from './src/theme';
 
 export default function App() {
@@ -29,7 +30,9 @@ function AppShell() {
   return (
     <View style={[styles.appRoot, { backgroundColor: colors.background }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <AppNavigator />
+      <SyncAuthProvider>
+        <AppNavigator />
+      </SyncAuthProvider>
     </View>
   );
 }

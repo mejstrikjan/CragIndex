@@ -130,7 +130,7 @@ export async function getSyncAccount(): Promise<SyncAccount> {
   return {
     config,
     profile: profile ? mapUserProfile(profile) : null,
-    isAuthenticated: Boolean(profile && config.auth_token && isSessionStillValid(config.auth_expires_at)),
+    isAuthenticated: Boolean(profile && config.auth_token),
   };
 }
 
@@ -138,11 +138,6 @@ export async function refreshSyncSession(): Promise<SyncAccount> {
   const account = await getSyncAccount();
   if (!account.profile || !account.config.auth_token) {
     return account;
-  }
-
-  if (!isSessionStillValid(account.config.auth_expires_at)) {
-    await clearStoredSession(account);
-    return getSyncAccount();
   }
 
   try {
@@ -621,15 +616,6 @@ function assertCompatibleLocalAccount(account: SyncAccount, userId: string): voi
   if (account.profile && account.profile.id !== userId) {
     throw new Error('Změna sync účtu zatím není podporovaná. Pro jiný účet bude potřeba samostatný reset flow.');
   }
-}
-
-function isSessionStillValid(expiresAt: string | null): boolean {
-  if (!expiresAt) {
-    return false;
-  }
-
-  const parsed = Date.parse(expiresAt);
-  return !Number.isNaN(parsed) && parsed > Date.now();
 }
 
 async function persistAuthenticatedAccountState(

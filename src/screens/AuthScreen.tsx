@@ -1,0 +1,290 @@
+import React, { useCallback, useMemo, useState } from 'react';
+import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
+import { loginSyncAccount, registerSyncAccount, saveSyncServerUrl } from '../database/syncRepository';
+import { useSyncAuth } from '../auth/SyncAuthContext';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+
+type AuthMode = 'login' | 'register';
+
+export function AuthScreen() {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
+  const { reloadAuthState } = useSyncAuth();
+  const [mode, setMode] = useState<AuthMode>('login');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [serverUrl, setServerUrl] = useState(DEFAULT_SYNC_SERVER_URL);
+  const [showServerSettings, setShowServerSettings] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const title = useMemo(
+    () => (mode === 'login' ? 'Přihlaste se ke svému účtu' : 'Vytvořte si účet'),
+    [mode]
+  );
+
+  const subtitle = useMemo(
+    () =>
+      mode === 'login'
+        ? 'Po přihlášení se otevře celý katalog, sync i zveřejňování cest.'
+        : 'Účet vám odemkne synchronizaci mezi zařízeními a otevřenou databázi.',
+    [mode]
+  );
+
+  const handleSubmit = useCallback(async () => {
+    setSubmitting(true);
+    try {
+      await saveSyncServerUrl(serverUrl);
+      if (mode === 'register') {
+        await registerSyncAccount({
+          username,
+          email,
+          password,
+          serverUrl,
+        });
+      } else {
+        await loginSyncAccount({
+          email,
+          password,
+          serverUrl,
+        });
+      }
+
+      await reloadAuthState();
+    } catch (error) {
+      Alert.alert(mode === 'register' ? 'Registrace selhala' : 'Přihlášení selhalo', String(error));
+    } finally {
+      setSubmitting(false);
+    }
+  }, [email, mode, password, reloadAuthState, serverUrl, username]);
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.card}>
+        <View style={styles.heroBadge}>
+          <Text style={styles.heroEmoji}>🧗</Text>
+        </View>
+        <Text style={styles.title}>CragIndex</Text>
+        <Text style={styles.heading}>{title}</Text>
+        <Text style={styles.subtitle}>{subtitle}</Text>
+
+        <View style={styles.modeRow}>
+          {([
+            ['login', 'Přihlášení'],
+            ['register', 'Nový účet'],
+          ] as const).map(([value, label]) => {
+            const active = mode === value;
+            return (
+              <TouchableOpacity
+                key={value}
+                style={[styles.modeButton, active && styles.modeButtonActive]}
+                onPress={() => setMode(value)}
+                disabled={submitting}
+              >
+                <Text style={[styles.modeButtonText, active && styles.modeButtonTextActive]}>{label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {mode === 'register' ? (
+          <>
+            <Text style={styles.label}>Uživatelské jméno</Text>
+            <TextInput
+              style={styles.input}
+              value={username}
+              onChangeText={setUsername}
+              placeholder="např. honza"
+              placeholderTextColor={colors.textMuted}
+            />
+          </>
+        ) : null}
+
+        <Text style={styles.label}>E-mail</Text>
+        <TextInput
+          style={styles.input}
+          value={email}
+          onChangeText={setEmail}
+          placeholder="např. honza@example.com"
+          placeholderTextColor={colors.textMuted}
+          keyboardType="email-address"
+          autoCapitalize="none"
+        />
+
+        <Text style={styles.label}>Heslo</Text>
+        <TextInput
+          style={styles.input}
+          value={password}
+          onChangeText={setPassword}
+          placeholder="alespoň 8 znaků"
+          placeholderTextColor={colors.textMuted}
+          secureTextEntry
+          autoCapitalize="none"
+        />
+
+        <TouchableOpacity
+          style={styles.advancedToggle}
+          onPress={() => setShowServerSettings((current) => !current)}
+          disabled={submitting}
+        >
+          <Text style={styles.advancedToggleText}>
+            {showServerSettings ? 'Skrýt serverové nastavení' : 'Použít vlastní sync server'}
+          </Text>
+        </TouchableOpacity>
+
+        {showServerSettings ? (
+          <>
+            <Text style={styles.label}>URL sync serveru</Text>
+            <TextInput
+              style={styles.input}
+              value={serverUrl}
+              onChangeText={setServerUrl}
+              placeholder={DEFAULT_SYNC_SERVER_URL}
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="none"
+            />
+          </>
+        ) : null}
+
+        <TouchableOpacity style={[styles.submitButton, submitting && styles.submitButtonDisabled]} onPress={handleSubmit} disabled={submitting}>
+          <Text style={styles.submitButtonText}>
+            {submitting
+              ? mode === 'register'
+                ? 'Zakládám účet...'
+                : 'Přihlašuji...'
+              : mode === 'register'
+                ? 'Vytvořit účet'
+                : 'Přihlásit se'}
+          </Text>
+        </TouchableOpacity>
+
+        <Text style={styles.footerText}>
+          Přihlášení v zařízení zůstane aktivní, dokud se z profilu sami neodhlásíte.
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+      paddingHorizontal: 20,
+      justifyContent: 'center',
+    },
+    card: {
+      borderRadius: 28,
+      padding: 22,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      gap: 10,
+    },
+    heroBadge: {
+      width: 72,
+      height: 72,
+      borderRadius: 22,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+      alignSelf: 'center',
+    },
+    heroEmoji: {
+      fontSize: 32,
+    },
+    title: {
+      textAlign: 'center',
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.textMuted,
+      letterSpacing: 1.2,
+      textTransform: 'uppercase',
+    },
+    heading: {
+      textAlign: 'center',
+      fontSize: 26,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    subtitle: {
+      textAlign: 'center',
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.textMuted,
+      marginBottom: 6,
+    },
+    modeRow: {
+      flexDirection: 'row',
+      gap: 10,
+      marginBottom: 4,
+    },
+    modeButton: {
+      flex: 1,
+      borderRadius: 14,
+      paddingVertical: 12,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+    },
+    modeButtonActive: {
+      backgroundColor: colors.primaryDark,
+    },
+    modeButtonText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.textMuted,
+    },
+    modeButtonTextActive: {
+      color: colors.textOnDark,
+    },
+    label: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.textMuted,
+      marginTop: 4,
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+      fontSize: 15,
+      color: colors.text,
+      backgroundColor: colors.background,
+    },
+    advancedToggle: {
+      marginTop: 4,
+      alignSelf: 'flex-start',
+    },
+    advancedToggleText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.primaryDark,
+    },
+    submitButton: {
+      marginTop: 10,
+      borderRadius: 16,
+      paddingVertical: 15,
+      alignItems: 'center',
+      backgroundColor: colors.accent,
+    },
+    submitButtonDisabled: {
+      opacity: 0.6,
+    },
+    submitButtonText: {
+      color: colors.textOnDark,
+      fontSize: 16,
+      fontWeight: '800',
+    },
+    footerText: {
+      marginTop: 6,
+      textAlign: 'center',
+      fontSize: 12,
+      lineHeight: 18,
+      color: colors.textMuted,
+    },
+  });
+}
