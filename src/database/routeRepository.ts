@@ -221,6 +221,11 @@ export async function updateRoute(
   if (route.catalog_route_id !== undefined) { fields.push('catalog_route_id = ?'); values.push(route.catalog_route_id); }
   if (route.catalog_source !== undefined) { fields.push('catalog_source = ?'); values.push(route.catalog_source); }
   if (route.catalog_route_updated_at !== undefined) { fields.push('catalog_route_updated_at = ?'); values.push(route.catalog_route_updated_at); }
+  if (route.publish_submission_id !== undefined) { fields.push('publish_submission_id = ?'); values.push(route.publish_submission_id); }
+  if (route.publish_submission_status !== undefined) { fields.push('publish_submission_status = ?'); values.push(route.publish_submission_status); }
+  if (route.publish_submission_created_at !== undefined) { fields.push('publish_submission_created_at = ?'); values.push(route.publish_submission_created_at); }
+  if (route.publish_submission_updated_at !== undefined) { fields.push('publish_submission_updated_at = ?'); values.push(route.publish_submission_updated_at); }
+  if (route.publish_rejected_reason !== undefined) { fields.push('publish_rejected_reason = ?'); values.push(route.publish_rejected_reason); }
 
   values.push(id);
   try {
@@ -237,40 +242,75 @@ export async function deleteRoute(id: string): Promise<void> {
 
 export async function setRoutePublishedState(input: {
   routeId: string;
-  published: boolean;
-  publishedCatalogId: string | null;
-  publishedAt: string | null;
+  published?: boolean;
+  publishedCatalogId?: string | null;
+  publishedAt?: string | null;
   uploadedByName?: string | null;
   catalogRouteId?: string | null;
   catalogSource?: string | null;
   catalogRouteUpdatedAt?: string | null;
+  publishSubmissionId?: string | null;
+  publishSubmissionStatus?: ClimbingRoute['publish_submission_status'];
+  publishSubmissionCreatedAt?: string | null;
+  publishSubmissionUpdatedAt?: string | null;
+  publishRejectedReason?: string | null;
 }): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync(
-    `UPDATE routes
-        SET published_to_catalog = ?,
-            published_catalog_id = ?,
-            published_at = ?,
-            uploaded_by_name = COALESCE(?, uploaded_by_name),
-            catalog_route_id = COALESCE(?, catalog_route_id),
-            catalog_source = COALESCE(?, catalog_source),
-            catalog_route_updated_at = COALESCE(?, catalog_route_updated_at),
-            updated_at = COALESCE(?, updated_at),
-            synced = CASE WHEN ? IS NOT NULL THEN 0 ELSE synced END
-      WHERE id = ?`,
-    [
-      input.published ? 1 : 0,
-      input.publishedCatalogId,
-      input.publishedAt,
-      input.uploadedByName ?? null,
-      input.catalogRouteId ?? null,
-      input.catalogSource ?? null,
-      input.catalogRouteUpdatedAt ?? null,
-      input.publishedAt,
-      input.uploadedByName ?? null,
-      input.routeId,
-    ]
-  );
+  const fields: string[] = [];
+  const values: Array<string | number | null> = [];
+
+  if (Object.prototype.hasOwnProperty.call(input, 'published')) {
+    fields.push('published_to_catalog = ?');
+    values.push(input.published ? 1 : 0);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishedCatalogId')) {
+    fields.push('published_catalog_id = ?');
+    values.push(input.publishedCatalogId ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishedAt')) {
+    fields.push('published_at = ?');
+    values.push(input.publishedAt ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'uploadedByName')) {
+    fields.push('uploaded_by_name = ?');
+    values.push(input.uploadedByName ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'catalogRouteId')) {
+    fields.push('catalog_route_id = ?');
+    values.push(input.catalogRouteId ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'catalogSource')) {
+    fields.push('catalog_source = ?');
+    values.push(input.catalogSource ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'catalogRouteUpdatedAt')) {
+    fields.push('catalog_route_updated_at = ?');
+    values.push(input.catalogRouteUpdatedAt ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishSubmissionId')) {
+    fields.push('publish_submission_id = ?');
+    values.push(input.publishSubmissionId ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishSubmissionStatus')) {
+    fields.push('publish_submission_status = ?');
+    values.push(input.publishSubmissionStatus ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishSubmissionCreatedAt')) {
+    fields.push('publish_submission_created_at = ?');
+    values.push(input.publishSubmissionCreatedAt ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishSubmissionUpdatedAt')) {
+    fields.push('publish_submission_updated_at = ?');
+    values.push(input.publishSubmissionUpdatedAt ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishRejectedReason')) {
+    fields.push('publish_rejected_reason = ?');
+    values.push(input.publishRejectedReason ?? null);
+  }
+
+  fields.push('synced = 0');
+  values.push(input.routeId);
+  await db.runAsync(`UPDATE routes SET ${fields.join(', ')} WHERE id = ?`, values);
 }
 
 function mapRow(row: any): ClimbingRoute {
@@ -306,6 +346,16 @@ function mapRow(row: any): ClimbingRoute {
     catalog_route_id: row.catalog_route_id ?? null,
     catalog_source: row.catalog_source ?? null,
     catalog_route_updated_at: row.catalog_route_updated_at ?? null,
+    publish_submission_id: row.publish_submission_id ?? null,
+    publish_submission_status:
+      row.publish_submission_status === 'pending' ||
+      row.publish_submission_status === 'approved' ||
+      row.publish_submission_status === 'rejected'
+        ? row.publish_submission_status
+        : null,
+    publish_submission_created_at: row.publish_submission_created_at ?? null,
+    publish_submission_updated_at: row.publish_submission_updated_at ?? null,
+    publish_rejected_reason: row.publish_rejected_reason ?? null,
     last_ascent_date: row.last_ascent_date ?? null,
     ascent_count: row.ascent_count ?? 0,
     created_at: row.created_at,

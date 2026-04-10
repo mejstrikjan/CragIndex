@@ -7,6 +7,8 @@ const {
   mapCatalogRow,
   upsertCatalogEntry,
 } = require('./catalog-model');
+const { createPendingCatalogSubmission } = require('./pending-submissions');
+const { upsertRoutePublishState } = require('./store');
 
 const CATALOG_FILE_PATH =
   process.env.SYNC_SERVER_LEGACY_CATALOG_PATH || path.join(__dirname, 'public-route-library.json');
@@ -104,6 +106,21 @@ async function publishCatalogRoute(input) {
     source_url: item.source_url || '',
   };
 
+  const verificationStatus = await getUserVerificationStatus(userId);
+  if (verificationStatus !== 'verified') {
+    const submission = await createPendingCatalogSubmission({
+      userId,
+      username,
+      email,
+      targetCatalogId,
+      item,
+    });
+    return {
+      mode: 'pending_review',
+      submission,
+    };
+  }
+
   return withTransaction(async (client) => {
     if (targetCatalogId) {
       const targetItem = await getCatalogRouteForClient(client, targetCatalogId);
@@ -120,7 +137,7 @@ async function publishCatalogRoute(input) {
     if (existingOwnerUserId && existingOwnerUserId !== userId) {
       throw new ErrorWithStatus('Tenhle veřejný záznam patří jinému účtu a může ho upravit jen jeho autor.', 403);
     }
-    return upsertCatalogEntry(
+    const publishedItem = await upsertCatalogEntry(
       client,
       {
         ...payload,
@@ -129,6 +146,27 @@ async function publishCatalogRoute(input) {
       existingItem,
       publishedId
     );
+    await upsertRoutePublishState(client, {
+      userId,
+      routeId: payload.route.id,
+      bundle: payload,
+      published: true,
+      publishedCatalogId: publishedItem.id,
+      publishedAt: publishedItem.route.updated_at,
+      uploadedByName: publishedItem.route.uploaded_by_name || username,
+      catalogRouteId: publishedItem.id,
+      catalogSource: publishedItem.source || 'ClimbApp',
+      catalogRouteUpdatedAt: publishedItem.route.updated_at,
+      publishSubmissionId: null,
+      publishSubmissionStatus: null,
+      publishSubmissionCreatedAt: null,
+      publishSubmissionUpdatedAt: null,
+      publishRejectedReason: null,
+    });
+    return {
+      mode: 'published',
+      item: publishedItem,
+    };
   });
 }
 
@@ -249,6 +287,20 @@ function keepRemoteUri(value) {
 
 function buildPublishedCatalogId(routeId) {
   return `published-${routeId.trim()}`;
+}
+
+async function getUserVerificationStatus(userId) {
+  const result = await query(
+    `
+      SELECT verification_status
+      FROM app_users
+      WHERE user_id = $1
+      LIMIT 1
+    `,
+    [userId]
+  );
+
+  return result.rows[0]?.verification_status === 'verified' ? 'verified' : 'unverified';
 }
 
 class ErrorWithStatus extends Error {

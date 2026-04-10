@@ -65,6 +65,10 @@
           <p class="summary-label">Lokální sync routes</p>
           <p id="summary-routes" class="summary-value">0</p>
         </article>
+        <article class="summary-card">
+          <p class="summary-label">Pending review</p>
+          <p id="summary-pending-submissions" class="summary-value">0</p>
+        </article>
         <article id="summary-admin-users-card" class="summary-card">
           <p class="summary-label">Admin uživatelé</p>
           <p id="summary-admin-users" class="summary-value">0</p>
@@ -73,8 +77,9 @@
 
       <nav class="tabs">
         <button class="tab-button is-active" data-tab="catalog" type="button">Otevřená databáze</button>
-        <button class="tab-button" data-tab="accounts" data-role="admin" type="button">Uživatelské účty</button>
-        <button class="tab-button" data-tab="admin-users" data-role="admin" type="button">Admin uživatelé</button>
+        <button class="tab-button" data-tab="pending-submissions" data-roles="admin,moderator" type="button">Review fronta</button>
+        <button class="tab-button" data-tab="accounts" data-roles="admin" type="button">Uživatelské účty</button>
+        <button class="tab-button" data-tab="admin-users" data-roles="admin" type="button">Admin uživatelé</button>
       </nav>
 
       <p id="flash-message" class="flash-message" hidden></p>
@@ -315,6 +320,132 @@
         </div>
       </section>
 
+      <section id="pending-submissions-panel" class="tab-panel">
+        <div class="workspace">
+          <article class="card list-card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Moderace publish</p>
+                <h2>Žádosti o zveřejnění</h2>
+              </div>
+            </div>
+            <div class="toolbar toolbar-stack">
+              <input id="pending-submission-search" class="search-input" type="search" placeholder="Hledat podle cesty, místa, uživatele nebo stavu" />
+              <div class="toolbar-inline">
+                <label class="field compact-field">
+                  <span>Stav</span>
+                  <select id="pending-submission-status-filter">
+                    <option value="pending">Pending</option>
+                    <option value="all">Vše</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="approved">Approved</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Cesta</th>
+                    <th>Účet</th>
+                    <th>Stav</th>
+                    <th>Aktualizováno</th>
+                    <th>Akce</th>
+                  </tr>
+                </thead>
+                <tbody id="pending-submission-table-body"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card editor-card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Review detail</p>
+                <h2 id="pending-submission-editor-title">Vyber submission</h2>
+              </div>
+            </div>
+
+            <form id="pending-submission-form" class="form-layout">
+              <section class="form-section">
+                <h3>Meta</h3>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>ID submissionu</span>
+                    <input id="pending-submission-id" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Stav</span>
+                    <input id="pending-submission-status" type="text" readonly />
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Účet</span>
+                    <input id="pending-submission-user" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Publisher status</span>
+                    <input id="pending-submission-verification-status" type="text" readonly />
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Vytvořeno</span>
+                    <input id="pending-submission-created-at" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Naposledy změněno</span>
+                    <input id="pending-submission-updated-at" type="text" readonly />
+                  </label>
+                </div>
+              </section>
+
+              <section class="form-section">
+                <h3>Návrh</h3>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Název cesty</span>
+                    <input id="pending-submission-route-name" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Obtížnost</span>
+                    <input id="pending-submission-route-grade" type="text" readonly />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Místo</span>
+                  <input id="pending-submission-location" type="text" readonly />
+                </label>
+                <label class="field">
+                  <span>Popis</span>
+                  <textarea id="pending-submission-route-description" rows="5" readonly></textarea>
+                </label>
+              </section>
+
+              <section class="form-section">
+                <h3>Rozhodnutí</h3>
+                <label class="field">
+                  <span>Schválit do katalogového ID</span>
+                  <input id="pending-submission-target-catalog-id" type="text" placeholder="volitelné, pro merge do existujícího záznamu" />
+                </label>
+                <label class="field">
+                  <span>Důvod zamítnutí</span>
+                  <textarea id="pending-submission-reject-reason" rows="4" placeholder="povinné při zamítnutí"></textarea>
+                </label>
+                <div class="mini-stat-grid" id="pending-submission-stat-grid"></div>
+              </section>
+
+              <div class="form-actions">
+                <button id="pending-submission-approve-button" class="button button-primary" type="button" disabled>Schválit</button>
+                <button id="pending-submission-reject-button" class="button button-danger" type="button" disabled>Zamítnout</button>
+              </div>
+            </form>
+          </article>
+        </div>
+      </section>
+
       <section id="accounts-panel" class="tab-panel">
         <div class="workspace">
           <article class="card list-card">
@@ -367,6 +498,19 @@
                   <label class="field">
                     <span>E-mail</span>
                     <input id="account-email" type="email" required />
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Publisher status</span>
+                    <select id="account-verification-status">
+                      <option value="unverified">Unverified</option>
+                      <option value="verified">Verified</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Pending submissiony</span>
+                    <input id="account-pending-submissions" type="text" readonly />
                   </label>
                 </div>
                 <p id="account-readonly-hint" class="hint" hidden>
@@ -448,6 +592,7 @@
                     <select id="admin-user-role">
                       <option value="admin">Admin</option>
                       <option value="editor">Editor</option>
+                      <option value="moderator">Moderator</option>
                     </select>
                   </label>
                   <label class="field checkbox-field">

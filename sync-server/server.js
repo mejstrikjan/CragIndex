@@ -21,6 +21,7 @@ const {
   loginUser,
   logoutUser,
   registerUser,
+  setUserVerificationStatus,
 } = require('./user-auth');
 const {
   deleteCatalogRoute,
@@ -30,6 +31,11 @@ const {
   publishCatalogRoute,
   upsertCatalogRoute,
 } = require('./catalog');
+const {
+  approvePendingCatalogSubmission,
+  listPendingCatalogSubmissions,
+  rejectPendingCatalogSubmission,
+} = require('./pending-submissions');
 const {
   SyncRequestError,
   applyPushBatch,
@@ -229,14 +235,14 @@ const server = http.createServer(async (request, response) => {
     if (request.method === 'POST' && requestUrl.pathname === '/catalog/publish') {
       const auth = requireUserAuth(userSession);
       const body = await readJsonBody(request);
-      const item = await publishCatalogRoute({
+      const publication = await publishCatalogRoute({
         ...body,
         userId: auth.user.userId,
         username: auth.user.username,
         email: auth.user.email,
       });
-      sendJson(response, 201, {
-        item,
+      sendJson(response, publication.mode === 'pending_review' ? 202 : 201, {
+        publication,
       });
       return;
     }
@@ -278,15 +284,17 @@ const server = http.createServer(async (request, response) => {
 
     if (request.method === 'GET' && requestUrl.pathname === '/admin/api/summary') {
       const auth = requireAdminAuth(adminSession);
-      assertAdminRole(auth, ['admin', 'editor']);
+      assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       const store = await readStoreSnapshot();
       const accounts = auth.user.role === 'admin' ? await listAccounts() : [];
       const catalogItems = await listCatalogRoutes();
       const adminUsers = auth.user.role === 'admin' ? await listAdminUsers() : [];
+      const pendingSubmissions = await listPendingCatalogSubmissions({ status: 'pending' });
       sendJson(response, 200, {
         accountCount: accounts.length,
         adminUserCount: adminUsers.length,
         activeRouteCount: catalogItems.length,
+        pendingSubmissionCount: pendingSubmissions.length,
         lastMutationId: store.lastMutationId,
         schemaVersion: store.schemaVersion,
         totals: buildEntityTotals(store),
@@ -308,11 +316,19 @@ const server = http.createServer(async (request, response) => {
       assertAdminRole(auth, ['admin']);
       const userId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/accounts/', ''));
       const body = await readJsonBody(request);
-      const account = await upsertAccount({
+      await upsertAccount({
         userId,
         username: body.username,
         email: body.email,
       });
+      if (typeof body.verificationStatus === 'string' && body.verificationStatus.trim()) {
+        await setUserVerificationStatus({
+          userId,
+          verificationStatus: body.verificationStatus.trim(),
+          actorAdminId: auth.user.id,
+        });
+      }
+      const account = await getAccount(userId);
       sendJson(response, 200, {
         account,
       });
@@ -330,7 +346,7 @@ const server = http.createServer(async (request, response) => {
 
     if (request.method === 'GET' && requestUrl.pathname === '/admin/api/catalog/routes') {
       const auth = requireAdminAuth(adminSession);
-      assertAdminRole(auth, ['admin', 'editor']);
+      assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       sendJson(response, 200, {
         items: await listCatalogRoutes(),
       });
@@ -339,7 +355,7 @@ const server = http.createServer(async (request, response) => {
 
     if (request.method === 'POST' && requestUrl.pathname === '/admin/api/catalog/routes') {
       const auth = requireAdminAuth(adminSession);
-      assertAdminRole(auth, ['admin', 'editor']);
+      assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       const body = await readJsonBody(request);
       const item = await upsertCatalogRoute(body);
       sendJson(response, 201, {
@@ -350,7 +366,7 @@ const server = http.createServer(async (request, response) => {
 
     if (request.method === 'GET' && requestUrl.pathname.startsWith('/admin/api/catalog/routes/')) {
       const auth = requireAdminAuth(adminSession);
-      assertAdminRole(auth, ['admin', 'editor']);
+      assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       const itemId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/catalog/routes/', ''));
       const item = await getCatalogRoute(itemId);
       if (!item) {
@@ -368,7 +384,7 @@ const server = http.createServer(async (request, response) => {
 
     if (request.method === 'PUT' && requestUrl.pathname.startsWith('/admin/api/catalog/routes/')) {
       const auth = requireAdminAuth(adminSession);
-      assertAdminRole(auth, ['admin', 'editor']);
+      assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       const itemId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/catalog/routes/', ''));
       const body = await readJsonBody(request);
       const item = await upsertCatalogRoute(body, itemId);
@@ -380,11 +396,60 @@ const server = http.createServer(async (request, response) => {
 
     if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/admin/api/catalog/routes/')) {
       const auth = requireAdminAuth(adminSession);
-      assertAdminRole(auth, ['admin', 'editor']);
+      assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       const itemId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/catalog/routes/', ''));
       const item = await deleteCatalogRoute(itemId);
       sendJson(response, 200, {
         item,
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/admin/api/pending-submissions') {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      sendJson(response, 200, {
+        items: await listPendingCatalogSubmissions({
+          status: requestUrl.searchParams.get('status') || 'pending',
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname.endsWith('/approve') && requestUrl.pathname.startsWith('/admin/api/pending-submissions/')) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const submissionId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/pending-submissions/', '')
+          .replace('/approve', '')
+      );
+      const body = await readJsonBody(request);
+      const submission = await approvePendingCatalogSubmission(submissionId, {
+        reviewerId: auth.user.id,
+        targetCatalogId: body.targetCatalogId,
+      });
+      sendJson(response, 200, {
+        submission,
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname.endsWith('/reject') && requestUrl.pathname.startsWith('/admin/api/pending-submissions/')) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const submissionId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/pending-submissions/', '')
+          .replace('/reject', '')
+      );
+      const body = await readJsonBody(request);
+      const submission = await rejectPendingCatalogSubmission(submissionId, {
+        reviewerId: auth.user.id,
+        reason: body.reason,
+      });
+      sendJson(response, 200, {
+        submission,
       });
       return;
     }

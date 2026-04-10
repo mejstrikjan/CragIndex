@@ -22,6 +22,10 @@ function cloneValue(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function normalizeVerificationStatus(value) {
+  return value === 'verified' ? 'verified' : 'unverified';
+}
+
 async function readStoreSnapshot() {
   const [schemaVersion, lastMutationId, recordResult, mutationResult] = await Promise.all([
     getSchemaVersion(),
@@ -237,6 +241,9 @@ async function upsertAccount({ userId, username, email }) {
       id: normalizedUserId,
       username: username.trim(),
       email: email.trim().toLowerCase(),
+      verification_status: normalizeVerificationStatus(previousRecord?.record_json?.verification_status || 'unverified'),
+      verified_at: previousRecord?.record_json?.verified_at || null,
+      verified_by_admin_id: previousRecord?.record_json?.verified_by_admin_id || null,
       created_at: previousRecord?.record_json?.created_at || now,
       updated_at: now,
       synced: true,
@@ -287,13 +294,38 @@ async function getAccount(userId) {
     return null;
   }
 
-  const record = await getSyncRecord(null, 'user_profile', userId.trim(), userId.trim());
-  return record?.record_json ? cloneValue(record.record_json) : null;
+  const normalizedUserId = userId.trim();
+  const [record, authResult] = await Promise.all([
+    getSyncRecord(null, 'user_profile', normalizedUserId, normalizedUserId),
+    query(
+      `
+        SELECT user_id, verification_status, verified_at, verified_by_admin_id
+        FROM app_users
+        WHERE user_id = $1
+        LIMIT 1
+      `,
+      [normalizedUserId]
+    ),
+  ]);
+
+  if (!record?.record_json) {
+    return null;
+  }
+
+  const authRow = authResult.rows[0] || null;
+  return cloneValue({
+    ...record.record_json,
+    verification_status: normalizeVerificationStatus(
+      authRow?.verification_status || record.record_json.verification_status || 'unverified'
+    ),
+    verified_at: toIsoString(authRow?.verified_at) ?? record.record_json.verified_at ?? null,
+    verified_by_admin_id: authRow?.verified_by_admin_id || record.record_json.verified_by_admin_id || null,
+  });
 }
 
 async function listAccounts() {
   const store = await readStoreSnapshot();
-  return buildAccountSummaries(store);
+  return enrichAccountSummaries(buildAccountSummaries(store));
 }
 
 async function deleteAccountCascade(userId) {
@@ -369,12 +401,22 @@ function normalizeIncomingRecord({ previousRecord, mutation, now, entityName, us
     incoming.ended_at = null;
   }
 
-  return {
+  const merged = {
     ...existing,
     ...incoming,
     synced: true,
     user_id: userId,
   };
+
+  if (entityName === 'user_profile') {
+    return mergeUserProfileServerFields(existing, merged);
+  }
+
+  if (entityName === 'routes') {
+    return mergeRoutePublishFields(existing, merged);
+  }
+
+  return merged;
 }
 
 function resolveMutationId(mutation, operation, mutationIndex) {
@@ -449,6 +491,123 @@ async function getSyncRecord(client, entityName, userId, id) {
   return result.rows[0] || null;
 }
 
+async function upsertRoutePublishState(
+  client,
+  {
+    userId,
+    routeId,
+    bundle = null,
+    published,
+    publishedCatalogId,
+    publishedAt,
+    uploadedByName,
+    catalogRouteId,
+    catalogSource,
+    catalogRouteUpdatedAt,
+    publishSubmissionId,
+    publishSubmissionStatus,
+    publishSubmissionCreatedAt,
+    publishSubmissionUpdatedAt,
+    publishRejectedReason,
+  }
+) {
+  const normalizedUserId = String(userId || '').trim().toLowerCase();
+  const normalizedRouteId = String(routeId || '').trim();
+  if (!normalizedUserId || !normalizedRouteId) {
+    return null;
+  }
+
+  const previousRecord = await getSyncRecord(client, 'routes', normalizedUserId, normalizedRouteId);
+  const now = new Date().toISOString();
+  const mutationId = await nextMutationId(client);
+  const record = previousRecord?.record_json
+    ? cloneValue(previousRecord.record_json)
+    : buildRouteRecordFromBundle(bundle, normalizedUserId);
+
+  if (!record) {
+    return null;
+  }
+
+  record.id = normalizedRouteId;
+  record.user_id = normalizedUserId;
+  record.synced = true;
+  record.created_at = record.created_at || bundle?.route?.created_at || now;
+  record.updated_at = record.updated_at || bundle?.route?.updated_at || now;
+
+  if (published !== undefined) {
+    record.published_to_catalog = Boolean(published);
+  }
+  if (publishedCatalogId !== undefined) {
+    record.published_catalog_id = publishedCatalogId ?? null;
+  }
+  if (publishedAt !== undefined) {
+    record.published_at = publishedAt ?? null;
+  }
+  if (uploadedByName !== undefined) {
+    record.uploaded_by_name = uploadedByName ?? '';
+  }
+  if (catalogRouteId !== undefined) {
+    record.catalog_route_id = catalogRouteId ?? null;
+  }
+  if (catalogSource !== undefined) {
+    record.catalog_source = catalogSource ?? null;
+  }
+  if (catalogRouteUpdatedAt !== undefined) {
+    record.catalog_route_updated_at = catalogRouteUpdatedAt ?? null;
+  }
+  if (publishSubmissionId !== undefined) {
+    record.publish_submission_id = publishSubmissionId ?? null;
+  }
+  if (publishSubmissionStatus !== undefined) {
+    record.publish_submission_status = publishSubmissionStatus ?? null;
+  }
+  if (publishSubmissionCreatedAt !== undefined) {
+    record.publish_submission_created_at = publishSubmissionCreatedAt ?? null;
+  }
+  if (publishSubmissionUpdatedAt !== undefined) {
+    record.publish_submission_updated_at = publishSubmissionUpdatedAt ?? null;
+  }
+  if (publishRejectedReason !== undefined) {
+    record.publish_rejected_reason = publishRejectedReason ?? null;
+  }
+
+  await client.query(
+    `
+      INSERT INTO sync_records (
+        entity_name,
+        id,
+        user_id,
+        record_json,
+        deleted_at,
+        server_updated_at,
+        version,
+        last_mutation_id,
+        client_mutation_id
+      )
+      VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, NULL)
+      ON CONFLICT (entity_name, id, user_id)
+      DO UPDATE SET
+        record_json = EXCLUDED.record_json,
+        deleted_at = NULL,
+        server_updated_at = EXCLUDED.server_updated_at,
+        version = EXCLUDED.version,
+        last_mutation_id = EXCLUDED.last_mutation_id,
+        client_mutation_id = NULL
+    `,
+    [
+      'routes',
+      normalizedRouteId,
+      normalizedUserId,
+      record,
+      now,
+      Number(previousRecord?.version || 0) + 1,
+      mutationId,
+    ]
+  );
+
+  return cloneValue(record);
+}
+
 function mapSyncRecordRow(row) {
   return {
     entity: row.entity_name,
@@ -470,6 +629,173 @@ function toIsoString(value) {
 
   const parsed = value instanceof Date ? value : new Date(value);
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
+}
+
+async function enrichAccountSummaries(summaries) {
+  if (!Array.isArray(summaries) || summaries.length === 0) {
+    return [];
+  }
+
+  const userIds = summaries.map((summary) => summary.userId);
+  const [authResult, submissionResult] = await Promise.all([
+    query(
+      `
+        SELECT user_id, verification_status, verified_at, verified_by_admin_id
+        FROM app_users
+        WHERE user_id = ANY($1::TEXT[])
+      `,
+      [userIds]
+    ),
+    query(
+      `
+        SELECT user_id, COUNT(*)::INTEGER AS pending_submission_count
+        FROM pending_catalog_submissions
+        WHERE user_id = ANY($1::TEXT[])
+          AND submission_status = 'pending'
+        GROUP BY user_id
+      `,
+      [userIds]
+    ),
+  ]);
+
+  const authByUserId = new Map(
+    authResult.rows.map((row) => [
+      row.user_id,
+      {
+        verificationStatus: normalizeVerificationStatus(row.verification_status),
+        verifiedAt: toIsoString(row.verified_at),
+        verifiedByAdminId: row.verified_by_admin_id || null,
+      },
+    ])
+  );
+  const pendingByUserId = new Map(
+    submissionResult.rows.map((row) => [row.user_id, Number(row.pending_submission_count || 0)])
+  );
+
+  return summaries.map((summary) => {
+    const auth = authByUserId.get(summary.userId) || null;
+    return {
+      ...summary,
+      verificationStatus: auth?.verificationStatus || normalizeVerificationStatus(summary.verificationStatus || 'unverified'),
+      verifiedAt: auth?.verifiedAt ?? summary.verifiedAt ?? null,
+      verifiedByAdminId: auth?.verifiedByAdminId ?? summary.verifiedByAdminId ?? null,
+      pendingSubmissionCount: pendingByUserId.get(summary.userId) || 0,
+    };
+  });
+}
+
+function mergeUserProfileServerFields(existing, incoming) {
+  return {
+    ...incoming,
+    verification_status: normalizeVerificationStatus(
+      existing?.verification_status || incoming.verification_status || 'unverified'
+    ),
+    verified_at: existing?.verified_at ?? incoming.verified_at ?? null,
+    verified_by_admin_id: existing?.verified_by_admin_id ?? incoming.verified_by_admin_id ?? null,
+  };
+}
+
+function mergeRoutePublishFields(existing, incoming) {
+  if (!existing) {
+    return incoming;
+  }
+
+  const existingPublishedTimestamp = maxTimestamp(existing.catalog_route_updated_at, existing.published_at);
+  const incomingPublishedTimestamp = maxTimestamp(incoming.catalog_route_updated_at, incoming.published_at);
+  const preservePublishedMetadata =
+    existingPublishedTimestamp &&
+    (!incomingPublishedTimestamp || Date.parse(existingPublishedTimestamp) > Date.parse(incomingPublishedTimestamp));
+
+  const existingSubmissionTimestamp = maxTimestamp(
+    existing.publish_submission_updated_at,
+    existing.publish_submission_created_at
+  );
+  const incomingSubmissionTimestamp = maxTimestamp(
+    incoming.publish_submission_updated_at,
+    incoming.publish_submission_created_at
+  );
+  const preserveSubmissionMetadata =
+    existingSubmissionTimestamp &&
+    (!incomingSubmissionTimestamp || Date.parse(existingSubmissionTimestamp) > Date.parse(incomingSubmissionTimestamp));
+
+  const merged = {
+    ...incoming,
+    catalog_route_id: incoming.catalog_route_id || existing.catalog_route_id || null,
+    catalog_source: incoming.catalog_source || existing.catalog_source || null,
+    catalog_route_updated_at: incoming.catalog_route_updated_at || existing.catalog_route_updated_at || null,
+    published_catalog_id: incoming.published_catalog_id || existing.published_catalog_id || null,
+    published_at: incoming.published_at || existing.published_at || null,
+    published_to_catalog: Boolean(incoming.published_to_catalog || existing.published_to_catalog),
+    publish_submission_id: incoming.publish_submission_id || existing.publish_submission_id || null,
+    publish_submission_status:
+      incoming.publish_submission_status || existing.publish_submission_status || null,
+    publish_submission_created_at:
+      incoming.publish_submission_created_at || existing.publish_submission_created_at || null,
+    publish_submission_updated_at:
+      incoming.publish_submission_updated_at || existing.publish_submission_updated_at || null,
+    publish_rejected_reason:
+      incoming.publish_rejected_reason ?? existing.publish_rejected_reason ?? null,
+  };
+
+  if (preservePublishedMetadata) {
+    merged.catalog_route_id = existing.catalog_route_id || merged.catalog_route_id || null;
+    merged.catalog_source = existing.catalog_source || merged.catalog_source || null;
+    merged.catalog_route_updated_at = existing.catalog_route_updated_at || merged.catalog_route_updated_at || null;
+    merged.published_catalog_id = existing.published_catalog_id || merged.published_catalog_id || null;
+    merged.published_at = existing.published_at || merged.published_at || null;
+    merged.published_to_catalog = Boolean(existing.published_to_catalog || merged.published_to_catalog);
+  }
+
+  if (preserveSubmissionMetadata) {
+    merged.publish_submission_id = existing.publish_submission_id || merged.publish_submission_id || null;
+    merged.publish_submission_status =
+      existing.publish_submission_status || merged.publish_submission_status || null;
+    merged.publish_submission_created_at =
+      existing.publish_submission_created_at || merged.publish_submission_created_at || null;
+    merged.publish_submission_updated_at =
+      existing.publish_submission_updated_at || merged.publish_submission_updated_at || null;
+    merged.publish_rejected_reason =
+      existing.publish_rejected_reason ?? merged.publish_rejected_reason ?? null;
+  }
+
+  return merged;
+}
+
+function buildRouteRecordFromBundle(bundle, userId) {
+  if (!bundle?.route || typeof bundle.route !== 'object' || Array.isArray(bundle.route)) {
+    return null;
+  }
+
+  return {
+    ...cloneValue(bundle.route),
+    id: bundle.route.id,
+    area_id: bundle.area?.id ?? bundle.route.area_id ?? null,
+    crag_id: bundle.crag?.id ?? bundle.route.crag_id ?? null,
+    sector_id: bundle.sector?.id ?? bundle.route.sector_id ?? null,
+    synced: true,
+    user_id: userId,
+  };
+}
+
+function maxTimestamp(...values) {
+  const normalizedValues = values.filter((value) => typeof value === 'string' && value.trim());
+  if (normalizedValues.length === 0) {
+    return null;
+  }
+
+  return normalizedValues.reduce((latest, current) => {
+    if (!latest) {
+      return current;
+    }
+
+    const latestValue = Date.parse(latest);
+    const currentValue = Date.parse(current);
+    if (Number.isNaN(latestValue) || Number.isNaN(currentValue)) {
+      return latest;
+    }
+
+    return currentValue > latestValue ? current : latest;
+  }, null);
 }
 
 function buildAccountSummaries(store) {
@@ -532,6 +858,10 @@ function buildAccountSummary(store, userId) {
     userId: normalizedUserId,
     username: profileRecord?.record?.username || '',
     email: profileRecord?.record?.email || '',
+    verificationStatus: normalizeVerificationStatus(profileRecord?.record?.verification_status || 'unverified'),
+    verifiedAt: profileRecord?.record?.verified_at || null,
+    verifiedByAdminId: profileRecord?.record?.verified_by_admin_id || null,
+    pendingSubmissionCount: 0,
     hasProfile: Boolean(profileRecord?.record),
     exists: totalRecords > 0,
     activeRecords,
@@ -558,5 +888,6 @@ module.exports = {
   listAccounts,
   readStoreSnapshot,
   resetStore,
+  upsertRoutePublishState,
   upsertAccount,
 };

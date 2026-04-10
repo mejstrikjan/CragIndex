@@ -840,6 +840,7 @@ module.exports = {
   CatalogValidationError,
   buildCatalogSelectQuery,
   cleanupCatalogOrphans,
+  findConflictingCatalogRoute,
   getCatalogRouteOwnerUserId,
   mapCatalogRow,
   normalizeCatalogEntry,

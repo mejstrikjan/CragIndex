@@ -47,6 +47,8 @@ export type IndoorColor = '' | (typeof INDOOR_COLOR_OPTIONS)[number];
 export type AscentStyle = 'flash' | 'redpoint' | 'onsight' | 'project' | 'toprope';
 export type AscentCategory = '' | 'training' | 'trip' | 'milestone' | 'competition';
 export type RouteStatus = '' | 'wishlist' | 'project' | 'sent';
+export type VerificationStatus = 'unverified' | 'verified';
+export type PublishSubmissionStatus = 'pending' | 'approved' | 'rejected';
 
 export const ROUTE_STATUS_OPTIONS: Array<{ value: RouteStatus; label: string; icon: string }> = [
   { value: '', label: 'Bez stavu', icon: '○' },
@@ -119,6 +121,11 @@ export interface ClimbingRoute {
   catalog_route_id?: string | null;
   catalog_source?: string | null;
   catalog_route_updated_at?: string | null;
+  publish_submission_id?: string | null;
+  publish_submission_status?: PublishSubmissionStatus | null;
+  publish_submission_created_at?: string | null;
+  publish_submission_updated_at?: string | null;
+  publish_rejected_reason?: string | null;
   last_ascent_date?: string | null;
   ascent_count?: number;
   created_at: string;
@@ -166,6 +173,9 @@ export interface UserProfile {
   id: string;
   username: string;
   email: string;
+  verification_status: VerificationStatus;
+  verified_at: string | null;
+  verified_by_admin_id: string | null;
   created_at: string;
   updated_at: string;
   synced: boolean;

@@ -8,12 +8,16 @@ const state = {
   accounts: [],
   catalogItems: [],
   adminUsers: [],
+  pendingSubmissions: [],
   accountQuery: '',
   catalogQuery: '',
   adminUserQuery: '',
+  pendingSubmissionQuery: '',
+  pendingSubmissionStatusFilter: 'pending',
   selectedAccountId: null,
   selectedCatalogId: null,
   selectedAdminUserId: null,
+  selectedPendingSubmissionId: null,
 };
 
 const elements = {};
@@ -24,6 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
   createNewCatalogEntry();
   createNewAccount();
   createNewAdminUser();
+  clearPendingSubmissionSelection();
   hydrateSession();
 });
 
@@ -43,6 +48,7 @@ function cacheElements() {
   elements.tabButtons = Array.from(document.querySelectorAll('.tab-button'));
   elements.tabPanels = {
     catalog: document.getElementById('catalog-panel'),
+    'pending-submissions': document.getElementById('pending-submissions-panel'),
     accounts: document.getElementById('accounts-panel'),
     'admin-users': document.getElementById('admin-users-panel'),
   };
@@ -50,6 +56,7 @@ function cacheElements() {
   elements.summaryCatalog = document.getElementById('summary-catalog');
   elements.summaryMutations = document.getElementById('summary-mutations');
   elements.summaryRoutes = document.getElementById('summary-routes');
+  elements.summaryPendingSubmissions = document.getElementById('summary-pending-submissions');
   elements.summaryAdminUsers = document.getElementById('summary-admin-users');
   elements.summaryAdminUsersCard = document.getElementById('summary-admin-users-card');
   elements.catalogSearch = document.getElementById('catalog-search');
@@ -59,6 +66,13 @@ function cacheElements() {
   elements.catalogForm = document.getElementById('catalog-form');
   elements.catalogSaveButton = document.getElementById('catalog-save-button');
   elements.catalogDeleteButton = document.getElementById('catalog-delete-button');
+  elements.pendingSubmissionSearch = document.getElementById('pending-submission-search');
+  elements.pendingSubmissionStatusFilter = document.getElementById('pending-submission-status-filter');
+  elements.pendingSubmissionTableBody = document.getElementById('pending-submission-table-body');
+  elements.pendingSubmissionEditorTitle = document.getElementById('pending-submission-editor-title');
+  elements.pendingSubmissionApproveButton = document.getElementById('pending-submission-approve-button');
+  elements.pendingSubmissionRejectButton = document.getElementById('pending-submission-reject-button');
+  elements.pendingSubmissionStatGrid = document.getElementById('pending-submission-stat-grid');
   elements.accountSearch = document.getElementById('account-search');
   elements.accountTableBody = document.getElementById('account-table-body');
   elements.accountNewButton = document.getElementById('account-new-button');
@@ -111,10 +125,26 @@ function cacheElements() {
     routeLongitude: document.getElementById('route-longitude'),
     routeAscentCount: document.getElementById('route-ascent-count'),
   };
+  elements.pendingSubmissionFields = {
+    id: document.getElementById('pending-submission-id'),
+    status: document.getElementById('pending-submission-status'),
+    user: document.getElementById('pending-submission-user'),
+    verificationStatus: document.getElementById('pending-submission-verification-status'),
+    createdAt: document.getElementById('pending-submission-created-at'),
+    updatedAt: document.getElementById('pending-submission-updated-at'),
+    routeName: document.getElementById('pending-submission-route-name'),
+    routeGrade: document.getElementById('pending-submission-route-grade'),
+    location: document.getElementById('pending-submission-location'),
+    routeDescription: document.getElementById('pending-submission-route-description'),
+    targetCatalogId: document.getElementById('pending-submission-target-catalog-id'),
+    rejectReason: document.getElementById('pending-submission-reject-reason'),
+  };
   elements.accountFields = {
     userId: document.getElementById('account-user-id'),
     username: document.getElementById('account-username'),
     email: document.getElementById('account-email'),
+    verificationStatus: document.getElementById('account-verification-status'),
+    pendingSubmissions: document.getElementById('account-pending-submissions'),
   };
   elements.adminUserFields = {
     id: document.getElementById('admin-user-id'),
@@ -139,6 +169,8 @@ function bindEvents() {
   elements.catalogDeleteButton.addEventListener('click', () => handleCatalogDelete());
   elements.accountDeleteButton.addEventListener('click', () => handleAccountDelete());
   elements.adminUserDeleteButton.addEventListener('click', () => handleAdminUserDelete());
+  elements.pendingSubmissionApproveButton.addEventListener('click', () => handlePendingSubmissionApprove());
+  elements.pendingSubmissionRejectButton.addEventListener('click', () => handlePendingSubmissionReject());
   elements.catalogSearch.addEventListener('input', (event) => {
     state.catalogQuery = event.target.value;
     renderCatalogTable();
@@ -150,6 +182,15 @@ function bindEvents() {
   elements.adminUserSearch.addEventListener('input', (event) => {
     state.adminUserQuery = event.target.value;
     renderAdminUserTable();
+  });
+  elements.pendingSubmissionSearch.addEventListener('input', (event) => {
+    state.pendingSubmissionQuery = event.target.value;
+    renderPendingSubmissionTable();
+  });
+  elements.pendingSubmissionStatusFilter.addEventListener('change', async (event) => {
+    state.pendingSubmissionStatusFilter = event.target.value || 'pending';
+    clearPendingSubmissionSelection();
+    await refreshAll();
   });
   elements.catalogForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -194,6 +235,16 @@ function bindEvents() {
     const item = state.adminUsers.find((entry) => entry.id === button.dataset.adminUserId);
     if (item) {
       loadAdminUser(item);
+    }
+  });
+  elements.pendingSubmissionTableBody.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-pending-submission-id]');
+    if (!button) {
+      return;
+    }
+    const item = state.pendingSubmissions.find((entry) => entry.id === button.dataset.pendingSubmissionId);
+    if (item) {
+      loadPendingSubmission(item);
     }
   });
 }
@@ -266,24 +317,39 @@ async function handleLogout() {
 
 async function refreshAll() {
   setConnectionStatus('loading', 'Načítám data…');
+  hideFlash('app');
 
   try {
-    const isAdmin = state.session?.user?.role === 'admin';
-    const requests = [fetchJson('/admin/api/summary'), fetchJson('/admin/api/catalog/routes')];
+    const role = state.session?.user?.role || '';
+    const isAdmin = role === 'admin';
+    const canReviewSubmissions = role === 'admin' || role === 'moderator';
+    const requestMap = {
+      summary: fetchJson('/admin/api/summary'),
+      catalog: fetchJson('/admin/api/catalog/routes'),
+    };
+
+    if (canReviewSubmissions) {
+      requestMap.pendingSubmissions = fetchJson(
+        `/admin/api/pending-submissions?status=${encodeURIComponent(state.pendingSubmissionStatusFilter)}`
+      );
+    }
     if (isAdmin) {
-      requests.push(fetchJson('/admin/api/accounts'));
-      requests.push(fetchJson('/admin/api/admin-users'));
+      requestMap.accounts = fetchJson('/admin/api/accounts');
+      requestMap.adminUsers = fetchJson('/admin/api/admin-users');
     }
 
-    const [summary, catalogResponse, accountsResponse, adminUsersResponse] = await Promise.all(requests);
-    state.summary = summary;
-    state.catalogItems = Array.isArray(catalogResponse.items) ? catalogResponse.items : [];
-    state.accounts = isAdmin && Array.isArray(accountsResponse?.items) ? accountsResponse.items : [];
-    state.adminUsers = isAdmin && Array.isArray(adminUsersResponse?.items) ? adminUsersResponse.items : [];
+    const responses = await resolveRequestMap(requestMap);
+    state.summary = responses.summary || null;
+    state.catalogItems = Array.isArray(responses.catalog?.items) ? responses.catalog.items : [];
+    state.pendingSubmissions =
+      canReviewSubmissions && Array.isArray(responses.pendingSubmissions?.items) ? responses.pendingSubmissions.items : [];
+    state.accounts = isAdmin && Array.isArray(responses.accounts?.items) ? responses.accounts.items : [];
+    state.adminUsers = isAdmin && Array.isArray(responses.adminUsers?.items) ? responses.adminUsers.items : [];
 
     renderSummary();
     applyRoleVisibility();
     renderCatalogTable();
+    renderPendingSubmissionTable();
     renderAccountTable();
     renderAdminUserTable();
     restoreSelectionAfterRefresh();
@@ -304,11 +370,20 @@ function restoreSelectionAfterRefresh() {
     }
   }
 
+  if (state.selectedPendingSubmissionId) {
+    const item = state.pendingSubmissions.find((entry) => entry.id === state.selectedPendingSubmissionId);
+    if (item) {
+      loadPendingSubmission(item, { silent: true });
+    } else {
+      clearPendingSubmissionSelection();
+    }
+  }
+
   if (state.selectedAccountId) {
     const item = state.accounts.find((entry) => entry.userId === state.selectedAccountId);
     if (item) {
       loadAccount(item, { silent: true });
-    } else {
+    } else if (state.session?.user?.role === 'admin') {
       createNewAccount();
     }
   }
@@ -317,25 +392,28 @@ function restoreSelectionAfterRefresh() {
     const item = state.adminUsers.find((entry) => entry.id === state.selectedAdminUserId);
     if (item) {
       loadAdminUser(item, { silent: true });
-    } else {
+    } else if (state.session?.user?.role === 'admin') {
       createNewAdminUser();
     }
   }
 }
 
 function applyRoleVisibility() {
-  const isAdmin = state.session?.user?.role === 'admin';
+  const role = state.session?.user?.role || '';
+  const isAdmin = role === 'admin';
+  const canReviewSubmissions = role === 'admin' || role === 'moderator';
   elements.tabButtons.forEach((button) => {
-    const requiredRole = button.dataset.role;
-    button.hidden = Boolean(requiredRole) && (!state.session || requiredRole !== state.session.user.role);
+    const allowedRoles = parseRoleList(button.dataset.roles);
+    button.hidden = !isRoleAllowed(role, allowedRoles);
   });
   elements.summaryAdminUsersCard.hidden = !isAdmin;
 
-  if (!isAdmin && (state.activeTab === 'accounts' || state.activeTab === 'admin-users')) {
-    switchTab('catalog');
-  } else {
-    switchTab(state.activeTab);
+  const visibleTabs = getVisibleTabNames();
+  if (!visibleTabs.includes(state.activeTab)) {
+    state.activeTab = canReviewSubmissions ? 'pending-submissions' : 'catalog';
   }
+
+  switchTab(state.activeTab);
 }
 
 function renderSummary() {
@@ -344,6 +422,7 @@ function renderSummary() {
   elements.summaryCatalog.textContent = String(summary.activeRouteCount || 0);
   elements.summaryMutations.textContent = String(summary.lastMutationId || 0);
   elements.summaryRoutes.textContent = String(summary.totals?.routes || 0);
+  elements.summaryPendingSubmissions.textContent = String(summary.pendingSubmissionCount || 0);
   elements.summaryAdminUsers.textContent = String(summary.adminUserCount || 0);
 }
 
@@ -373,7 +452,7 @@ function renderCatalogTable() {
         </td>
         <td>
           <span class="row-title">${escapeHtml(item.sector?.name || item.crag?.name || 'Bez bližší lokace')}</span>
-          <span class="row-subtitle">${escapeHtml(item.crag?.name && item.sector?.name ? item.crag.name : item.route?.type || item.area?.type || '')}</span>
+          <span class="row-subtitle">${escapeHtml(buildCatalogLocationMeta(item))}</span>
         </td>
         <td>${escapeHtml(item.route?.type || item.area?.type || '')}</td>
         <td>${escapeHtml(item.route?.grade || '—')}</td>
@@ -385,6 +464,42 @@ function renderCatalogTable() {
         </td>
       </tr>
     `).join('')}
+  `).join('');
+}
+
+function renderPendingSubmissionTable() {
+  if (!canCurrentUserReviewSubmissions()) {
+    elements.pendingSubmissionTableBody.innerHTML = emptyStateRow(5, 'Pro review frontu je potřeba role admin nebo moderator.');
+    return;
+  }
+
+  const items = state.pendingSubmissions.filter((item) => matchesPendingSubmissionQuery(item, state.pendingSubmissionQuery));
+  if (items.length === 0) {
+    elements.pendingSubmissionTableBody.innerHTML = emptyStateRow(5, 'Žádný submission neodpovídá filtru.');
+    return;
+  }
+
+  elements.pendingSubmissionTableBody.innerHTML = items.map((item) => `
+    <tr>
+      <td>
+        <span class="row-title">${escapeHtml(item.routeName || item.routeLocalId || item.id)}</span>
+        <span class="row-subtitle">${escapeHtml(item.locationLabel || 'Bez bližší lokace')}</span>
+      </td>
+      <td>
+        <span class="row-title">${escapeHtml(item.username || item.userId)}</span>
+        <span class="row-subtitle">${escapeHtml(item.email || item.userId)}</span>
+      </td>
+      <td>
+        <span class="row-title">${escapeHtml(formatSubmissionStatus(item.submissionStatus))}</span>
+        <span class="row-subtitle">${escapeHtml(formatVerificationStatus(item.verificationStatus))}</span>
+      </td>
+      <td>${escapeHtml(formatTimestamp(item.updatedAt || item.createdAt || ''))}</td>
+      <td>
+        <div class="row-actions">
+          <button class="button button-ghost" type="button" data-pending-submission-id="${escapeHtml(item.id)}">Detail</button>
+        </div>
+      </td>
+    </tr>
   `).join('');
 }
 
@@ -408,8 +523,8 @@ function renderAccountTable() {
       </td>
       <td>${escapeHtml(item.email || '—')}</td>
       <td>
-        <span class="row-title">${item.routes} cest · ${item.ascents} výstupů</span>
-        <span class="row-subtitle">${item.sessions} sessions · ${item.tombstones} tombstones</span>
+        <span class="row-title">${escapeHtml(`${item.routes || 0} cest · ${item.ascents || 0} výstupů`)}</span>
+        <span class="row-subtitle">${escapeHtml(`${formatVerificationStatus(item.verificationStatus)} · ${item.pendingSubmissionCount || 0} pending`)}</span>
       </td>
       <td>${escapeHtml(formatTimestamp(item.latestActivityAt || ''))}</td>
       <td>
@@ -455,16 +570,18 @@ function renderAdminUserTable() {
 }
 
 function switchTab(tabName) {
-  state.activeTab = tabName;
+  const visibleTabs = getVisibleTabNames();
+  const nextTab = visibleTabs.includes(tabName) ? tabName : visibleTabs[0] || 'catalog';
+  state.activeTab = nextTab;
   elements.tabButtons.forEach((button) => {
     if (button.hidden) {
       button.classList.remove('is-active');
       return;
     }
-    button.classList.toggle('is-active', button.dataset.tab === tabName);
+    button.classList.toggle('is-active', button.dataset.tab === nextTab);
   });
   Object.entries(elements.tabPanels).forEach(([key, panel]) => {
-    panel.classList.toggle('is-active', key === tabName);
+    panel.classList.toggle('is-active', key === nextTab);
   });
 }
 
@@ -485,7 +602,7 @@ function loadCatalogEntry(item, options = {}) {
   elements.catalogEditorTitle.textContent = `Úprava: ${item.route?.name || item.id}`;
   elements.catalogDeleteButton.disabled = false;
   elements.catalogFields.id.value = item.id || '';
-  elements.catalogFields.source.value = item.source || '';
+  elements.catalogFields.source.value = item.source || 'Open Climb DB';
   elements.catalogFields.sourceUrl.value = item.source_url || '';
   elements.catalogFields.areaId.value = item.area?.id || '';
   elements.catalogFields.areaName.value = item.area?.name || '';
@@ -512,13 +629,60 @@ function loadCatalogEntry(item, options = {}) {
   elements.catalogFields.routeIndoorColor.value = item.route?.indoor_color || '';
   elements.catalogFields.routeAuthorName.value = item.route?.author_name || '';
   elements.catalogFields.routeUploadedByName.value = item.route?.uploaded_by_name || '';
-  elements.catalogFields.routeDate.value = item.route?.route_date || '';
+  elements.catalogFields.routeDate.value = toInputDate(item.route?.route_date);
   elements.catalogFields.routeStatus.value = item.route?.route_status || '';
   elements.catalogFields.routeLatitude.value = toInputNumber(item.route?.latitude);
   elements.catalogFields.routeLongitude.value = toInputNumber(item.route?.longitude);
   elements.catalogFields.routeAscentCount.value = toInputNumber(item.route?.ascent_count ?? 0);
   if (!options.silent) {
     switchTab('catalog');
+  }
+}
+
+function clearPendingSubmissionSelection() {
+  state.selectedPendingSubmissionId = null;
+  elements.pendingSubmissionEditorTitle.textContent = 'Vyber submission';
+  elements.pendingSubmissionFields.id.value = '';
+  elements.pendingSubmissionFields.status.value = '';
+  elements.pendingSubmissionFields.user.value = '';
+  elements.pendingSubmissionFields.verificationStatus.value = '';
+  elements.pendingSubmissionFields.createdAt.value = '';
+  elements.pendingSubmissionFields.updatedAt.value = '';
+  elements.pendingSubmissionFields.routeName.value = '';
+  elements.pendingSubmissionFields.routeGrade.value = '';
+  elements.pendingSubmissionFields.location.value = '';
+  elements.pendingSubmissionFields.routeDescription.value = '';
+  elements.pendingSubmissionFields.targetCatalogId.value = '';
+  elements.pendingSubmissionFields.rejectReason.value = '';
+  renderPendingSubmissionStats(null);
+  elements.pendingSubmissionApproveButton.disabled = true;
+  elements.pendingSubmissionRejectButton.disabled = true;
+}
+
+function loadPendingSubmission(submission, options = {}) {
+  state.selectedPendingSubmissionId = submission.id;
+  elements.pendingSubmissionEditorTitle.textContent = `Review: ${submission.routeName || submission.id}`;
+  elements.pendingSubmissionFields.id.value = submission.id || '';
+  elements.pendingSubmissionFields.status.value = formatSubmissionStatus(submission.submissionStatus);
+  elements.pendingSubmissionFields.user.value = buildSubmissionUserLabel(submission);
+  elements.pendingSubmissionFields.verificationStatus.value = formatVerificationStatus(submission.verificationStatus);
+  elements.pendingSubmissionFields.createdAt.value = formatTimestamp(submission.createdAt || '');
+  elements.pendingSubmissionFields.updatedAt.value = formatTimestamp(submission.updatedAt || '');
+  elements.pendingSubmissionFields.routeName.value = submission.routeName || '';
+  elements.pendingSubmissionFields.routeGrade.value = submission.routeGrade || '';
+  elements.pendingSubmissionFields.location.value = submission.locationLabel || 'Bez bližší lokace';
+  elements.pendingSubmissionFields.routeDescription.value = submission.payload?.route?.description || '';
+  elements.pendingSubmissionFields.targetCatalogId.value =
+    submission.targetCatalogId || submission.duplicateCatalogId || '';
+  elements.pendingSubmissionFields.rejectReason.value = submission.rejectedReason || '';
+  renderPendingSubmissionStats(submission);
+
+  const canReview = submission.submissionStatus === 'pending' && canCurrentUserReviewSubmissions();
+  elements.pendingSubmissionApproveButton.disabled = !canReview;
+  elements.pendingSubmissionRejectButton.disabled = !canReview;
+
+  if (!options.silent) {
+    switchTab('pending-submissions');
   }
 }
 
@@ -529,6 +693,8 @@ function createNewAccount() {
   elements.accountDeleteButton.disabled = true;
   elements.accountReadonlyHint.hidden = true;
   elements.accountFields.userId.readOnly = false;
+  elements.accountFields.verificationStatus.value = 'unverified';
+  elements.accountFields.pendingSubmissions.value = '0';
   renderAccountStats(null);
 }
 
@@ -541,6 +707,8 @@ function loadAccount(account, options = {}) {
   elements.accountFields.userId.value = account.userId || '';
   elements.accountFields.username.value = account.username || '';
   elements.accountFields.email.value = account.email || '';
+  elements.accountFields.verificationStatus.value = normalizeVerificationStatus(account.verificationStatus);
+  elements.accountFields.pendingSubmissions.value = String(account.pendingSubmissionCount || 0);
   renderAccountStats(account);
   if (!options.silent) {
     switchTab('accounts');
@@ -574,20 +742,47 @@ function loadAdminUser(user, options = {}) {
   }
 }
 
+function renderPendingSubmissionStats(submission) {
+  if (!submission) {
+    elements.pendingSubmissionStatGrid.innerHTML = renderStatCards([
+      ['Target katalog', '—'],
+      ['Duplicate kandidát', '—'],
+      ['Approved katalog', '—'],
+      ['Reviewer', '—'],
+    ]);
+    return;
+  }
+
+  elements.pendingSubmissionStatGrid.innerHTML = renderStatCards([
+    ['Lokální route ID', submission.routeLocalId || '—'],
+    ['Target katalog', buildCatalogReferenceLabel(submission.targetItem, submission.targetCatalogId)],
+    ['Duplicate kandidát', buildCatalogReferenceLabel(submission.duplicateItem, submission.duplicateCatalogId)],
+    ['Approved katalog', buildCatalogReferenceLabel(submission.approvedItem, submission.approvedCatalogId)],
+    ['Reviewer', submission.reviewedByAdminName || submission.reviewedByAdminId || '—'],
+    ['Reviewed', formatTimestamp(submission.reviewedAt || '')],
+  ]);
+}
+
 function renderAccountStats(account) {
   const summary = account || {
     routes: 0,
     ascents: 0,
     sessions: 0,
     areas: 0,
+    crags: 0,
     sectors: 0,
     tombstones: 0,
+    verificationStatus: 'unverified',
+    pendingSubmissionCount: 0,
   };
   const cards = [
+    ['Publisher', formatVerificationStatus(summary.verificationStatus)],
+    ['Pending review', summary.pendingSubmissionCount || 0],
     ['Cesty', summary.routes || 0],
     ['Výstupy', summary.ascents || 0],
     ['Sessions', summary.sessions || 0],
     ['Oblasti', summary.areas || 0],
+    ['Skály', summary.crags || 0],
     ['Sektory', summary.sectors || 0],
     ['Tombstones', summary.tombstones || 0],
   ];
@@ -660,6 +855,77 @@ async function handleCatalogDelete() {
   }
 }
 
+async function handlePendingSubmissionApprove() {
+  if (!state.selectedPendingSubmissionId) {
+    return;
+  }
+
+  setButtonBusy(elements.pendingSubmissionApproveButton, true, 'Schvaluji…');
+
+  try {
+    const submissionId = state.selectedPendingSubmissionId;
+    const response = await fetchJson(
+      `/admin/api/pending-submissions/${encodeURIComponent(submissionId)}/approve`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetCatalogId: readText(elements.pendingSubmissionFields.targetCatalogId) || null,
+        }),
+      }
+    );
+
+    const shouldClearSelection = state.pendingSubmissionStatusFilter === 'pending';
+    if (shouldClearSelection) {
+      clearPendingSubmissionSelection();
+    }
+    await refreshAll();
+    if (!shouldClearSelection && response.submission) {
+      loadPendingSubmission(response.submission);
+    }
+    showFlash('success', `Submission "${response.submission?.id || submissionId}" byla schválená.`, 'app');
+  } catch (error) {
+    showFlash('error', String(error), 'app');
+  } finally {
+    setButtonBusy(elements.pendingSubmissionApproveButton, false, 'Schválit');
+  }
+}
+
+async function handlePendingSubmissionReject() {
+  if (!state.selectedPendingSubmissionId) {
+    return;
+  }
+
+  const reason = requiredText(elements.pendingSubmissionFields.rejectReason, 'Důvod zamítnutí');
+  setButtonBusy(elements.pendingSubmissionRejectButton, true, 'Zamítám…');
+
+  try {
+    const submissionId = state.selectedPendingSubmissionId;
+    const response = await fetchJson(
+      `/admin/api/pending-submissions/${encodeURIComponent(submissionId)}/reject`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      }
+    );
+
+    const shouldClearSelection = state.pendingSubmissionStatusFilter === 'pending';
+    if (shouldClearSelection) {
+      clearPendingSubmissionSelection();
+    }
+    await refreshAll();
+    if (!shouldClearSelection && response.submission) {
+      loadPendingSubmission(response.submission);
+    }
+    showFlash('success', `Submission "${response.submission?.id || submissionId}" byla zamítnutá.`, 'app');
+  } catch (error) {
+    showFlash('error', String(error), 'app');
+  } finally {
+    setButtonBusy(elements.pendingSubmissionRejectButton, false, 'Zamítnout');
+  }
+}
+
 async function handleAccountSave() {
   setButtonBusy(elements.accountSaveButton, true, 'Ukládám…');
 
@@ -671,23 +937,15 @@ async function handleAccountSave() {
       body: JSON.stringify({
         username: payload.username,
         email: payload.email,
+        verificationStatus: payload.verificationStatus,
       }),
     });
 
     await refreshAll();
-    const savedAccount = state.accounts.find((item) => item.userId === response.account?.id) || {
-      userId: response.account?.id,
-      username: response.account?.username,
-      email: response.account?.email,
-      routes: 0,
-      ascents: 0,
-      sessions: 0,
-      areas: 0,
-      sectors: 0,
-      tombstones: 0,
-    };
+    const savedAccount =
+      state.accounts.find((item) => item.userId === payload.userId) || mapAccountResponseToSummary(response.account, payload.userId);
     loadAccount(savedAccount);
-    showFlash('success', `Účet "${response.account?.id || payload.userId}" byl uložený.`, 'app');
+    showFlash('success', `Účet "${payload.userId}" byl uložený.`, 'app');
   } catch (error) {
     showFlash('error', String(error), 'app');
   } finally {
@@ -820,6 +1078,7 @@ function buildAccountPayload() {
     userId: requiredText(elements.accountFields.userId, 'User ID'),
     username: requiredText(elements.accountFields.username, 'Uživatelské jméno'),
     email: requiredText(elements.accountFields.email, 'E-mail'),
+    verificationStatus: normalizeVerificationStatus(elements.accountFields.verificationStatus.value),
   };
 }
 
@@ -877,6 +1136,32 @@ function matchesCatalogQuery(item, query) {
   return haystack.includes(needle);
 }
 
+function matchesPendingSubmissionQuery(item, query) {
+  if (!query.trim()) {
+    return true;
+  }
+  const needle = query.trim().toLowerCase();
+  const haystack = [
+    item.id,
+    item.userId,
+    item.username,
+    item.email,
+    item.routeLocalId,
+    item.routeName,
+    item.routeGrade,
+    item.locationLabel,
+    item.submissionStatus,
+    item.targetCatalogId,
+    item.duplicateCatalogId,
+    item.approvedCatalogId,
+    item.rejectedReason,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return haystack.includes(needle);
+}
+
 function groupCatalogItemsByArea(items) {
   const sorted = [...items].sort((left, right) => {
     return [
@@ -923,12 +1208,24 @@ function buildCatalogAuthorMeta(item) {
   return parts.join(' · ');
 }
 
+function buildCatalogLocationMeta(item) {
+  const parts = [item.crag?.name, item.sector?.name].filter(Boolean);
+  if (parts.length > 0) {
+    return parts.join(' · ');
+  }
+  return item.route?.type || item.area?.type || '';
+}
+
 function matchesAccountQuery(item, query) {
   if (!query.trim()) {
     return true;
   }
   const needle = query.trim().toLowerCase();
-  return [item.userId, item.username, item.email].filter(Boolean).join(' ').toLowerCase().includes(needle);
+  return [item.userId, item.username, item.email, item.verificationStatus]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+    .includes(needle);
 }
 
 function matchesAdminUserQuery(item, query) {
@@ -941,6 +1238,12 @@ function matchesAdminUserQuery(item, query) {
 
 function showLoggedOutState() {
   state.session = null;
+  state.summary = null;
+  state.accounts = [];
+  state.catalogItems = [];
+  state.adminUsers = [];
+  state.pendingSubmissions = [];
+  state.activeTab = 'catalog';
   elements.authShell.hidden = false;
   elements.appShell.hidden = true;
   elements.authUserBadge.textContent = 'Nepřihlášen';
@@ -1078,6 +1381,17 @@ function toInputNumber(value) {
   return value === null || value === undefined ? '' : String(value);
 }
 
+function toInputDate(value) {
+  if (!value) {
+    return '';
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return String(value).slice(0, 10);
+  }
+  return parsed.toISOString().slice(0, 10);
+}
+
 function formatTimestamp(value) {
   if (!value) {
     return '—';
@@ -1087,6 +1401,96 @@ function formatTimestamp(value) {
     return value;
   }
   return parsed.toLocaleString('cs-CZ');
+}
+
+function formatVerificationStatus(value) {
+  return normalizeVerificationStatus(value) === 'verified' ? 'Verified' : 'Unverified';
+}
+
+function normalizeVerificationStatus(value) {
+  return value === 'verified' ? 'verified' : 'unverified';
+}
+
+function formatSubmissionStatus(value) {
+  if (value === 'approved') {
+    return 'Approved';
+  }
+  if (value === 'rejected') {
+    return 'Rejected';
+  }
+  return 'Pending';
+}
+
+function buildSubmissionUserLabel(submission) {
+  const parts = [];
+  if (submission.username) {
+    parts.push(submission.username);
+  }
+  if (submission.email) {
+    parts.push(`<${submission.email}>`);
+  } else if (submission.userId && !submission.username) {
+    parts.push(submission.userId);
+  }
+  return parts.join(' ').trim() || submission.userId || '—';
+}
+
+function buildCatalogReferenceLabel(item, fallbackId) {
+  if (item?.route?.name) {
+    return fallbackId ? `${item.route.name} (${fallbackId})` : item.route.name;
+  }
+  return fallbackId || '—';
+}
+
+function mapAccountResponseToSummary(account, fallbackUserId) {
+  return {
+    userId: account?.user_id || fallbackUserId,
+    username: account?.username || '',
+    email: account?.email || '',
+    verificationStatus: normalizeVerificationStatus(account?.verification_status),
+    verifiedAt: account?.verified_at || null,
+    verifiedByAdminId: account?.verified_by_admin_id || null,
+    pendingSubmissionCount: 0,
+    routes: 0,
+    ascents: 0,
+    sessions: 0,
+    areas: 0,
+    crags: 0,
+    sectors: 0,
+    tombstones: 0,
+    latestActivityAt: null,
+  };
+}
+
+function parseRoleList(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    return [];
+  }
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function isRoleAllowed(role, allowedRoles) {
+  if (!allowedRoles || allowedRoles.length === 0) {
+    return true;
+  }
+  return allowedRoles.includes(role);
+}
+
+function getVisibleTabNames() {
+  return elements.tabButtons.filter((button) => !button.hidden).map((button) => button.dataset.tab);
+}
+
+function canCurrentUserReviewSubmissions() {
+  const role = state.session?.user?.role || '';
+  return role === 'admin' || role === 'moderator';
+}
+
+async function resolveRequestMap(requestMap) {
+  const entries = Object.entries(requestMap);
+  const values = await Promise.all(entries.map(([, request]) => request));
+  return Object.fromEntries(entries.map(([key], index) => [key, values[index]]));
 }
 
 function escapeHtml(value) {

@@ -45,6 +45,9 @@ interface RemoteAuthSessionResponse {
       userId: string;
       username: string;
       email: string;
+      verificationStatus?: 'unverified' | 'verified';
+      verifiedAt?: string | null;
+      verifiedByAdminId?: string | null;
       createdAt?: string | null;
       updatedAt?: string | null;
       active?: boolean;
@@ -59,7 +62,17 @@ interface TableSpec {
 
 const TABLE_SPECS: Record<SyncEntityName, TableSpec> = {
   user_profile: {
-    columns: ['id', 'username', 'email', 'created_at', 'updated_at', 'synced'],
+    columns: [
+      'id',
+      'username',
+      'email',
+      'verification_status',
+      'verified_at',
+      'verified_by_admin_id',
+      'created_at',
+      'updated_at',
+      'synced',
+    ],
     booleanColumns: ['synced'],
   },
   areas: {
@@ -103,6 +116,11 @@ const TABLE_SPECS: Record<SyncEntityName, TableSpec> = {
       'catalog_route_id',
       'catalog_source',
       'catalog_route_updated_at',
+      'publish_submission_id',
+      'publish_submission_status',
+      'publish_submission_created_at',
+      'publish_submission_updated_at',
+      'publish_rejected_reason',
       'created_at',
       'updated_at',
       'synced',
@@ -597,6 +615,9 @@ function mapUserProfile(row: any): UserProfile {
     id: row.id,
     username: row.username,
     email: row.email,
+    verification_status: row.verification_status === 'verified' ? 'verified' : 'unverified',
+    verified_at: row.verified_at ?? null,
+    verified_by_admin_id: row.verified_by_admin_id ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at ?? row.created_at,
     synced: row.synced === 1,
@@ -641,14 +662,36 @@ async function persistAuthenticatedAccountState(
 
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO user_profile (id, username, email, created_at, updated_at, synced)
-       VALUES (?, ?, ?, ?, ?, 0)
+      `INSERT INTO user_profile (
+         id,
+         username,
+         email,
+         verification_status,
+         verified_at,
+         verified_by_admin_id,
+         created_at,
+         updated_at,
+         synced
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
        ON CONFLICT(id) DO UPDATE SET
          username = excluded.username,
          email = excluded.email,
+         verification_status = excluded.verification_status,
+         verified_at = excluded.verified_at,
+         verified_by_admin_id = excluded.verified_by_admin_id,
          updated_at = excluded.updated_at,
          synced = 0`,
-      [userId, sessionUser.username, sessionUser.email, createdAt, sessionUser.updatedAt ?? now]
+      [
+        userId,
+        sessionUser.username,
+        sessionUser.email,
+        sessionUser.verificationStatus === 'verified' ? 'verified' : 'unverified',
+        sessionUser.verifiedAt ?? null,
+        sessionUser.verifiedByAdminId ?? null,
+        createdAt,
+        sessionUser.updatedAt ?? now,
+      ]
     );
 
     await db.runAsync(

@@ -43,7 +43,16 @@ async function registerUser({ email, username, password }) {
       `
         INSERT INTO app_users (user_id, email, username, password_hash, active)
         VALUES ($1, $2, $3, $4, TRUE)
-        RETURNING user_id, email, username, active, created_at, updated_at
+        RETURNING
+          user_id,
+          email,
+          username,
+          active,
+          verification_status,
+          verified_at,
+          verified_by_admin_id,
+          created_at,
+          updated_at
       `,
       [userId, normalizedEmail, normalizedUsername, createPasswordHash(normalizedPassword)]
     );
@@ -63,7 +72,17 @@ async function loginUser({ email, password }) {
 
     const userResult = await client.query(
       `
-        SELECT user_id, email, username, password_hash, active, created_at, updated_at
+        SELECT
+          user_id,
+          email,
+          username,
+          password_hash,
+          active,
+          verification_status,
+          verified_at,
+          verified_by_admin_id,
+          created_at,
+          updated_at
         FROM app_users
         WHERE LOWER(email) = LOWER($1)
       `,
@@ -97,6 +116,9 @@ async function getUserSession(token, { touch = true } = {}) {
           app_user.email,
           app_user.username,
           app_user.active,
+          app_user.verification_status,
+          app_user.verified_at,
+          app_user.verified_by_admin_id,
           app_user.created_at AS user_created_at,
           app_user.updated_at AS user_updated_at
         FROM app_sessions session
@@ -172,6 +194,19 @@ async function changeUserPassword({ userId, currentPassword, nextPassword }) {
 
     const user = result.rows[0];
     if (!user) {
+      if (normalizedStatus === 'unverified') {
+        return {
+          userId: normalizedUserId,
+          email: '',
+          username: '',
+          active: true,
+          verificationStatus: 'unverified',
+          verifiedAt: null,
+          verifiedByAdminId: null,
+          createdAt: null,
+          updatedAt: null,
+        };
+      }
       throw new UserAuthError('Účet nebyl nalezen.', 404);
     }
 
@@ -196,6 +231,44 @@ async function changeUserPassword({ userId, currentPassword, nextPassword }) {
       `,
       [normalizedUserId]
     );
+  });
+}
+
+async function setUserVerificationStatus({ userId, verificationStatus, actorAdminId = null }) {
+  const normalizedUserId = requireUserId(userId);
+  const normalizedStatus = requireVerificationStatus(verificationStatus);
+
+  return withTransaction(async (client) => {
+    const result = await client.query(
+      `
+        UPDATE app_users
+        SET
+          verification_status = $2,
+          verified_at = CASE WHEN $2 = 'verified' THEN NOW() ELSE NULL END,
+          verified_by_admin_id = CASE WHEN $2 = 'verified' THEN $3 ELSE NULL END,
+          updated_at = NOW()
+        WHERE user_id = $1
+        RETURNING
+          user_id,
+          email,
+          username,
+          active,
+          verification_status,
+          verified_at,
+          verified_by_admin_id,
+          created_at,
+          updated_at
+      `,
+      [normalizedUserId, normalizedStatus, actorAdminId && actorAdminId.trim() ? actorAdminId.trim() : null]
+    );
+
+    const user = result.rows[0];
+    if (!user) {
+      throw new UserAuthError('Účet nebyl nalezen.', 404);
+    }
+
+    await upsertUserProfileSyncRecord(client, user);
+    return sanitizeUserRow(user);
   });
 }
 
@@ -254,6 +327,9 @@ async function upsertUserProfileSyncRecord(client, user) {
     id: userId,
     username: requireUsername(user.username),
     email: requireEmail(user.email),
+    verification_status: requireVerificationStatus(user.verification_status || 'unverified'),
+    verified_at: toIsoString(user.verified_at),
+    verified_by_admin_id: user.verified_by_admin_id || null,
     created_at: existing?.record_json?.created_at || toIsoString(user.created_at) || now,
     updated_at: now,
     synced: true,
@@ -310,6 +386,9 @@ function sanitizeUserRow(row) {
     email: requireEmail(row.email),
     username: requireUsername(row.username),
     active: Boolean(row.active),
+    verificationStatus: requireVerificationStatus(row.verification_status || 'unverified'),
+    verifiedAt: toIsoString(row.verified_at),
+    verifiedByAdminId: row.verified_by_admin_id || null,
     createdAt: toIsoString(row.created_at || row.user_created_at),
     updatedAt: toIsoString(row.updated_at || row.user_updated_at),
   };
@@ -334,6 +413,13 @@ function requireUsername(username) {
     throw new UserAuthError('Uživatelské jméno je povinné.', 400);
   }
   return username.trim();
+}
+
+function requireVerificationStatus(value) {
+  if (value !== 'verified' && value !== 'unverified') {
+    throw new UserAuthError('Verification status musí být "unverified" nebo "verified".', 400);
+  }
+  return value;
 }
 
 function requirePassword(password) {
@@ -375,4 +461,5 @@ module.exports = {
   loginUser,
   logoutUser,
   registerUser,
+  setUserVerificationStatus,
 };

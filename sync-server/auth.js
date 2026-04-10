@@ -372,8 +372,8 @@ function requireName(name) {
 }
 
 function requireRole(role) {
-  if (role !== 'admin' && role !== 'editor') {
-    throw new AdminAuthError('Role musí být "admin" nebo "editor".', 400);
+  if (role !== 'admin' && role !== 'editor' && role !== 'moderator') {
+    throw new AdminAuthError('Role musí být "admin", "editor" nebo "moderator".', 400);
   }
   return role;
 }

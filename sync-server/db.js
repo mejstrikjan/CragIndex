@@ -351,21 +351,44 @@ async function setMutationSequence(client, value) {
   ]);
 }
 
+async function getExistingResetTables(client) {
+  const resetTables = [
+    'pending_catalog_submissions',
+    'applied_mutations',
+    'sync_records',
+    'admin_sessions',
+    'app_sessions',
+    'app_users',
+    'catalog_routes',
+    'catalog_sectors',
+    'catalog_crags',
+    'catalog_areas',
+    'admin_users',
+  ];
+  const result = await client.query(
+    `
+      SELECT table_name
+      FROM information_schema.tables
+      WHERE table_schema = 'public'
+        AND table_name = ANY($1::TEXT[])
+    `,
+    [resetTables]
+  );
+  const existingTables = new Set(result.rows.map((row) => row.table_name));
+  return resetTables.filter((tableName) => existingTables.has(tableName));
+}
+
 async function resetDatabase() {
   return withTransaction(async (client) => {
-    await client.query(`
-      TRUNCATE TABLE
-        applied_mutations,
-        sync_records,
-        admin_sessions,
-        app_sessions,
-        app_users,
-        catalog_routes,
-        catalog_sectors,
-        catalog_crags,
-        catalog_areas
-    `);
+    const resetTables = await getExistingResetTables(client);
+    if (resetTables.length > 0) {
+      await client.query(`
+        TRUNCATE TABLE
+          ${resetTables.join(',\n          ')}
+      `);
+    }
     await setMutationSequence(client, 0);
+    await ensureDefaultAdminUser(client);
     await importLegacyCatalog(client);
 
     return {

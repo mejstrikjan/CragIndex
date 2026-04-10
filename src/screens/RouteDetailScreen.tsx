@@ -18,7 +18,13 @@ import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
 import { formatStoredDate } from '../utils/date';
 import { DuplicateCatalogCandidateError, publishRouteToCatalog } from '../services/syncService';
-import { getRoutePublishStatusLabel, routeNeedsPublishRefresh } from '../utils/publishState';
+import {
+  getRoutePublishStatusLabel,
+  hasPendingPublishSubmission,
+  hasRejectedPublishSubmission,
+  routeNeedsPublishRefresh,
+  routeNeedsSubmissionRefresh,
+} from '../utils/publishState';
 
 const TYPE_LABELS: Record<string, string> = {
   sport: '🧗 Sport',
@@ -53,6 +59,7 @@ export function RouteDetailScreen() {
     existingItem: PublicRouteBundle;
   } | null>(null);
   const [publishAllowed, setPublishAllowed] = useState(false);
+  const [publishVerificationStatus, setPublishVerificationStatus] = useState<'unverified' | 'verified'>('unverified');
 
   useFocusEffect(
     useCallback(() => {
@@ -100,6 +107,7 @@ export function RouteDetailScreen() {
   const loadPublishAccess = async () => {
     const account = await refreshSyncSession();
     setPublishAllowed(account.isAuthenticated);
+    setPublishVerificationStatus(account.profile?.verification_status === 'verified' ? 'verified' : 'unverified');
   };
 
   const handleRouteStatusChange = async (nextStatus: RouteStatus) => {
@@ -169,10 +177,24 @@ export function RouteDetailScreen() {
     setDuplicateCandidate(null);
     setPublishing(true);
     try {
-      const published = await publishRouteToCatalog(route.id, { targetCatalogId: targetCatalogId ?? null });
-      const linkedRoute = buildLinkedPublishedRoute(route, published);
-      setRoute(linkedRoute);
+      const result = await publishRouteToCatalog(route.id, { targetCatalogId: targetCatalogId ?? null });
       await loadRoute();
+      if (result.mode === 'pending_review') {
+        setPublishFeedback({
+          tone: 'success',
+          title: wasPublished
+            ? 'Aktualizace čeká na schválení'
+            : 'Žádost o zveřejnění byla odeslaná',
+          message: result.submission.duplicateItem
+            ? `Našli jsme podobný záznam v otevřené databázi. Žádost jsme uložili do review fronty a moderátor rozhodne, jestli půjde o aktualizaci existující cesty.`
+            : wasPublished
+              ? 'Veřejný záznam zatím zůstává v poslední schválené verzi. Nová úprava čeká na rozhodnutí moderátora.'
+              : 'Cesta teď čeká na schválení moderátorem. Po schválení se objeví v otevřené databázi i na dalších zařízeních.',
+        });
+        return;
+      }
+
+      const published = result.item;
       setPublishFeedback({
         tone: 'success',
         title: mergedIntoExisting
@@ -253,15 +275,35 @@ export function RouteDetailScreen() {
   const indoorColorAppearance =
     route.type === 'indoor' ? getIndoorColorAppearance(route.indoor_color) : null;
   const publishNeedsRefresh = routeNeedsPublishRefresh(route);
+  const hasPendingSubmission = hasPendingPublishSubmission(route);
+  const hasRejectedSubmission = hasRejectedPublishSubmission(route);
+  const submissionNeedsRefresh = routeNeedsSubmissionRefresh(route);
+  const isVerifiedPublisher = publishVerificationStatus === 'verified';
   const publishStatusLabel = getRoutePublishStatusLabel(route);
   const publishButtonLabel = publishing
     ? 'Ukládám do otevřené databáze...'
     : !publishAllowed
       ? 'Přihlaste se pro zveřejnění'
+    : hasPendingSubmission
+      ? submissionNeedsRefresh
+        ? 'Poslat upravenou žádost ke schválení'
+        : 'Aktualizovat čekající žádost'
+    : hasRejectedSubmission
+      ? submissionNeedsRefresh
+        ? 'Poslat upravenou žádost znovu'
+        : 'Poslat žádost znovu'
     : route.published_to_catalog || route.catalog_route_id
       ? 'Aktualizovat v otevřené databázi'
-      : 'Zveřejnit do otevřené databáze';
-  const publishStatusBadgeLabel = route.published_to_catalog
+      : isVerifiedPublisher
+        ? 'Zveřejnit do otevřené databáze'
+        : 'Poslat ke schválení';
+  const publishStatusBadgeLabel = hasPendingSubmission
+    ? submissionNeedsRefresh
+      ? 'Potřebuje resubmit'
+      : 'V review'
+    : hasRejectedSubmission
+      ? 'Zamítnuto'
+    : route.published_to_catalog
     ? publishNeedsRefresh
       ? 'Čeká aktualizace'
       : 'Aktuální'
@@ -272,6 +314,16 @@ export function RouteDetailScreen() {
     : 'Nezveřejněno';
   const publishHint = !publishAllowed
     ? 'Veřejné zveřejnění je vázané na přihlášený sync účet. Přihlášení najdete v profilu.'
+    : hasPendingSubmission
+      ? route.published_to_catalog || route.catalog_route_id
+        ? 'Poslední lokální úprava už byla odeslaná moderátorovi ke schválení. Veřejný katalog zatím zůstává v poslední schválené verzi.'
+        : 'Žádost o zveřejnění už čeká ve frontě ke schválení moderátorem.'
+    : hasRejectedSubmission
+      ? route.publish_rejected_reason
+        ? `Poslední žádost byla zamítnutá: ${route.publish_rejected_reason}`
+        : 'Poslední žádost o zveřejnění byla zamítnutá. Po úpravě ji můžete poslat znovu.'
+    : !isVerifiedPublisher
+      ? 'Účet zatím není ověřený. Cesta se pošle do review fronty a teprve po schválení se objeví v otevřené databázi.'
     : route.published_to_catalog
       ? publishNeedsRefresh
         ? 'Lokální změny ještě nejsou propsané do veřejného katalogu. Aktualizace přepíše zveřejněný záznam.'
@@ -440,7 +492,11 @@ export function RouteDetailScreen() {
             <View
               style={[
                 styles.publishStatusBadge,
-                route.published_to_catalog
+                hasPendingSubmission
+                  ? styles.publishStatusBadgeWarning
+                  : hasRejectedSubmission
+                    ? styles.publishStatusBadgeDanger
+                    : route.published_to_catalog
                   ? publishNeedsRefresh
                     ? styles.publishStatusBadgeWarning
                     : styles.publishStatusBadgeSuccess
@@ -450,7 +506,9 @@ export function RouteDetailScreen() {
               <Text
                 style={[
                   styles.publishStatusBadgeText,
-                  !route.published_to_catalog ? styles.publishStatusBadgeTextMuted : null,
+                  !route.published_to_catalog && !hasPendingSubmission && !hasRejectedSubmission
+                    ? styles.publishStatusBadgeTextMuted
+                    : null,
                 ]}
               >
                 {publishStatusBadgeLabel}
@@ -480,11 +538,25 @@ export function RouteDetailScreen() {
               </View>
             ) : null}
             <View style={styles.publishFactCard}>
+              <Text style={styles.publishFactLabel}>Ověření účtu</Text>
+              <Text style={styles.publishFactValue}>
+                {isVerifiedPublisher ? 'Ověřený publisher' : 'Čeká na ověření'}
+              </Text>
+            </View>
+            <View style={styles.publishFactCard}>
               <Text style={styles.publishFactLabel}>Poslední zveřejnění</Text>
               <Text style={styles.publishFactValue}>
                 {route.published_at ? formatPublishTimestamp(route.published_at) : 'Zatím nikdy'}
               </Text>
             </View>
+            {route.publish_submission_updated_at ? (
+              <View style={styles.publishFactCard}>
+                <Text style={styles.publishFactLabel}>Poslední review změna</Text>
+                <Text style={styles.publishFactValue}>
+                  {formatPublishTimestamp(route.publish_submission_updated_at)}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           {duplicateCandidate ? (
@@ -663,6 +735,10 @@ function createStyles(colors: AppColors) {
   publishStatusBadgeWarning: {
     backgroundColor: colors.warning,
     borderColor: colors.warning,
+  },
+  publishStatusBadgeDanger: {
+    backgroundColor: colors.danger,
+    borderColor: colors.danger,
   },
   publishStatusBadgeText: {
     fontSize: 12,
@@ -878,21 +954,4 @@ function buildPublicLocationLabel(bundle: PublicRouteBundle): string {
     (value): value is string => typeof value === 'string' && value.trim().length > 0
   );
   return parts.length > 0 ? parts.join(' > ') : 'Bez bližší lokace';
-}
-
-function buildLinkedPublishedRoute(route: ClimbingRoute, published: PublicRouteBundle): ClimbingRoute {
-  const publishedAt = published.route.updated_at ?? new Date().toISOString();
-
-  return {
-    ...route,
-    published_to_catalog: true,
-    published_catalog_id: published.id,
-    published_at: publishedAt,
-    catalog_route_id: published.id,
-    catalog_source: published.source ?? route.catalog_source ?? 'ClimbApp',
-    catalog_route_updated_at: publishedAt,
-    uploaded_by_name: published.route.uploaded_by_name || route.uploaded_by_name,
-    updated_at: publishedAt,
-    synced: false,
-  };
 }

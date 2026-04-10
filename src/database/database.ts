@@ -6,7 +6,7 @@ import {
 } from './routeNameUniqueness';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 20;
+const SCHEMA_VERSION = 22;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -108,6 +108,11 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       catalog_route_id TEXT,
       catalog_source TEXT,
       catalog_route_updated_at TEXT,
+      publish_submission_id TEXT,
+      publish_submission_status TEXT,
+      publish_submission_created_at TEXT,
+      publish_submission_updated_at TEXT,
+      publish_rejected_reason TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       synced INTEGER NOT NULL DEFAULT 0,
@@ -150,6 +155,9 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       id TEXT PRIMARY KEY,
       username TEXT NOT NULL,
       email TEXT NOT NULL,
+      verification_status TEXT NOT NULL DEFAULT 'unverified',
+      verified_at TEXT,
+      verified_by_admin_id TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       synced INTEGER NOT NULL DEFAULT 0
@@ -355,6 +363,20 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
   if (currentVersion < 20) {
     await ensureColumn(database, 'sync_config', 'auth_token', 'TEXT');
     await ensureColumn(database, 'sync_config', 'auth_expires_at', 'TEXT');
+  }
+
+  if (currentVersion < 21) {
+    await ensureColumn(database, 'routes', 'publish_submission_id', 'TEXT');
+    await ensureColumn(database, 'routes', 'publish_submission_status', 'TEXT');
+    await ensureColumn(database, 'routes', 'publish_submission_created_at', 'TEXT');
+    await ensureColumn(database, 'routes', 'publish_submission_updated_at', 'TEXT');
+    await ensureColumn(database, 'routes', 'publish_rejected_reason', 'TEXT');
+  }
+
+  if (currentVersion < 22) {
+    await ensureColumn(database, 'user_profile', 'verification_status', "TEXT NOT NULL DEFAULT 'unverified'");
+    await ensureColumn(database, 'user_profile', 'verified_at', 'TEXT');
+    await ensureColumn(database, 'user_profile', 'verified_by_admin_id', 'TEXT');
   }
 
   await database.execAsync(

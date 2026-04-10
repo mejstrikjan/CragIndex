@@ -14,7 +14,12 @@ import { getAllRoutes, getRouteById, setRoutePublishedState } from '../database/
 import { getAreaById } from '../database/areaRepository';
 import { getCragById } from '../database/cragRepository';
 import { getSectorById } from '../database/sectorRepository';
-import { routeNeedsPublishRefresh } from '../utils/publishState';
+import {
+  hasPendingPublishSubmission,
+  hasRejectedPublishSubmission,
+  routeNeedsPublishRefresh,
+  routeNeedsSubmissionRefresh,
+} from '../utils/publishState';
 
 interface PullResponse {
   cursor: number;
@@ -26,8 +31,24 @@ interface CatalogResponse {
   items: PublicRouteBundle[];
 }
 
+interface PendingCatalogSubmission {
+  id: string;
+  submissionStatus: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  updatedAt: string;
+  rejectedReason: string | null;
+  duplicateItem?: PublicRouteBundle | null;
+}
+
 interface PublishCatalogResponse {
-  item: PublicRouteBundle;
+  publication?: {
+    mode: 'published';
+    item: PublicRouteBundle;
+  } | {
+    mode: 'pending_review';
+    submission: PendingCatalogSubmission;
+  };
+  item?: PublicRouteBundle;
 }
 
 interface DuplicateCandidateResponse {
@@ -39,9 +60,14 @@ interface DuplicateCandidateResponse {
 export interface PublishAllRoutesSummary {
   created: number;
   updated: number;
+  submitted: number;
   skipped: number;
   failed: Array<{ routeId: string; routeName: string; reason: string }>;
 }
+
+export type PublishRouteResult =
+  | { mode: 'published'; item: PublicRouteBundle }
+  | { mode: 'pending_review'; submission: PendingCatalogSubmission };
 
 export interface SyncRunSummary {
   pushed: number;
@@ -154,7 +180,7 @@ export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterIm
 export async function publishRouteToCatalog(
   routeId: string,
   options?: { targetCatalogId?: string | null }
-): Promise<PublicRouteBundle> {
+): Promise<PublishRouteResult> {
   const accountContext = await getPublishAccountContext();
   const route = await getRouteById(routeId);
   if (!route) {
@@ -169,6 +195,7 @@ export async function publishAllRoutesToCatalog(): Promise<PublishAllRoutesSumma
   const summary: PublishAllRoutesSummary = {
     created: 0,
     updated: 0,
+    submitted: 0,
     skipped: 0,
     failed: [],
   };
@@ -179,14 +206,26 @@ export async function publishAllRoutesToCatalog(): Promise<PublishAllRoutesSumma
       continue;
     }
 
-    if (route.catalog_route_id && !routeNeedsPublishRefresh(route)) {
+    if (hasPendingPublishSubmission(route) && !routeNeedsSubmissionRefresh(route)) {
+      summary.skipped += 1;
+      continue;
+    }
+
+    if (hasRejectedPublishSubmission(route) && !routeNeedsSubmissionRefresh(route)) {
+      summary.skipped += 1;
+      continue;
+    }
+
+    if (route.catalog_route_id && !routeNeedsPublishRefresh(route) && !hasPendingPublishSubmission(route)) {
       summary.skipped += 1;
       continue;
     }
 
     try {
-      await publishLoadedRouteToCatalog(route, accountContext);
-      if (route.published_to_catalog) {
+      const result = await publishLoadedRouteToCatalog(route, accountContext);
+      if (result.mode === 'pending_review') {
+        summary.submitted += 1;
+      } else if (route.published_to_catalog || route.catalog_route_id) {
         summary.updated += 1;
       } else {
         summary.created += 1;
@@ -235,7 +274,7 @@ async function publishLoadedRouteToCatalog(
     authToken: string;
   },
   options?: { targetCatalogId?: string | null }
-): Promise<PublicRouteBundle> {
+): Promise<PublishRouteResult> {
   if (!route.area_id) {
     throw new Error('Pro zveřejnění musí být cesta přiřazená k oblasti.');
   }
@@ -295,18 +334,49 @@ async function publishLoadedRouteToCatalog(
     throw error;
   }
 
+  if (response.publication?.mode === 'pending_review' && response.publication.submission) {
+    const submission = response.publication.submission;
+    await setRoutePublishedState({
+      routeId: route.id,
+      publishSubmissionId: submission.id,
+      publishSubmissionStatus: submission.submissionStatus,
+      publishSubmissionCreatedAt: submission.createdAt,
+      publishSubmissionUpdatedAt: submission.updatedAt,
+      publishRejectedReason: submission.rejectedReason ?? null,
+    });
+    return {
+      mode: 'pending_review',
+      submission,
+    };
+  }
+
+  const publishedItem = response.publication?.mode === 'published'
+    ? response.publication.item
+    : response.item;
+  if (!publishedItem) {
+    throw new Error('Sync server nevrátil výsledek zveřejnění.');
+  }
+
   await setRoutePublishedState({
     routeId: route.id,
     published: true,
-    publishedCatalogId: response.item.id,
-    publishedAt: response.item.route.updated_at ?? new Date().toISOString(),
+    publishedCatalogId: publishedItem.id,
+    publishedAt: publishedItem.route.updated_at ?? new Date().toISOString(),
     uploadedByName: accountContext.username,
-    catalogRouteId: response.item.id,
-    catalogSource: response.item.source ?? 'ClimbApp',
-    catalogRouteUpdatedAt: response.item.route.updated_at ?? null,
+    catalogRouteId: publishedItem.id,
+    catalogSource: publishedItem.source ?? 'ClimbApp',
+    catalogRouteUpdatedAt: publishedItem.route.updated_at ?? null,
+    publishSubmissionId: null,
+    publishSubmissionStatus: null,
+    publishSubmissionCreatedAt: null,
+    publishSubmissionUpdatedAt: null,
+    publishRejectedReason: null,
   });
 
-  return response.item;
+  return {
+    mode: 'published',
+    item: publishedItem,
+  };
 }
 
 function keepRemoteUri(value: string | null | undefined): string | null {

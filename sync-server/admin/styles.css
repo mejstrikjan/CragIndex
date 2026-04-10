@@ -161,7 +161,7 @@ textarea {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 22px;
 }
@@ -275,6 +275,17 @@ textarea {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 14px;
+}
+
+.toolbar-stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.toolbar-inline {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .search-input,
@@ -454,6 +465,11 @@ textarea {
   flex-direction: column;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.compact-field {
+  margin-bottom: 0;
+  min-width: 180px;
 }
 
 .field:last-child {

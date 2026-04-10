@@ -47,6 +47,8 @@ export function ProfileScreen() {
   const [syncNewPassword, setSyncNewPassword] = useState('');
   const [syncAccountId, setSyncAccountId] = useState<string | null>(null);
   const [syncAuthenticated, setSyncAuthenticated] = useState(false);
+  const [syncVerificationStatus, setSyncVerificationStatus] = useState<'unverified' | 'verified'>('unverified');
+  const [syncVerifiedAt, setSyncVerifiedAt] = useState<string | null>(null);
   const [syncSessionExpiresAt, setSyncSessionExpiresAt] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [savingServerUrl, setSavingServerUrl] = useState(false);
@@ -105,6 +107,8 @@ export function ProfileScreen() {
       setSyncServerUrl(account.config.server_url || DEFAULT_SYNC_SERVER_URL);
       setSyncAccountId(account.profile?.id ?? null);
       setSyncAuthenticated(account.isAuthenticated);
+      setSyncVerificationStatus(account.profile?.verification_status === 'verified' ? 'verified' : 'unverified');
+      setSyncVerifiedAt(account.profile?.verified_at ?? null);
       setSyncSessionExpiresAt(account.config.auth_expires_at);
       setLastSyncedAt(account.config.last_synced_at);
     });
@@ -164,6 +168,8 @@ export function ProfileScreen() {
       setSyncServerUrl(account.config.server_url);
       setSyncAccountId(account.profile?.id ?? null);
       setSyncAuthenticated(account.isAuthenticated);
+      setSyncVerificationStatus(account.profile?.verification_status === 'verified' ? 'verified' : 'unverified');
+      setSyncVerifiedAt(account.profile?.verified_at ?? null);
       setSyncSessionExpiresAt(account.config.auth_expires_at);
       setLastSyncedAt(account.config.last_synced_at);
       await loadProfileData();
@@ -232,6 +238,7 @@ export function ProfileScreen() {
       const lines = [
         `Nově zveřejněno: ${summary.created}`,
         `Aktualizováno: ${summary.updated}`,
+        `Odesláno ke schválení: ${summary.submitted}`,
         `Přeskočeno: ${summary.skipped}`,
       ];
 
@@ -365,6 +372,13 @@ export function ProfileScreen() {
               ? `Lokální profil: ${syncAccountId} · čeká na přihlášení`
               : 'Sync účet zatím není nastavený.'}
         </Text>
+        {syncAuthenticated ? (
+          <Text style={styles.syncStatusText}>
+            {syncVerificationStatus === 'verified'
+              ? `Publisher status: ověřený${syncVerifiedAt ? ` od ${formatTimestamp(syncVerifiedAt)}` : ''}`
+              : 'Publisher status: účet čeká na ověření moderátorem'}
+          </Text>
+        ) : null}
         {syncSessionExpiresAt ? (
           <Text style={styles.syncStatusText}>
             {`Session platí do: ${formatTimestamp(syncSessionExpiresAt)}`}
@@ -428,7 +442,13 @@ export function ProfileScreen() {
           disabled={publishingAllRoutes || !syncAuthenticated || routeStats.total === 0}
         >
           <Text style={styles.publishAllButtonText}>
-            {publishingAllRoutes ? 'Zveřejňuji cesty...' : 'Zveřejnit všechny nové a změněné cesty'}
+            {publishingAllRoutes
+              ? syncVerificationStatus === 'verified'
+                ? 'Zveřejňuji cesty...'
+                : 'Odesílám cesty ke schválení...'
+              : syncVerificationStatus === 'verified'
+                ? 'Zveřejnit všechny nové a změněné cesty'
+                : 'Poslat všechny nové a změněné cesty ke schválení'}
           </Text>
         </TouchableOpacity>
       </View>
