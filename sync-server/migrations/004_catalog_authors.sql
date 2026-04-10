@@ -1,0 +1,5 @@
+ALTER TABLE catalog_routes
+  ADD COLUMN IF NOT EXISTS author_name TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE catalog_routes
+  ADD COLUMN IF NOT EXISTS uploaded_by_name TEXT NOT NULL DEFAULT '';

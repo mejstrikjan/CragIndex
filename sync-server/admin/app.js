@@ -103,6 +103,8 @@ function cacheElements() {
     routeDescription: document.getElementById('route-description'),
     routeRockType: document.getElementById('route-rock-type'),
     routeIndoorColor: document.getElementById('route-indoor-color'),
+    routeAuthorName: document.getElementById('route-author-name'),
+    routeUploadedByName: document.getElementById('route-uploaded-by-name'),
     routeDate: document.getElementById('route-date'),
     routeStatus: document.getElementById('route-status'),
     routeLatitude: document.getElementById('route-latitude'),
@@ -367,6 +369,7 @@ function renderCatalogTable() {
         <td>
           <span class="row-title">${escapeHtml(item.route?.name || item.id)}</span>
           <span class="row-subtitle">${escapeHtml(item.id)}</span>
+          ${item.route?.author_name || item.route?.uploaded_by_name ? `<span class="row-subtitle">${escapeHtml(buildCatalogAuthorMeta(item))}</span>` : ''}
         </td>
         <td>
           <span class="row-title">${escapeHtml(item.sector?.name || item.crag?.name || 'Bez bližší lokace')}</span>
@@ -507,6 +510,8 @@ function loadCatalogEntry(item, options = {}) {
   elements.catalogFields.routeDescription.value = item.route?.description || '';
   elements.catalogFields.routeRockType.value = item.route?.rock_type || '';
   elements.catalogFields.routeIndoorColor.value = item.route?.indoor_color || '';
+  elements.catalogFields.routeAuthorName.value = item.route?.author_name || '';
+  elements.catalogFields.routeUploadedByName.value = item.route?.uploaded_by_name || '';
   elements.catalogFields.routeDate.value = item.route?.route_date || '';
   elements.catalogFields.routeStatus.value = item.route?.route_status || '';
   elements.catalogFields.routeLatitude.value = toInputNumber(item.route?.latitude);
@@ -799,6 +804,8 @@ function buildCatalogPayload() {
       description: readText(elements.catalogFields.routeDescription),
       rock_type: readText(elements.catalogFields.routeRockType),
       indoor_color: readText(elements.catalogFields.routeIndoorColor),
+      author_name: readText(elements.catalogFields.routeAuthorName),
+      uploaded_by_name: readText(elements.catalogFields.routeUploadedByName),
       route_date: readText(elements.catalogFields.routeDate),
       route_status: readText(elements.catalogFields.routeStatus),
       latitude: readNumber(elements.catalogFields.routeLatitude),
@@ -861,6 +868,8 @@ function matchesCatalogQuery(item, query) {
     item.route?.description,
     item.route?.rock_type,
     item.route?.indoor_color,
+    item.route?.author_name,
+    item.route?.uploaded_by_name,
   ]
     .filter(Boolean)
     .join(' ')
@@ -901,6 +910,17 @@ function groupCatalogItemsByArea(items) {
     current.items.push(item);
     return groups;
   }, []);
+}
+
+function buildCatalogAuthorMeta(item) {
+  const parts = [];
+  if (item.route?.author_name) {
+    parts.push(`Autor: ${item.route.author_name}`);
+  }
+  if (item.route?.uploaded_by_name) {
+    parts.push(`Nahrál: ${item.route.uploaded_by_name}`);
+  }
+  return parts.join(' · ');
 }
 
 function matchesAccountQuery(item, query) {

@@ -142,10 +142,10 @@ export async function insertRoute(
 
   try {
     await db.runAsync(
-      `INSERT INTO routes (id, name, grade, grade_system, grade_index, type, description, rating, latitude, longitude, area_id, crag_id, sector_id, photo_uri, rock_type, indoor_color, route_date, route_status, favorite, created_at, updated_at, synced)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      `INSERT INTO routes (id, name, grade, grade_system, grade_index, type, description, rating, latitude, longitude, area_id, crag_id, sector_id, photo_uri, rock_type, indoor_color, author_name, uploaded_by_name, route_date, route_status, favorite, created_at, updated_at, synced)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       [id, route.name, route.grade, route.grade_system, gradeIdx, route.type, route.description, route.rating,
-       route.latitude, route.longitude, route.area_id, route.crag_id, route.sector_id, route.photo_uri, route.rock_type, route.indoor_color, route.route_date, route.route_status, route.favorite ? 1 : 0, now, now]
+       route.latitude, route.longitude, route.area_id, route.crag_id, route.sector_id, route.photo_uri, route.rock_type, route.indoor_color, route.author_name, route.uploaded_by_name, route.route_date, route.route_status, route.favorite ? 1 : 0, now, now]
     );
   } catch (error) {
     throw normalizeRoutePersistenceError(error);
@@ -198,6 +198,8 @@ export async function updateRoute(
   if (route.photo_uri !== undefined) { fields.push('photo_uri = ?'); values.push(route.photo_uri); }
   if (route.rock_type !== undefined) { fields.push('rock_type = ?'); values.push(route.rock_type); }
   if (route.indoor_color !== undefined) { fields.push('indoor_color = ?'); values.push(route.indoor_color); }
+  if (route.author_name !== undefined) { fields.push('author_name = ?'); values.push(route.author_name); }
+  if (route.uploaded_by_name !== undefined) { fields.push('uploaded_by_name = ?'); values.push(route.uploaded_by_name); }
   if (route.route_date !== undefined) { fields.push('route_date = ?'); values.push(route.route_date); }
   if (route.route_status !== undefined) { fields.push('route_status = ?'); values.push(route.route_status); }
   if (route.favorite !== undefined) { fields.push('favorite = ?'); values.push(route.favorite ? 1 : 0); }
@@ -220,15 +222,27 @@ export async function setRoutePublishedState(input: {
   published: boolean;
   publishedCatalogId: string | null;
   publishedAt: string | null;
+  uploadedByName?: string | null;
 }): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
     `UPDATE routes
         SET published_to_catalog = ?,
             published_catalog_id = ?,
-            published_at = ?
+            published_at = ?,
+            uploaded_by_name = COALESCE(?, uploaded_by_name),
+            updated_at = COALESCE(?, updated_at),
+            synced = CASE WHEN ? IS NOT NULL THEN 0 ELSE synced END
       WHERE id = ?`,
-    [input.published ? 1 : 0, input.publishedCatalogId, input.publishedAt, input.routeId]
+    [
+      input.published ? 1 : 0,
+      input.publishedCatalogId,
+      input.publishedAt,
+      input.uploadedByName ?? null,
+      input.publishedAt,
+      input.uploadedByName ?? null,
+      input.routeId,
+    ]
   );
 }
 
@@ -254,6 +268,8 @@ function mapRow(row: any): ClimbingRoute {
     photo_uri: row.photo_uri,
     rock_type: row.rock_type ?? '',
     indoor_color: row.indoor_color ?? '',
+    author_name: row.author_name ?? '',
+    uploaded_by_name: row.uploaded_by_name ?? '',
     route_date: row.route_date ?? '',
     route_status: routeStatus,
     favorite: row.favorite === 1,

@@ -335,6 +335,8 @@ export function RouteDetailScreen() {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Info</Text>
+        {route.author_name ? <Text style={styles.info}>Autor cesty: {route.author_name}</Text> : null}
+        {route.uploaded_by_name ? <Text style={styles.info}>Do systému přidal: {route.uploaded_by_name}</Text> : null}
         <Text style={styles.info}>Datum vytvoření cesty: {formatRouteDate(route.route_date)}</Text>
         <Text style={styles.info}>Vytvořeno: {new Date(route.created_at).toLocaleDateString('cs-CZ')}</Text>
         <Text style={styles.info}>Upraveno: {new Date(route.updated_at).toLocaleDateString('cs-CZ')}</Text>

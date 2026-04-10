@@ -257,6 +257,7 @@ async function publishLoadedRouteToCatalog(
         sector,
         route: {
           ...route,
+          uploaded_by_name: accountContext.username,
           photo_uri: keepRemoteUri(route.photo_uri),
           route_status: '',
           favorite: false,
@@ -272,6 +273,7 @@ async function publishLoadedRouteToCatalog(
     published: true,
     publishedCatalogId: response.item.id,
     publishedAt: new Date().toISOString(),
+    uploadedByName: accountContext.username,
   });
 
   return response.item;

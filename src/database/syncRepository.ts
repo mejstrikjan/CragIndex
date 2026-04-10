@@ -71,6 +71,8 @@ const TABLE_SPECS: Record<SyncEntityName, TableSpec> = {
       'photo_uri',
       'rock_type',
       'indoor_color',
+      'author_name',
+      'uploaded_by_name',
       'route_date',
       'route_status',
       'favorite',
@@ -410,6 +412,13 @@ async function upsertEntityRecord(
 function normalizeSqlValue(entity: SyncEntityName, column: string, value: unknown): string | number | null {
   if (TABLE_SPECS[entity].booleanColumns.includes(column)) {
     return value === true || value === 1 ? 1 : 0;
+  }
+  if (
+    entity === 'routes' &&
+    (column === 'author_name' || column === 'uploaded_by_name') &&
+    (value === undefined || value === null)
+  ) {
+    return '';
   }
   if (value === undefined) {
     return null;

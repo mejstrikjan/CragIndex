@@ -29,6 +29,8 @@ function buildCatalogSelectQuery(whereClause = '') {
       route.photo_uri,
       route.rock_type,
       route.indoor_color,
+      route.author_name,
+      route.uploaded_by_name,
       route.route_date,
       route.route_status,
       route.favorite AS route_favorite,
@@ -134,6 +136,8 @@ function mapCatalogRow(row) {
       photo_uri: row.photo_uri || null,
       rock_type: row.rock_type || '',
       indoor_color: row.indoor_color || '',
+      author_name: row.author_name || '',
+      uploaded_by_name: row.uploaded_by_name || '',
       route_date: toDateText(row.route_date),
       route_status: row.route_status || '',
       favorite: Boolean(row.route_favorite),
@@ -301,6 +305,8 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
         photo_uri,
         rock_type,
         indoor_color,
+        author_name,
+        uploaded_by_name,
         route_date,
         route_status,
         favorite,
@@ -312,7 +318,7 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-        $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27
+        $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29
       )
       ON CONFLICT (id)
       DO UPDATE SET
@@ -334,6 +340,8 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
         photo_uri = EXCLUDED.photo_uri,
         rock_type = EXCLUDED.rock_type,
         indoor_color = EXCLUDED.indoor_color,
+        author_name = EXCLUDED.author_name,
+        uploaded_by_name = EXCLUDED.uploaded_by_name,
         route_date = EXCLUDED.route_date,
         route_status = EXCLUDED.route_status,
         favorite = EXCLUDED.favorite,
@@ -362,6 +370,8 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
       normalized.route.photo_uri,
       normalized.route.rock_type,
       normalized.route.indoor_color,
+      normalized.route.author_name,
+      normalized.route.uploaded_by_name,
       normalized.route.route_date,
       normalized.route.route_status,
       normalized.route.favorite,
@@ -532,6 +542,8 @@ function normalizeCatalogEntry(input, existingItem, requestedExistingId) {
     photo_uri: normalizeNullableText(routeRaw.photo_uri, existing?.route?.photo_uri),
     rock_type: normalizeText(routeRaw.rock_type) || normalizeText(existing?.route?.rock_type) || '',
     indoor_color: normalizeText(routeRaw.indoor_color) || normalizeText(existing?.route?.indoor_color) || '',
+    author_name: normalizeText(routeRaw.author_name) || normalizeText(existing?.route?.author_name) || '',
+    uploaded_by_name: normalizeText(routeRaw.uploaded_by_name) || normalizeText(existing?.route?.uploaded_by_name) || '',
     route_date: normalizeNullableDate(routeRaw.route_date, existing?.route?.route_date || now.slice(0, 10)),
     route_status: normalizeText(routeRaw.route_status) || normalizeText(existing?.route?.route_status) || '',
     favorite: Boolean(routeRaw.favorite ?? existing?.route?.favorite ?? false),

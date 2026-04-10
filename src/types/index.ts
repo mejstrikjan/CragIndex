@@ -108,6 +108,8 @@ export interface ClimbingRoute {
   photo_uri: string | null;
   rock_type: RockType;
   indoor_color: IndoorColor;
+  author_name: string;
+  uploaded_by_name: string;
   route_date: string;
   route_status: RouteStatus;
   favorite: boolean;

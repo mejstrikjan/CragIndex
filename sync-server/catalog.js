@@ -87,9 +87,15 @@ async function publishCatalogRoute(input) {
 
   const publishedId = buildPublishedCatalogId(item.route.id);
   const payload = {
-    ...sanitizeBundle(item),
+    ...sanitizeBundle({
+      ...item,
+      route: {
+        ...item.route,
+        uploaded_by_name: username,
+      },
+    }),
     id: publishedId,
-    source: `Publikoval ${username}`,
+    source: typeof item.source === 'string' && item.source.trim() ? item.source.trim() : 'ClimbApp',
     source_url: item.source_url || '',
   };
 
@@ -153,6 +159,8 @@ function filterCatalogItems(items, queryText = '') {
       item.source,
       item.route?.indoor_color,
       item.route?.rock_type,
+      item.route?.author_name,
+      item.route?.uploaded_by_name,
     ]
       .filter((value) => typeof value === 'string' && value.trim())
       .join(' ')

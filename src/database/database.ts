@@ -6,7 +6,7 @@ import {
 } from './routeNameUniqueness';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 17;
+const SCHEMA_VERSION = 18;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -97,6 +97,8 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       photo_uri TEXT,
       rock_type TEXT NOT NULL DEFAULT '',
       indoor_color TEXT NOT NULL DEFAULT '',
+      author_name TEXT NOT NULL DEFAULT '',
+      uploaded_by_name TEXT NOT NULL DEFAULT '',
       route_date TEXT NOT NULL DEFAULT '',
       route_status TEXT NOT NULL DEFAULT '',
       favorite INTEGER NOT NULL DEFAULT 0,
@@ -330,6 +332,11 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
     await ensureColumn(database, 'routes', 'published_to_catalog', 'INTEGER NOT NULL DEFAULT 0');
     await ensureColumn(database, 'routes', 'published_catalog_id', 'TEXT');
     await ensureColumn(database, 'routes', 'published_at', 'TEXT');
+  }
+
+  if (currentVersion < 18) {
+    await ensureColumn(database, 'routes', 'author_name', "TEXT NOT NULL DEFAULT ''");
+    await ensureColumn(database, 'routes', 'uploaded_by_name', "TEXT NOT NULL DEFAULT ''");
   }
 
   await database.execAsync(

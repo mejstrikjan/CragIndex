@@ -14,6 +14,7 @@ import {
   RouteType,
 } from '../types';
 import { insertRoute, updateRoute, getRouteById } from '../database/routeRepository';
+import { getSyncAccount } from '../database/syncRepository';
 import { StarRating } from '../components/StarRating';
 import { GradePicker } from '../components/GradePicker';
 import { PhotoPicker } from '../components/PhotoPicker';
@@ -43,6 +44,8 @@ export function AddRouteScreen() {
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [rockType, setRockType] = useState<RockType>('');
   const [indoorColor, setIndoorColor] = useState<IndoorColor>('');
+  const [authorName, setAuthorName] = useState('');
+  const [uploadedByName, setUploadedByName] = useState('');
   const [routeDate, setRouteDate] = useState(getTodayStoredDate());
   const [routeStatus, setRouteStatus] = useState<RouteStatus>('');
   const [latitude, setLatitude] = useState<number | null>(null);
@@ -69,6 +72,8 @@ export function AddRouteScreen() {
         setPhotoUri(r.photo_uri);
         setRockType(r.rock_type);
         setIndoorColor(r.indoor_color);
+        setAuthorName(r.author_name);
+        setUploadedByName(r.uploaded_by_name);
         setRouteDate(r.route_date || getTodayStoredDate());
         setRouteStatus(r.route_status);
         setLatitude(r.latitude);
@@ -82,6 +87,20 @@ export function AddRouteScreen() {
       setLoaded(true);
     });
   }, [editId]);
+
+  useEffect(() => {
+    if (isEditing || uploadedByName.trim()) {
+      return;
+    }
+
+    getSyncAccount()
+      .then((account) => {
+        if (account.profile?.username) {
+          setUploadedByName(account.profile.username);
+        }
+      })
+      .catch(() => undefined);
+  }, [isEditing, uploadedByName]);
 
   useEffect(() => {
     if (isEditing || userChangedGradeSystem) {
@@ -139,6 +158,8 @@ export function AddRouteScreen() {
           photo_uri: photoUri,
           rock_type: type === 'indoor' ? '' : rockType,
           indoor_color: type === 'indoor' ? indoorColor : '',
+          author_name: authorName.trim(),
+          uploaded_by_name: uploadedByName.trim(),
           route_date: routeDate,
           route_status: routeStatus,
         });
@@ -158,6 +179,8 @@ export function AddRouteScreen() {
           photo_uri: photoUri,
           rock_type: type === 'indoor' ? '' : rockType,
           indoor_color: type === 'indoor' ? indoorColor : '',
+          author_name: authorName.trim(),
+          uploaded_by_name: uploadedByName.trim(),
           route_date: routeDate,
           route_status: routeStatus,
           favorite: false,
@@ -230,6 +253,24 @@ export function AddRouteScreen() {
           value={name}
           onChangeText={setName}
           placeholder="např. Stěna smrti"
+          placeholderTextColor={colors.textMuted}
+        />
+
+        <Text style={styles.label}>Autor cesty</Text>
+        <TextInput
+          style={styles.input}
+          value={authorName}
+          onChangeText={setAuthorName}
+          placeholder="např. Adam Ondra"
+          placeholderTextColor={colors.textMuted}
+        />
+
+        <Text style={styles.label}>Do systému přidal</Text>
+        <TextInput
+          style={styles.input}
+          value={uploadedByName}
+          onChangeText={setUploadedByName}
+          placeholder="např. honza"
           placeholderTextColor={colors.textMuted}
         />
 

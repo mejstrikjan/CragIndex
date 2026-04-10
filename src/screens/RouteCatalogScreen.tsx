@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { getLocalRouteIds, getSyncAccount } from '../database/syncRepository';
@@ -17,6 +17,17 @@ export function RouteCatalogScreen() {
   const [loading, setLoading] = useState(true);
   const [downloadingRouteId, setDownloadingRouteId] = useState<string | null>(null);
   const groupedItems = useMemo(() => groupCatalogByArea(items), [items]);
+  const [expandedAreas, setExpandedAreas] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setExpandedAreas((current) => {
+      const next: Record<string, boolean> = {};
+      groupedItems.forEach((section) => {
+        next[section.key] = current[section.key] ?? true;
+      });
+      return next;
+    });
+  }, [groupedItems]);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -72,6 +83,13 @@ export function RouteCatalogScreen() {
     }
   }, [accountConfigured]);
 
+  const toggleArea = useCallback((key: string) => {
+    setExpandedAreas((current) => ({
+      ...current,
+      [key]: !current[key],
+    }));
+  }, []);
+
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -112,14 +130,21 @@ export function RouteCatalogScreen() {
         ) : (
           groupedItems.map((section) => (
             <View key={section.key} style={styles.areaSection}>
-              <View style={styles.areaSectionHeader}>
+              <TouchableOpacity
+                style={styles.areaSectionHeader}
+                onPress={() => toggleArea(section.key)}
+                activeOpacity={0.85}
+              >
                 <View style={styles.areaSectionHeaderCopy}>
                   <Text style={styles.areaSectionTitle}>{section.label}</Text>
-                  <Text style={styles.areaSectionMeta}>{section.items.length} cest</Text>
+                  <Text style={styles.areaSectionMeta}>
+                    {section.items.length} cest · {expandedAreas[section.key] === false ? 'sbaleno' : 'rozbaleno'}
+                  </Text>
                 </View>
-              </View>
+                <Text style={styles.areaSectionChevron}>{expandedAreas[section.key] === false ? '+' : '−'}</Text>
+              </TouchableOpacity>
 
-              {section.items.map((bundle) => {
+              {expandedAreas[section.key] === false ? null : section.items.map((bundle) => {
                 const downloaded = localRouteIds.has(bundle.route.id);
                 const downloading = downloadingRouteId === bundle.route.id;
 
@@ -140,6 +165,12 @@ export function RouteCatalogScreen() {
                     </Text>
                     {bundle.route.description ? (
                       <Text style={styles.cardDescription}>{bundle.route.description}</Text>
+                    ) : null}
+                    {bundle.route.author_name ? (
+                      <Text style={styles.cardMetaLine}>Autor cesty: {bundle.route.author_name}</Text>
+                    ) : null}
+                    {bundle.route.uploaded_by_name ? (
+                      <Text style={styles.cardMetaLine}>Do systému přidal: {bundle.route.uploaded_by_name}</Text>
                     ) : null}
                     <Text style={styles.cardSource}>Zdroj: {bundle.source}</Text>
 
@@ -284,6 +315,10 @@ function createStyles(colors: AppColors) {
     marginBottom: 14,
   },
   areaSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
     marginBottom: 10,
     paddingHorizontal: 2,
   },
@@ -304,6 +339,13 @@ function createStyles(colors: AppColors) {
     marginTop: 3,
     fontSize: 12,
     color: colors.textMuted,
+  },
+  areaSectionChevron: {
+    width: 28,
+    textAlign: 'center',
+    fontSize: 22,
+    lineHeight: 24,
+    color: colors.primaryDark,
   },
   card: {
     backgroundColor: colors.surface,
@@ -359,6 +401,11 @@ function createStyles(colors: AppColors) {
     marginTop: 8,
     fontSize: 12,
     color: colors.textMuted,
+  },
+  cardMetaLine: {
+    marginTop: 6,
+    fontSize: 12,
+    color: colors.primaryDark,
   },
   downloadButton: {
     marginTop: 12,

@@ -63,6 +63,8 @@ CREATE TABLE IF NOT EXISTS catalog_routes (
   photo_uri TEXT,
   rock_type TEXT NOT NULL DEFAULT '',
   indoor_color TEXT NOT NULL DEFAULT '',
+  author_name TEXT NOT NULL DEFAULT '',
+  uploaded_by_name TEXT NOT NULL DEFAULT '',
   route_date DATE,
   route_status TEXT NOT NULL DEFAULT '',
   favorite BOOLEAN NOT NULL DEFAULT FALSE,
