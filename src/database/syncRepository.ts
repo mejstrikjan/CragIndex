@@ -76,11 +76,17 @@ const TABLE_SPECS: Record<SyncEntityName, TableSpec> = {
       'route_date',
       'route_status',
       'favorite',
+      'published_to_catalog',
+      'published_catalog_id',
+      'published_at',
+      'catalog_route_id',
+      'catalog_source',
+      'catalog_route_updated_at',
       'created_at',
       'updated_at',
       'synced',
     ],
-    booleanColumns: ['favorite', 'synced'],
+    booleanColumns: ['favorite', 'published_to_catalog', 'synced'],
   },
   sessions: {
     columns: ['id', 'name', 'notes', 'date', 'auto_name', 'started_at', 'ended_at', 'active', 'created_at', 'updated_at', 'synced'],
@@ -292,14 +298,38 @@ export async function getLocalRouteIds(): Promise<Set<string>> {
   return new Set(rows.map((row) => row.id));
 }
 
+export async function getLocalCatalogRouteIds(): Promise<Set<string>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{
+    catalog_route_id: string | null;
+    published_catalog_id: string | null;
+  }>('SELECT catalog_route_id, published_catalog_id FROM routes');
+  const ids = new Set<string>();
+
+  rows.forEach((row) => {
+    if (row.catalog_route_id) {
+      ids.add(row.catalog_route_id);
+    }
+    if (row.published_catalog_id) {
+      ids.add(row.published_catalog_id);
+    }
+  });
+
+  return ids;
+}
+
 export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promise<{ alreadyPresent: boolean }> {
   const db = await getDatabase();
-  const existing = await db.getFirstAsync<{ id: string }>('SELECT id FROM routes WHERE id = ?', [bundle.route.id]);
+  const existing = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM routes WHERE catalog_route_id = ? OR published_catalog_id = ? LIMIT 1',
+    [bundle.id, bundle.id]
+  );
   if (existing) {
     return { alreadyPresent: true };
   }
 
   const now = new Date().toISOString();
+  const localRouteId = generateLocalRouteId();
 
   await db.withTransactionAsync(async () => {
     if (bundle.area) {
@@ -331,9 +361,16 @@ export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promis
 
     await upsertEntityRecord(db, 'routes', {
       ...bundle.route,
+      id: localRouteId,
       area_id: bundle.area?.id ?? bundle.route.area_id ?? null,
       crag_id: bundle.crag?.id ?? bundle.route.crag_id ?? null,
       sector_id: bundle.sector?.id ?? bundle.route.sector_id ?? null,
+      catalog_route_id: bundle.id,
+      catalog_source: bundle.source ?? null,
+      catalog_route_updated_at: bundle.route.updated_at || now,
+      published_to_catalog: false,
+      published_catalog_id: null,
+      published_at: null,
       created_at: bundle.route.created_at || now,
       updated_at: bundle.route.updated_at || bundle.route.created_at || now,
       synced: 0,
@@ -427,4 +464,12 @@ function normalizeSqlValue(entity: SyncEntityName, column: string, value: unknow
     return value;
   }
   return JSON.stringify(value);
+}
+
+function generateLocalRouteId(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+    const random = (Math.random() * 16) | 0;
+    const value = character === 'x' ? random : (random & 0x3) | 0x8;
+    return value.toString(16);
+  });
 }

@@ -30,6 +30,12 @@ interface PublishCatalogResponse {
   item: PublicRouteBundle;
 }
 
+interface DuplicateCandidateResponse {
+  code?: string;
+  existingItem?: PublicRouteBundle;
+  message?: string;
+}
+
 export interface PublishAllRoutesSummary {
   created: number;
   updated: number;
@@ -43,6 +49,28 @@ export interface SyncRunSummary {
   deleted: number;
   lastCursor: number;
   lastSyncedAt: string | null;
+}
+
+export class DuplicateCatalogCandidateError extends Error {
+  existingItem: PublicRouteBundle;
+
+  constructor(message: string, existingItem: PublicRouteBundle) {
+    super(message);
+    this.name = 'DuplicateCatalogCandidateError';
+    this.existingItem = existingItem;
+  }
+}
+
+class SyncRequestError extends Error {
+  statusCode: number;
+  payload: unknown;
+
+  constructor(message: string, statusCode: number, payload: unknown) {
+    super(message);
+    this.name = 'SyncRequestError';
+    this.statusCode = statusCode;
+    this.payload = payload;
+  }
 }
 
 export async function syncNow(): Promise<SyncRunSummary> {
@@ -138,13 +166,16 @@ export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterIm
   };
 }
 
-export async function publishRouteToCatalog(routeId: string): Promise<PublicRouteBundle> {
+export async function publishRouteToCatalog(
+  routeId: string,
+  options?: { targetCatalogId?: string | null }
+): Promise<PublicRouteBundle> {
   const accountContext = await getPublishAccountContext();
   const route = await getRouteById(routeId);
   if (!route) {
     throw new Error('Cesta nebyla nalezena.');
   }
-  return publishLoadedRouteToCatalog(route, accountContext);
+  return publishLoadedRouteToCatalog(route, accountContext, options);
 }
 
 export async function publishAllRoutesToCatalog(): Promise<PublishAllRoutesSummary> {
@@ -163,7 +194,7 @@ export async function publishAllRoutesToCatalog(): Promise<PublishAllRoutesSumma
       continue;
     }
 
-    if (route.published_to_catalog && !routeNeedsPublishRefresh(route)) {
+    if (route.catalog_route_id && !routeNeedsPublishRefresh(route)) {
       summary.skipped += 1;
       continue;
     }
@@ -221,7 +252,8 @@ async function publishLoadedRouteToCatalog(
     username: string;
     email: string;
     serverUrl: string;
-  }
+  },
+  options?: { targetCatalogId?: string | null }
 ): Promise<PublicRouteBundle> {
   if (!route.area_id) {
     throw new Error('Pro zveřejnění musí být cesta přiřazená k oblasti.');
@@ -237,43 +269,60 @@ async function publishLoadedRouteToCatalog(
     throw new Error('Pro zveřejnění musí mít cesta platnou oblast.');
   }
 
-  const response = await fetchJson<PublishCatalogResponse>(`${accountContext.serverUrl}/catalog/publish`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      userId: accountContext.userId,
-      username: accountContext.username,
-      email: accountContext.email,
-      item: {
-        id: `published-${route.id}`,
-        source: 'ClimbApp',
-        source_url: '',
-        area: {
-          ...area,
-          favorite: false,
-          preview_uri: keepRemoteUri(area.preview_uri),
-        },
-        crag,
-        sector,
-        route: {
-          ...route,
-          uploaded_by_name: accountContext.username,
-          photo_uri: keepRemoteUri(route.photo_uri),
-          route_status: '',
-          favorite: false,
-          last_ascent_date: null,
-          ascent_count: 0,
-        },
-      } satisfies PublicRouteBundle,
-    }),
-  });
+  const targetCatalogId = options?.targetCatalogId ?? route.published_catalog_id ?? route.catalog_route_id ?? null;
+
+  let response: PublishCatalogResponse;
+  try {
+    response = await fetchJson<PublishCatalogResponse>(`${accountContext.serverUrl}/catalog/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: accountContext.userId,
+        username: accountContext.username,
+        email: accountContext.email,
+        targetCatalogId,
+        item: {
+          id: `published-${route.id}`,
+          source: 'ClimbApp',
+          source_url: '',
+          area: {
+            ...area,
+            favorite: false,
+            preview_uri: keepRemoteUri(area.preview_uri),
+          },
+          crag,
+          sector,
+          route: {
+            ...route,
+            uploaded_by_name: accountContext.username,
+            photo_uri: keepRemoteUri(route.photo_uri),
+            route_status: '',
+            favorite: false,
+            last_ascent_date: null,
+            ascent_count: 0,
+          },
+        } satisfies PublicRouteBundle,
+      }),
+    });
+  } catch (error) {
+    if (error instanceof SyncRequestError) {
+      const duplicate = extractDuplicateCandidate(error.payload);
+      if (duplicate) {
+        throw new DuplicateCatalogCandidateError(duplicate.message, duplicate.existingItem);
+      }
+    }
+    throw error;
+  }
 
   await setRoutePublishedState({
     routeId: route.id,
     published: true,
     publishedCatalogId: response.item.id,
-    publishedAt: new Date().toISOString(),
+    publishedAt: response.item.route.updated_at ?? new Date().toISOString(),
     uploadedByName: accountContext.username,
+    catalogRouteId: response.item.id,
+    catalogSource: response.item.source ?? 'ClimbApp',
+    catalogRouteUpdatedAt: response.item.route.updated_at ?? null,
   });
 
   return response.item;
@@ -308,8 +357,27 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
       parsed && typeof parsed === 'object' && 'message' in parsed && typeof parsed.message === 'string'
         ? parsed.message
         : `HTTP ${response.status}`;
-    throw new Error(message);
+    throw new SyncRequestError(message, response.status, parsed);
   }
 
   return parsed as T;
+}
+
+function extractDuplicateCandidate(payload: unknown): {
+  existingItem: PublicRouteBundle;
+  message: string;
+} | null {
+  if (!payload || typeof payload !== 'object') {
+    return null;
+  }
+
+  const candidate = payload as DuplicateCandidateResponse;
+  if (candidate.code !== 'duplicate_candidate' || !candidate.existingItem) {
+    return null;
+  }
+
+  return {
+    existingItem: candidate.existingItem,
+    message: candidate.message || 'V otevřené databázi už existuje podobná cesta.',
+  };
 }

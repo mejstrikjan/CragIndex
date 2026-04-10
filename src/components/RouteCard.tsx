@@ -39,7 +39,11 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
     ? publishNeedsRefresh
       ? 'Zveřejněno • čeká aktualizace'
       : 'Zveřejněno'
-    : null;
+    : route.catalog_route_id
+      ? publishNeedsRefresh
+        ? 'Napojeno na katalog • čeká aktualizace'
+        : 'Napojeno na katalog'
+      : null;
   const contextualMeta =
     route.type === 'indoor'
       ? route.indoor_color
@@ -102,12 +106,31 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
               style={[
                 styles.contextBadge,
                 {
-                  backgroundColor: publishNeedsRefresh ? colors.warning : colors.accent,
-                  borderColor: publishNeedsRefresh ? colors.warning : colors.accent,
+                  backgroundColor: route.published_to_catalog
+                    ? publishNeedsRefresh
+                      ? colors.warning
+                      : colors.accent
+                    : publishNeedsRefresh
+                      ? colors.warning
+                      : colors.primarySoft,
+                  borderColor: route.published_to_catalog
+                    ? publishNeedsRefresh
+                      ? colors.warning
+                      : colors.accent
+                    : publishNeedsRefresh
+                      ? colors.warning
+                      : colors.primarySoft,
                 },
               ]}
             >
-              <Text style={styles.contextBadgeText}>☁ {publishLabel}</Text>
+              <Text
+                style={[
+                  styles.contextBadgeText,
+                  !route.published_to_catalog ? { color: colors.primaryDark } : null,
+                ]}
+              >
+                ☁ {publishLabel}
+              </Text>
             </View>
           ) : null}
           {route.last_ascent_date ? (

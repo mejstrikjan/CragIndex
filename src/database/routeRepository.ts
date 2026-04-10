@@ -142,10 +142,10 @@ export async function insertRoute(
 
   try {
     await db.runAsync(
-      `INSERT INTO routes (id, name, grade, grade_system, grade_index, type, description, rating, latitude, longitude, area_id, crag_id, sector_id, photo_uri, rock_type, indoor_color, author_name, uploaded_by_name, route_date, route_status, favorite, created_at, updated_at, synced)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      `INSERT INTO routes (id, name, grade, grade_system, grade_index, type, description, rating, latitude, longitude, area_id, crag_id, sector_id, photo_uri, rock_type, indoor_color, author_name, uploaded_by_name, route_date, route_status, favorite, catalog_route_id, catalog_source, catalog_route_updated_at, created_at, updated_at, synced)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       [id, route.name, route.grade, route.grade_system, gradeIdx, route.type, route.description, route.rating,
-       route.latitude, route.longitude, route.area_id, route.crag_id, route.sector_id, route.photo_uri, route.rock_type, route.indoor_color, route.author_name, route.uploaded_by_name, route.route_date, route.route_status, route.favorite ? 1 : 0, now, now]
+       route.latitude, route.longitude, route.area_id, route.crag_id, route.sector_id, route.photo_uri, route.rock_type, route.indoor_color, route.author_name, route.uploaded_by_name, route.route_date, route.route_status, route.favorite ? 1 : 0, route.catalog_route_id ?? null, route.catalog_source ?? null, route.catalog_route_updated_at ?? null, now, now]
     );
   } catch (error) {
     throw normalizeRoutePersistenceError(error);
@@ -203,6 +203,9 @@ export async function updateRoute(
   if (route.route_date !== undefined) { fields.push('route_date = ?'); values.push(route.route_date); }
   if (route.route_status !== undefined) { fields.push('route_status = ?'); values.push(route.route_status); }
   if (route.favorite !== undefined) { fields.push('favorite = ?'); values.push(route.favorite ? 1 : 0); }
+  if (route.catalog_route_id !== undefined) { fields.push('catalog_route_id = ?'); values.push(route.catalog_route_id); }
+  if (route.catalog_source !== undefined) { fields.push('catalog_source = ?'); values.push(route.catalog_source); }
+  if (route.catalog_route_updated_at !== undefined) { fields.push('catalog_route_updated_at = ?'); values.push(route.catalog_route_updated_at); }
 
   values.push(id);
   try {
@@ -223,6 +226,9 @@ export async function setRoutePublishedState(input: {
   publishedCatalogId: string | null;
   publishedAt: string | null;
   uploadedByName?: string | null;
+  catalogRouteId?: string | null;
+  catalogSource?: string | null;
+  catalogRouteUpdatedAt?: string | null;
 }): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
@@ -231,6 +237,9 @@ export async function setRoutePublishedState(input: {
             published_catalog_id = ?,
             published_at = ?,
             uploaded_by_name = COALESCE(?, uploaded_by_name),
+            catalog_route_id = COALESCE(?, catalog_route_id),
+            catalog_source = COALESCE(?, catalog_source),
+            catalog_route_updated_at = COALESCE(?, catalog_route_updated_at),
             updated_at = COALESCE(?, updated_at),
             synced = CASE WHEN ? IS NOT NULL THEN 0 ELSE synced END
       WHERE id = ?`,
@@ -239,6 +248,9 @@ export async function setRoutePublishedState(input: {
       input.publishedCatalogId,
       input.publishedAt,
       input.uploadedByName ?? null,
+      input.catalogRouteId ?? null,
+      input.catalogSource ?? null,
+      input.catalogRouteUpdatedAt ?? null,
       input.publishedAt,
       input.uploadedByName ?? null,
       input.routeId,
@@ -276,6 +288,9 @@ function mapRow(row: any): ClimbingRoute {
     published_to_catalog: row.published_to_catalog === 1,
     published_catalog_id: row.published_catalog_id ?? null,
     published_at: row.published_at ?? null,
+    catalog_route_id: row.catalog_route_id ?? null,
+    catalog_source: row.catalog_source ?? null,
+    catalog_route_updated_at: row.catalog_route_updated_at ?? null,
     last_ascent_date: row.last_ascent_date ?? null,
     ascent_count: row.ascent_count ?? 0,
     created_at: row.created_at,

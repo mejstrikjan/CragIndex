@@ -85,7 +85,11 @@ async function publishCatalogRoute(input) {
     throw new ErrorWithStatus('Publikovaná cesta musí mít route.id.', 400);
   }
 
-  const publishedId = buildPublishedCatalogId(item.route.id);
+  const targetCatalogId =
+    typeof input.targetCatalogId === 'string' && input.targetCatalogId.trim()
+      ? input.targetCatalogId.trim()
+      : null;
+  const publishedId = targetCatalogId || buildPublishedCatalogId(item.route.id);
   const payload = {
     ...sanitizeBundle({
       ...item,
@@ -100,6 +104,12 @@ async function publishCatalogRoute(input) {
   };
 
   return withTransaction(async (client) => {
+    if (targetCatalogId) {
+      const targetItem = await getCatalogRouteForClient(client, targetCatalogId);
+      if (!targetItem) {
+        throw new ErrorWithStatus(`Cílová katalogová cesta "${targetCatalogId}" nebyla nalezena.`, 404);
+      }
+    }
     const existingItem = await getCatalogRouteForClient(client, publishedId);
     return upsertCatalogEntry(client, payload, existingItem, publishedId);
   });

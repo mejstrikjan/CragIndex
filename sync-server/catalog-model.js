@@ -1,8 +1,11 @@
 class CatalogValidationError extends Error {
-  constructor(message, statusCode = 400) {
+  constructor(message, statusCode = 400, details = null) {
     super(message);
     this.name = 'CatalogValidationError';
     this.statusCode = statusCode;
+    if (details && typeof details === 'object') {
+      Object.assign(this, details);
+    }
   }
 }
 
@@ -166,6 +169,14 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
 
   if (duplicateResult.rowCount > 0) {
     throw new CatalogValidationError(`Catalog route "${normalized.id}" already exists.`);
+  }
+
+  const conflictingRoute = await findConflictingCatalogRoute(client, normalized, normalizedRequestedId);
+  if (conflictingRoute) {
+    throw new CatalogValidationError(buildCatalogDuplicateMessage(conflictingRoute), 409, {
+      code: 'duplicate_candidate',
+      existingItem: cloneValue(conflictingRoute),
+    });
   }
 
   await client.query(
@@ -394,6 +405,79 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
   });
 
   return cloneValue(normalized);
+}
+
+async function findConflictingCatalogRoute(client, normalized, excludedId = null) {
+  const locationKeys = buildCatalogLocationUniquenessKeys(normalized.route);
+  const result = await client.query(
+    buildCatalogSelectQuery(`
+      WHERE LOWER(TRIM(route.name)) = LOWER(TRIM($1))
+        AND COALESCE(route.area_id, '') = $2
+        AND COALESCE(route.crag_id, '') = $3
+        AND COALESCE(route.sector_id, '') = $4
+        AND CASE
+          WHEN COALESCE(route.area_id, '') <> ''
+            OR COALESCE(route.crag_id, '') <> ''
+            OR COALESCE(route.sector_id, '') <> ''
+          THEN NULL
+          WHEN route.latitude IS NULL THEN NULL
+          ELSE ROUND(route.latitude::numeric, 5)
+        END IS NOT DISTINCT FROM $5::numeric
+        AND CASE
+          WHEN COALESCE(route.area_id, '') <> ''
+            OR COALESCE(route.crag_id, '') <> ''
+            OR COALESCE(route.sector_id, '') <> ''
+          THEN NULL
+          WHEN route.longitude IS NULL THEN NULL
+          ELSE ROUND(route.longitude::numeric, 5)
+        END IS NOT DISTINCT FROM $6::numeric
+        AND ($7::TEXT IS NULL OR route.id <> $7)
+      ORDER BY route.updated_at DESC, route.id ASC
+      LIMIT 1
+    `),
+    [
+      normalized.route.name,
+      locationKeys.areaKey,
+      locationKeys.cragKey,
+      locationKeys.sectorKey,
+      locationKeys.latitudeKey,
+      locationKeys.longitudeKey,
+      excludedId,
+    ]
+  );
+
+  return result.rows[0] ? mapCatalogRow(result.rows[0]) : null;
+}
+
+function buildCatalogLocationUniquenessKeys(route) {
+  const areaKey = route.area_id || '';
+  const cragKey = route.crag_id || '';
+  const sectorKey = route.sector_id || '';
+  const hasHierarchyLocation = areaKey !== '' || cragKey !== '' || sectorKey !== '';
+
+  return {
+    areaKey,
+    cragKey,
+    sectorKey,
+    latitudeKey: hasHierarchyLocation || route.latitude === null ? null : Number(route.latitude.toFixed(5)),
+    longitudeKey: hasHierarchyLocation || route.longitude === null ? null : Number(route.longitude.toFixed(5)),
+  };
+}
+
+function buildCatalogDuplicateMessage(item) {
+  const locationParts = [item.area?.name, item.crag?.name, item.sector?.name].filter(
+    (value) => typeof value === 'string' && value.trim()
+  );
+
+  const locationLabel = locationParts.length > 0
+    ? locationParts.join(' > ')
+    : item.route?.latitude !== null && item.route?.longitude !== null
+      ? `GPS ${Number(item.route.latitude).toFixed(5)}, ${Number(item.route.longitude).toFixed(5)}`
+      : '';
+
+  return locationLabel
+    ? `V otevřené databázi už existuje cesta "${item.route.name}" v lokaci ${locationLabel}.`
+    : `V otevřené databázi už existuje cesta "${item.route.name}" na stejném místě.`;
 }
 
 async function cleanupCatalogOrphans(client, { areaIds = [], cragIds = [], sectorIds = [] } = {}) {

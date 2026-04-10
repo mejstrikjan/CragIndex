@@ -3,7 +3,7 @@ import { View, Text, Image, ScrollView, StyleSheet, TouchableOpacity, Alert } fr
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ClimbingRoute, Ascent, ROCK_TYPE_OPTIONS, ROUTE_STATUS_OPTIONS, RouteStatus } from '../types';
+import { ClimbingRoute, Ascent, PublicRouteBundle, ROCK_TYPE_OPTIONS, ROUTE_STATUS_OPTIONS, RouteStatus } from '../types';
 import { getRouteById, deleteRoute, updateRoute } from '../database/routeRepository';
 import { getAscentsByRoute, deleteAscent } from '../database/ascentRepository';
 import { getAreaById } from '../database/areaRepository';
@@ -16,7 +16,7 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
 import { formatStoredDate } from '../utils/date';
-import { publishRouteToCatalog } from '../services/syncService';
+import { DuplicateCatalogCandidateError, publishRouteToCatalog } from '../services/syncService';
 import { getRoutePublishStatusLabel, routeNeedsPublishRefresh } from '../utils/publishState';
 
 const TYPE_LABELS: Record<string, string> = {
@@ -42,9 +42,20 @@ export function RouteDetailScreen() {
   const [locationBreadcrumb, setLocationBreadcrumb] = useState('');
   const [areaPreviewUri, setAreaPreviewUri] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [publishFeedback, setPublishFeedback] = useState<{
+    tone: 'success' | 'error';
+    title: string;
+    message: string;
+  } | null>(null);
+  const [duplicateCandidate, setDuplicateCandidate] = useState<{
+    message: string;
+    existingItem: PublicRouteBundle;
+  } | null>(null);
 
   useFocusEffect(
     useCallback(() => {
+      setPublishFeedback(null);
+      setDuplicateCandidate(null);
       loadRoute();
       loadAscents();
     }, [params.routeId])
@@ -135,27 +146,53 @@ export function RouteDetailScreen() {
     ]);
   };
 
-  const handlePublish = async () => {
+  const runPublish = async (targetCatalogId?: string | null) => {
     if (!route || publishing) {
       return;
     }
 
-    const wasPublished = Boolean(route.published_to_catalog);
+    const wasPublished = Boolean(route.published_to_catalog || targetCatalogId || route.catalog_route_id);
+    setPublishFeedback(null);
+    setDuplicateCandidate(null);
     setPublishing(true);
     try {
-      const published = await publishRouteToCatalog(route.id);
+      const published = await publishRouteToCatalog(route.id, { targetCatalogId: targetCatalogId ?? null });
       await loadRoute();
-      Alert.alert(
-        wasPublished ? 'Zveřejněná cesta aktualizována' : 'Cesta zveřejněna',
-        wasPublished
-          ? `Cesta "${published.route.name}" byla v otevřené databázi aktualizovaná.`
-          : `Cesta "${published.route.name}" byla přidaná do otevřené databáze.`
-      );
+      setPublishFeedback({
+        tone: 'success',
+        title: wasPublished ? 'Hotovo, katalog je aktualizovaný' : 'Yes. Cesta je venku.',
+        message: wasPublished
+          ? `Cesta "${published.route.name}" je teď v otevřené databázi v nejnovější verzi.`
+          : `Cesta "${published.route.name}" byla zveřejněná a ostatní si ji můžou rovnou stáhnout.`,
+      });
     } catch (error) {
-      Alert.alert('Zveřejnění selhalo', String(error));
+      if (error instanceof DuplicateCatalogCandidateError) {
+        setDuplicateCandidate({
+          message: error.message,
+          existingItem: error.existingItem,
+        });
+        return;
+      }
+      setPublishFeedback({
+        tone: 'error',
+        title: 'Zveřejnění se nepovedlo',
+        message: String(error),
+      });
     } finally {
       setPublishing(false);
     }
+  };
+
+  const handlePublish = async () => {
+    await runPublish();
+  };
+
+  const handleMergeIntoExisting = async () => {
+    if (!duplicateCandidate) {
+      return;
+    }
+
+    await runPublish(duplicateCandidate.existingItem.id);
   };
 
   if (!route) {
@@ -180,12 +217,29 @@ export function RouteDetailScreen() {
   const publishNeedsRefresh = routeNeedsPublishRefresh(route);
   const publishStatusLabel = getRoutePublishStatusLabel(route);
   const publishButtonLabel = publishing
-    ? 'Zveřejňuji...'
-    : route.published_to_catalog
-      ? publishNeedsRefresh
-        ? 'Aktualizovat zveřejněnou cestu'
-        : 'Znovu zveřejnit cestu'
+    ? 'Ukládám do otevřené databáze...'
+    : route.published_to_catalog || route.catalog_route_id
+      ? 'Aktualizovat v otevřené databázi'
       : 'Zveřejnit do otevřené databáze';
+  const publishStatusBadgeLabel = route.published_to_catalog
+    ? publishNeedsRefresh
+      ? 'Čeká aktualizace'
+      : 'Aktuální'
+    : route.catalog_route_id
+      ? publishNeedsRefresh
+        ? 'Čeká aktualizace'
+        : 'Napojené'
+    : 'Nezveřejněno';
+  const publishHint = route.published_to_catalog
+    ? publishNeedsRefresh
+      ? 'Lokální změny ještě nejsou propsané do veřejného katalogu. Aktualizace přepíše zveřejněný záznam.'
+      : 'Veřejný katalog už odpovídá aktuální verzi této cesty. Tlačítko aktualizace můžete použít i po dalších úpravách.'
+    : route.catalog_route_id
+      ? publishNeedsRefresh
+        ? 'Tahle lokální cesta je navázaná na veřejný katalog a má novější lokální změny. Aktualizace přepíše odpovídající veřejný záznam.'
+        : 'Tahle lokální cesta je navázaná na veřejný katalog. Když ji upravíte a zveřejníte, aktualizuje se odpovídající veřejný záznam.'
+    : 'Po zveřejnění se cesta objeví v otevřené databázi a půjde stáhnout i na dalších zařízeních.';
+  const duplicateCandidateLocation = duplicateCandidate ? buildPublicLocationLabel(duplicateCandidate.existingItem) : '';
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -334,19 +388,113 @@ export function RouteDetailScreen() {
       </View>
 
       <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Otevřená databáze</Text>
+        <View style={styles.publishPanel}>
+          <View style={styles.publishPanelHeader}>
+            <View style={styles.publishPanelHeaderCopy}>
+              <Text style={styles.publishPanelLabel}>Stav zveřejnění</Text>
+              <Text style={styles.publishPanelTitle}>{publishStatusLabel}</Text>
+            </View>
+            <View
+              style={[
+                styles.publishStatusBadge,
+                route.published_to_catalog
+                  ? publishNeedsRefresh
+                    ? styles.publishStatusBadgeWarning
+                    : styles.publishStatusBadgeSuccess
+                  : styles.publishStatusBadgeMuted,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.publishStatusBadgeText,
+                  !route.published_to_catalog ? styles.publishStatusBadgeTextMuted : null,
+                ]}
+              >
+                {publishStatusBadgeLabel}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={styles.publishHint}>{publishHint}</Text>
+
+          <View style={styles.publishFactGrid}>
+            {route.author_name ? (
+              <View style={styles.publishFactCard}>
+                <Text style={styles.publishFactLabel}>Autor cesty</Text>
+                <Text style={styles.publishFactValue}>{route.author_name}</Text>
+              </View>
+            ) : null}
+            {route.uploaded_by_name ? (
+              <View style={styles.publishFactCard}>
+                <Text style={styles.publishFactLabel}>Do systému přidal</Text>
+                <Text style={styles.publishFactValue}>{route.uploaded_by_name}</Text>
+              </View>
+            ) : null}
+            {route.catalog_route_id ? (
+              <View style={styles.publishFactCard}>
+                <Text style={styles.publishFactLabel}>Napojený katalogový záznam</Text>
+                <Text style={styles.publishFactValue}>{route.catalog_source || 'Open databáze'}</Text>
+              </View>
+            ) : null}
+            <View style={styles.publishFactCard}>
+              <Text style={styles.publishFactLabel}>Poslední zveřejnění</Text>
+              <Text style={styles.publishFactValue}>
+                {route.published_at ? formatPublishTimestamp(route.published_at) : 'Zatím nikdy'}
+              </Text>
+            </View>
+          </View>
+
+          {duplicateCandidate ? (
+            <View style={styles.duplicateCandidateCard}>
+              <Text style={styles.duplicateCandidateEyebrow}>Možná duplicita</Text>
+              <Text style={styles.duplicateCandidateTitle}>Tahle cesta už v katalogu nejspíš je</Text>
+              <Text style={styles.duplicateCandidateText}>{duplicateCandidate.message}</Text>
+              <View style={styles.duplicateCandidateFacts}>
+                <Text style={styles.duplicateCandidateFact}>Cesta: {duplicateCandidate.existingItem.route.name}</Text>
+                <Text style={styles.duplicateCandidateFact}>Obtížnost: {duplicateCandidate.existingItem.route.grade || '?'}</Text>
+                <Text style={styles.duplicateCandidateFact}>Místo: {duplicateCandidateLocation}</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.duplicateCandidateButton}
+                onPress={handleMergeIntoExisting}
+                disabled={publishing}
+              >
+                <Text style={styles.duplicateCandidateButtonText}>
+                  {publishing ? 'Aktualizuji existující záznam...' : 'Aktualizovat existující záznam'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          {publishFeedback ? (
+            <View
+              style={[
+                styles.publishNotice,
+                publishFeedback.tone === 'success' ? styles.publishNoticeSuccess : styles.publishNoticeError,
+              ]}
+            >
+              {publishFeedback.tone === 'success' ? (
+                <View style={styles.publishCelebrationRow}>
+                  <Text style={styles.publishCelebrationIcon}>✨</Text>
+                  <Text style={styles.publishCelebrationText}>Open databáze +1</Text>
+                </View>
+              ) : null}
+              <Text style={styles.publishNoticeTitle}>{publishFeedback.title}</Text>
+              <Text style={styles.publishNoticeText}>{publishFeedback.message}</Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+
+      <View style={styles.section}>
         <Text style={styles.sectionTitle}>Info</Text>
-        {route.author_name ? <Text style={styles.info}>Autor cesty: {route.author_name}</Text> : null}
-        {route.uploaded_by_name ? <Text style={styles.info}>Do systému přidal: {route.uploaded_by_name}</Text> : null}
         <Text style={styles.info}>Datum vytvoření cesty: {formatRouteDate(route.route_date)}</Text>
         <Text style={styles.info}>Vytvořeno: {new Date(route.created_at).toLocaleDateString('cs-CZ')}</Text>
         <Text style={styles.info}>Upraveno: {new Date(route.updated_at).toLocaleDateString('cs-CZ')}</Text>
         <Text style={styles.info}>
           Stav: {route.synced ? '✅ Synchronizováno' : '⏳ Čeká na synchronizaci'}
         </Text>
-        <Text style={styles.info}>Open databáze: {publishStatusLabel}</Text>
-        {route.published_at ? (
-          <Text style={styles.info}>Poslední zveřejnění: {formatPublishTimestamp(route.published_at)}</Text>
-        ) : null}
       </View>
 
       <TouchableOpacity
@@ -418,6 +566,186 @@ function createStyles(colors: AppColors) {
   coords: { fontSize: 14, color: colors.primaryDark, fontFamily: 'monospace' },
   routeMapWrap: { marginTop: 12 },
   info: { fontSize: 14, color: colors.textMuted, marginBottom: 4 },
+  publishPanel: {
+    marginTop: 2,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  publishPanelHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  publishPanelHeaderCopy: {
+    flex: 1,
+  },
+  publishPanelLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  publishPanelTitle: {
+    marginTop: 4,
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  publishStatusBadge: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+  },
+  publishStatusBadgeMuted: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+  },
+  publishStatusBadgeSuccess: {
+    backgroundColor: colors.success,
+    borderColor: colors.success,
+  },
+  publishStatusBadgeWarning: {
+    backgroundColor: colors.warning,
+    borderColor: colors.warning,
+  },
+  publishStatusBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.textOnDark,
+  },
+  publishStatusBadgeTextMuted: {
+    color: colors.textMuted,
+  },
+  publishHint: {
+    marginTop: 12,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.textMuted,
+  },
+  publishFactGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 14,
+  },
+  publishFactCard: {
+    flexGrow: 1,
+    minWidth: 150,
+    backgroundColor: colors.surface,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  publishFactLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  publishFactValue: {
+    marginTop: 6,
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  publishNotice: {
+    marginTop: 14,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+  },
+  publishNoticeSuccess: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.success,
+  },
+  publishNoticeError: {
+    backgroundColor: colors.surface,
+    borderColor: colors.danger,
+  },
+  publishNoticeTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  publishCelebrationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  publishCelebrationIcon: {
+    fontSize: 18,
+  },
+  publishCelebrationText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.success,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  publishNoticeText: {
+    marginTop: 4,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textMuted,
+  },
+  duplicateCandidateCard: {
+    marginTop: 14,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.warning,
+    backgroundColor: colors.surface,
+  },
+  duplicateCandidateEyebrow: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.warning,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  duplicateCandidateTitle: {
+    marginTop: 6,
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  duplicateCandidateText: {
+    marginTop: 6,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textMuted,
+  },
+  duplicateCandidateFacts: {
+    marginTop: 10,
+    gap: 4,
+  },
+  duplicateCandidateFact: {
+    fontSize: 12,
+    color: colors.primaryDark,
+    fontWeight: '600',
+  },
+  duplicateCandidateButton: {
+    marginTop: 12,
+    borderRadius: 12,
+    paddingVertical: 12,
+    backgroundColor: colors.warning,
+    alignItems: 'center',
+  },
+  duplicateCandidateButtonText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.textOnDark,
+  },
   favoriteChip: {
     alignSelf: 'flex-start',
     paddingHorizontal: 12,
@@ -491,4 +819,11 @@ function formatRouteDate(value: string): string {
 function formatPublishTimestamp(value: string): string {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('cs-CZ');
+}
+
+function buildPublicLocationLabel(bundle: PublicRouteBundle): string {
+  const parts = [bundle.area?.name, bundle.crag?.name, bundle.sector?.name].filter(
+    (value): value is string => typeof value === 'string' && value.trim().length > 0
+  );
+  return parts.length > 0 ? parts.join(' > ') : 'Bez bližší lokace';
 }

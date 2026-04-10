@@ -364,10 +364,17 @@ const server = http.createServer(async (request, response) => {
     if (statusCode === 401) {
       response.setHeader('WWW-Authenticate', 'Bearer');
     }
-    sendJson(response, statusCode, {
+    const payload = {
       error: statusCode >= 500 ? 'Internal Server Error' : 'Bad Request',
       message: error instanceof Error ? error.message : 'Unknown error',
-    });
+    };
+    if (typeof error?.code === 'string') {
+      payload.code = error.code;
+    }
+    if (error?.existingItem) {
+      payload.existingItem = error.existingItem;
+    }
+    sendJson(response, statusCode, payload);
   }
 });
 

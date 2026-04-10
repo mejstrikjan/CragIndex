@@ -116,6 +116,9 @@ export interface ClimbingRoute {
   published_to_catalog?: boolean;
   published_catalog_id?: string | null;
   published_at?: string | null;
+  catalog_route_id?: string | null;
+  catalog_source?: string | null;
+  catalog_route_updated_at?: string | null;
   last_ascent_date?: string | null;
   ascent_count?: number;
   created_at: string;
