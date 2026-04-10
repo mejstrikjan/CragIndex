@@ -1,6 +1,11 @@
 import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../config/sync';
 import { PublicRouteBundle, SyncAccount, SyncConfig, UserProfile } from '../types';
 import { getDatabase } from './database';
+import {
+  buildRouteNameUniquenessParams,
+  getRouteNameUniquenessWhereSql,
+  isDuplicateRouteNameError,
+} from './routeNameUniqueness';
 
 const SYNC_CONFIG_ID = 'default';
 
@@ -318,66 +323,95 @@ export async function getLocalCatalogRouteIds(): Promise<Set<string>> {
   return ids;
 }
 
-export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promise<{ alreadyPresent: boolean }> {
+export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promise<{
+  alreadyPresent: boolean;
+  linkedExisting: boolean;
+}> {
   const db = await getDatabase();
   const existing = await db.getFirstAsync<{ id: string }>(
     'SELECT id FROM routes WHERE catalog_route_id = ? OR published_catalog_id = ? LIMIT 1',
     [bundle.id, bundle.id]
   );
   if (existing) {
-    return { alreadyPresent: true };
+    return { alreadyPresent: true, linkedExisting: false };
   }
 
   const now = new Date().toISOString();
+  const duplicate = await findRouteByNameAndPlace(db, bundle);
+  if (duplicate) {
+    if (duplicate.catalog_route_id === bundle.id || duplicate.published_catalog_id === bundle.id) {
+      return { alreadyPresent: true, linkedExisting: false };
+    }
+    if (duplicate.catalog_route_id || duplicate.published_catalog_id) {
+      throw new Error(
+        'Na stejném místě už máte lokální cestu, která je navázaná na jiný katalogový záznam.'
+      );
+    }
+
+    await linkExistingRouteToCatalog(db, duplicate.id, bundle, now);
+    return { alreadyPresent: false, linkedExisting: true };
+  }
+
   const localRouteId = generateLocalRouteId();
 
-  await db.withTransactionAsync(async () => {
-    if (bundle.area) {
-      await upsertEntityRecord(db, 'areas', {
-        ...bundle.area,
-        created_at: bundle.area.created_at || now,
-        updated_at: bundle.area.updated_at || bundle.area.created_at || now,
+  try {
+    await db.withTransactionAsync(async () => {
+      if (bundle.area) {
+        await upsertEntityRecord(db, 'areas', {
+          ...bundle.area,
+          created_at: bundle.area.created_at || now,
+          updated_at: bundle.area.updated_at || bundle.area.created_at || now,
+          synced: 0,
+        });
+      }
+
+      if (bundle.crag) {
+        await upsertEntityRecord(db, 'crags', {
+          ...bundle.crag,
+          created_at: bundle.crag.created_at || now,
+          updated_at: bundle.crag.updated_at || bundle.crag.created_at || now,
+          synced: 0,
+        });
+      }
+
+      if (bundle.sector) {
+        await upsertEntityRecord(db, 'sectors', {
+          ...bundle.sector,
+          created_at: bundle.sector.created_at || now,
+          updated_at: bundle.sector.updated_at || bundle.sector.created_at || now,
+          synced: 0,
+        });
+      }
+
+      await upsertEntityRecord(db, 'routes', {
+        ...bundle.route,
+        id: localRouteId,
+        area_id: bundle.area?.id ?? bundle.route.area_id ?? null,
+        crag_id: bundle.crag?.id ?? bundle.route.crag_id ?? null,
+        sector_id: bundle.sector?.id ?? bundle.route.sector_id ?? null,
+        catalog_route_id: bundle.id,
+        catalog_source: bundle.source ?? null,
+        catalog_route_updated_at: bundle.route.updated_at || now,
+        published_to_catalog: false,
+        published_catalog_id: null,
+        published_at: null,
+        created_at: bundle.route.created_at || now,
+        updated_at: bundle.route.updated_at || bundle.route.created_at || now,
         synced: 0,
       });
-    }
-
-    if (bundle.crag) {
-      await upsertEntityRecord(db, 'crags', {
-        ...bundle.crag,
-        created_at: bundle.crag.created_at || now,
-        updated_at: bundle.crag.updated_at || bundle.crag.created_at || now,
-        synced: 0,
-      });
-    }
-
-    if (bundle.sector) {
-      await upsertEntityRecord(db, 'sectors', {
-        ...bundle.sector,
-        created_at: bundle.sector.created_at || now,
-        updated_at: bundle.sector.updated_at || bundle.sector.created_at || now,
-        synced: 0,
-      });
-    }
-
-    await upsertEntityRecord(db, 'routes', {
-      ...bundle.route,
-      id: localRouteId,
-      area_id: bundle.area?.id ?? bundle.route.area_id ?? null,
-      crag_id: bundle.crag?.id ?? bundle.route.crag_id ?? null,
-      sector_id: bundle.sector?.id ?? bundle.route.sector_id ?? null,
-      catalog_route_id: bundle.id,
-      catalog_source: bundle.source ?? null,
-      catalog_route_updated_at: bundle.route.updated_at || now,
-      published_to_catalog: false,
-      published_catalog_id: null,
-      published_at: null,
-      created_at: bundle.route.created_at || now,
-      updated_at: bundle.route.updated_at || bundle.route.created_at || now,
-      synced: 0,
     });
-  });
+  } catch (error) {
+    if (isDuplicateRouteNameError(error)) {
+      const duplicateAfterInsert = await findRouteByNameAndPlace(db, bundle);
+      if (duplicateAfterInsert && !duplicateAfterInsert.catalog_route_id && !duplicateAfterInsert.published_catalog_id) {
+        await linkExistingRouteToCatalog(db, duplicateAfterInsert.id, bundle, now);
+        return { alreadyPresent: false, linkedExisting: true };
+      }
+    }
+    throw error;
+  }
 
-  return { alreadyPresent: false };
+  return { alreadyPresent: false, linkedExisting: false };
 }
 
 export function buildSyncUserId(email: string): string {
@@ -471,5 +505,88 @@ function generateLocalRouteId(): string {
     const random = (Math.random() * 16) | 0;
     const value = character === 'x' ? random : (random & 0x3) | 0x8;
     return value.toString(16);
+  });
+}
+
+async function findRouteByNameAndPlace(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  bundle: PublicRouteBundle
+): Promise<{
+  id: string;
+  catalog_route_id: string | null;
+  published_catalog_id: string | null;
+} | null> {
+  const params = buildRouteNameUniquenessParams({
+    name: bundle.route.name,
+    area_id: bundle.area?.id ?? bundle.route.area_id ?? null,
+    crag_id: bundle.crag?.id ?? bundle.route.crag_id ?? null,
+    sector_id: bundle.sector?.id ?? bundle.route.sector_id ?? null,
+    latitude: bundle.route.latitude,
+    longitude: bundle.route.longitude,
+  });
+
+  return db.getFirstAsync<{
+    id: string;
+    catalog_route_id: string | null;
+    published_catalog_id: string | null;
+  }>(
+    `SELECT id, catalog_route_id, published_catalog_id
+       FROM routes
+      WHERE ${getRouteNameUniquenessWhereSql()}
+      LIMIT 1`,
+    params
+  );
+}
+
+async function linkExistingRouteToCatalog(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  routeId: string,
+  bundle: PublicRouteBundle,
+  now: string
+): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    if (bundle.area) {
+      await upsertEntityRecord(db, 'areas', {
+        ...bundle.area,
+        created_at: bundle.area.created_at || now,
+        updated_at: bundle.area.updated_at || bundle.area.created_at || now,
+        synced: 0,
+      });
+    }
+
+    if (bundle.crag) {
+      await upsertEntityRecord(db, 'crags', {
+        ...bundle.crag,
+        created_at: bundle.crag.created_at || now,
+        updated_at: bundle.crag.updated_at || bundle.crag.created_at || now,
+        synced: 0,
+      });
+    }
+
+    if (bundle.sector) {
+      await upsertEntityRecord(db, 'sectors', {
+        ...bundle.sector,
+        created_at: bundle.sector.created_at || now,
+        updated_at: bundle.sector.updated_at || bundle.sector.created_at || now,
+        synced: 0,
+      });
+    }
+
+    await db.runAsync(
+      `UPDATE routes
+          SET catalog_route_id = ?,
+              catalog_source = ?,
+              catalog_route_updated_at = ?,
+              updated_at = ?,
+              synced = 0
+        WHERE id = ?`,
+      [
+        bundle.id,
+        bundle.source ?? null,
+        bundle.route.updated_at || now,
+        now,
+        routeId,
+      ]
+    );
   });
 }

@@ -152,18 +152,31 @@ export function RouteDetailScreen() {
     }
 
     const wasPublished = Boolean(route.published_to_catalog || targetCatalogId || route.catalog_route_id);
+    const mergedIntoExisting = Boolean(
+      targetCatalogId &&
+      targetCatalogId !== route.catalog_route_id &&
+      targetCatalogId !== route.published_catalog_id
+    );
     setPublishFeedback(null);
     setDuplicateCandidate(null);
     setPublishing(true);
     try {
       const published = await publishRouteToCatalog(route.id, { targetCatalogId: targetCatalogId ?? null });
+      const linkedRoute = buildLinkedPublishedRoute(route, published);
+      setRoute(linkedRoute);
       await loadRoute();
       setPublishFeedback({
         tone: 'success',
-        title: wasPublished ? 'Hotovo, katalog je aktualizovaný' : 'Yes. Cesta je venku.',
-        message: wasPublished
-          ? `Cesta "${published.route.name}" je teď v otevřené databázi v nejnovější verzi.`
-          : `Cesta "${published.route.name}" byla zveřejněná a ostatní si ji můžou rovnou stáhnout.`,
+        title: mergedIntoExisting
+          ? 'Hotovo, cesta je propojená s katalogem'
+          : wasPublished
+            ? 'Hotovo, katalog je aktualizovaný'
+            : 'Yes. Cesta je venku.',
+        message: mergedIntoExisting
+          ? `Lokální cesta "${published.route.name}" je teď navázaná na existující záznam v otevřené databázi. V katalogu už se bude rovnou tvářit jako vaše.`
+          : wasPublished
+            ? `Cesta "${published.route.name}" je teď v otevřené databázi v nejnovější verzi.`
+            : `Cesta "${published.route.name}" byla zveřejněná a ostatní si ji můžou rovnou stáhnout.`,
       });
     } catch (error) {
       if (error instanceof DuplicateCatalogCandidateError) {
@@ -826,4 +839,21 @@ function buildPublicLocationLabel(bundle: PublicRouteBundle): string {
     (value): value is string => typeof value === 'string' && value.trim().length > 0
   );
   return parts.length > 0 ? parts.join(' > ') : 'Bez bližší lokace';
+}
+
+function buildLinkedPublishedRoute(route: ClimbingRoute, published: PublicRouteBundle): ClimbingRoute {
+  const publishedAt = published.route.updated_at ?? new Date().toISOString();
+
+  return {
+    ...route,
+    published_to_catalog: true,
+    published_catalog_id: published.id,
+    published_at: publishedAt,
+    catalog_route_id: published.id,
+    catalog_source: published.source ?? route.catalog_source ?? 'ClimbApp',
+    catalog_route_updated_at: publishedAt,
+    uploaded_by_name: published.route.uploaded_by_name || route.uploaded_by_name,
+    updated_at: publishedAt,
+    synced: false,
+  };
 }

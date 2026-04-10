@@ -104,7 +104,7 @@ export function HomeScreen() {
       <View style={styles.searchContainer}>
         <TextInput
           style={styles.searchInput}
-          placeholder="Hledat cesty..."
+          placeholder="Hledat cesty, oblasti a místa..."
           placeholderTextColor={colors.textMuted}
           value={search}
           onChangeText={setSearch}

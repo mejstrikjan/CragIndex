@@ -143,12 +143,14 @@ export async function fetchPublicRouteCatalog(search = ''): Promise<PublicRouteB
 
 export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterImport = false): Promise<{
   alreadyPresent: boolean;
+  linkedExisting: boolean;
   syncSummary: SyncRunSummary | null;
 }> {
   const imported = await importPublicRouteBundle(bundle);
   if (imported.alreadyPresent) {
     return {
       alreadyPresent: true,
+      linkedExisting: false,
       syncSummary: null,
     };
   }
@@ -156,12 +158,14 @@ export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterIm
   if (!syncAfterImport) {
     return {
       alreadyPresent: false,
+      linkedExisting: imported.linkedExisting,
       syncSummary: null,
     };
   }
 
   return {
     alreadyPresent: false,
+    linkedExisting: imported.linkedExisting,
     syncSummary: await syncNow(),
   };
 }

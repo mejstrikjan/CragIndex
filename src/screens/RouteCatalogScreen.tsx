@@ -81,8 +81,15 @@ export function RouteCatalogScreen() {
 
       if (result.syncSummary) {
         Alert.alert(
-          'Cesta stažena a synchronizována',
-          `Odesláno: ${result.syncSummary.pushed}, staženo zpět: ${result.syncSummary.upserted}.`
+          result.linkedExisting ? 'Cesta propojena a synchronizována' : 'Cesta stažena a synchronizována',
+          result.linkedExisting
+            ? `Našli jsme stejnou lokální cestu a propojili ji s katalogem. Odesláno: ${result.syncSummary.pushed}, staženo zpět: ${result.syncSummary.upserted}.`
+            : `Odesláno: ${result.syncSummary.pushed}, staženo zpět: ${result.syncSummary.upserted}.`
+        );
+      } else if (result.linkedExisting) {
+        Alert.alert(
+          'Cesta propojena s katalogem',
+          'Našli jsme stejnou lokální cestu a místo duplikátu jsme ji rovnou napojili na otevřenou databázi.'
         );
       } else if (accountConfigured) {
         Alert.alert('Cesta stažena', 'Cesta byla uložená lokálně. Synchronizaci můžete spustit i později z profilu.');

@@ -10,6 +10,9 @@ import {
 
 const ROUTE_STATS_JOIN = `
   FROM routes
+  LEFT JOIN areas ON areas.id = routes.area_id
+  LEFT JOIN crags ON crags.id = routes.crag_id
+  LEFT JOIN sectors ON sectors.id = routes.sector_id
   LEFT JOIN (
     SELECT route_id, MAX(date) AS last_ascent_date, COUNT(*) AS ascent_count
       FROM ascents
@@ -46,9 +49,14 @@ export async function searchRoutes(query: string): Promise<ClimbingRoute[]> {
   const like = `%${query}%`;
   const rows = await db.getAllAsync<any>(
     `${ROUTE_SELECT}
-     WHERE routes.name LIKE ? OR routes.description LIKE ? OR routes.grade LIKE ?
+     WHERE routes.name LIKE ?
+        OR routes.description LIKE ?
+        OR routes.grade LIKE ?
+        OR COALESCE(areas.name, '') LIKE ?
+        OR COALESCE(crags.name, '') LIKE ?
+        OR COALESCE(sectors.name, '') LIKE ?
      ORDER BY routes.updated_at DESC`,
-    [like, like, like]
+    [like, like, like, like, like, like]
   );
   return rows.map(mapRow);
 }
@@ -64,8 +72,15 @@ export async function getFilteredRoutes(
 
   if (search.trim()) {
     const like = `%${search.trim()}%`;
-    conditions.push('(routes.name LIKE ? OR routes.description LIKE ? OR routes.grade LIKE ?)');
-    params.push(like, like, like);
+    conditions.push(`(
+      routes.name LIKE ?
+      OR routes.description LIKE ?
+      OR routes.grade LIKE ?
+      OR COALESCE(areas.name, '') LIKE ?
+      OR COALESCE(crags.name, '') LIKE ?
+      OR COALESCE(sectors.name, '') LIKE ?
+    )`);
+    params.push(like, like, like, like, like, like);
   }
 
   if (filter.types.length > 0) {
