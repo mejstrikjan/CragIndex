@@ -176,11 +176,14 @@ export interface SyncConfig {
   current_user_id: string | null;
   last_cursor: number;
   last_synced_at: string | null;
+  auth_token: string | null;
+  auth_expires_at: string | null;
 }
 
 export interface SyncAccount {
   profile: UserProfile | null;
   config: SyncConfig;
+  isAuthenticated: boolean;
 }
 
 export interface PublicRouteBundle {

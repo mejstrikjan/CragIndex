@@ -8,6 +8,7 @@ const {
   resetDatabase,
   withTransaction,
 } = require('./db');
+const { deleteUserAuthIdentity } = require('./user-auth');
 
 class SyncRequestError extends Error {
   constructor(message, statusCode = 400) {
@@ -333,6 +334,7 @@ async function deleteAccountCascade(userId) {
       `,
       [normalizedUserId]
     );
+    await deleteUserAuthIdentity(client, normalizedUserId);
 
     return {
       deletedAt: new Date().toISOString(),

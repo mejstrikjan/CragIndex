@@ -36,6 +36,22 @@ export interface SyncPullChange {
   record: Record<string, unknown> | null;
 }
 
+interface RemoteAuthSessionResponse {
+  session?: {
+    token?: string;
+    tokenType?: string;
+    expiresAt?: string | null;
+    user?: {
+      userId: string;
+      username: string;
+      email: string;
+      createdAt?: string | null;
+      updatedAt?: string | null;
+      active?: boolean;
+    };
+  };
+}
+
 interface TableSpec {
   columns: readonly string[];
   booleanColumns: readonly string[];
@@ -114,63 +130,211 @@ export async function getSyncAccount(): Promise<SyncAccount> {
   return {
     config,
     profile: profile ? mapUserProfile(profile) : null,
+    isAuthenticated: Boolean(profile && config.auth_token && isSessionStillValid(config.auth_expires_at)),
   };
 }
 
-export async function saveSyncAccount(input: {
+export async function refreshSyncSession(): Promise<SyncAccount> {
+  const account = await getSyncAccount();
+  if (!account.profile || !account.config.auth_token) {
+    return account;
+  }
+
+  if (!isSessionStillValid(account.config.auth_expires_at)) {
+    await clearStoredSession(account);
+    return getSyncAccount();
+  }
+
+  try {
+    const response = await fetchRemoteJson<RemoteAuthSessionResponse>(
+      `${normalizeServerUrl(account.config.server_url)}/auth/me`,
+      {
+        headers: {
+          Authorization: `Bearer ${account.config.auth_token}`,
+        },
+      }
+    );
+    return persistAuthenticatedAccountState(account, response);
+  } catch (error) {
+    if (isUnauthorizedMessage(String(error))) {
+      await clearStoredSession(account);
+      return getSyncAccount();
+    }
+    throw error;
+  }
+}
+
+export async function saveSyncServerUrl(serverUrlInput: string): Promise<SyncAccount> {
+  const serverUrl = normalizeServerUrl(serverUrlInput || DEFAULT_SYNC_SERVER_URL);
+  if (!/^https?:\/\//.test(serverUrl)) {
+    throw new Error('URL sync serveru musí začínat na http:// nebo https://.');
+  }
+
+  const existingAccount = await getSyncAccount();
+  const shouldClearSession = normalizeServerUrl(existingAccount.config.server_url) !== serverUrl;
+  const db = await getDatabase();
+
+  await db.runAsync(
+    `INSERT INTO sync_config (id, server_url, current_user_id, last_cursor, last_synced_at, auth_token, auth_expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       server_url = excluded.server_url,
+       current_user_id = excluded.current_user_id,
+       last_cursor = excluded.last_cursor,
+       last_synced_at = excluded.last_synced_at,
+       auth_token = excluded.auth_token,
+       auth_expires_at = excluded.auth_expires_at`,
+    [
+      SYNC_CONFIG_ID,
+      serverUrl,
+      existingAccount.config.current_user_id,
+      shouldClearSession ? 0 : existingAccount.config.last_cursor,
+      shouldClearSession ? null : existingAccount.config.last_synced_at,
+      shouldClearSession ? null : existingAccount.config.auth_token,
+      shouldClearSession ? null : existingAccount.config.auth_expires_at,
+    ]
+  );
+
+  return getSyncAccount();
+}
+
+export async function registerSyncAccount(input: {
   username: string;
   email: string;
+  password: string;
   serverUrl: string;
 }): Promise<SyncAccount> {
-  const username = input.username.trim() || input.email.trim().split('@')[0] || 'local-user';
+  const username = input.username.trim();
+  if (!username) {
+    throw new Error('Zadejte uživatelské jméno.');
+  }
+
+  return authenticateSyncAccount('/auth/register', {
+    username,
+    email: input.email,
+    password: input.password,
+    serverUrl: input.serverUrl,
+  });
+}
+
+export async function loginSyncAccount(input: {
+  email: string;
+  password: string;
+  serverUrl: string;
+}): Promise<SyncAccount> {
+  return authenticateSyncAccount('/auth/login', {
+    email: input.email,
+    password: input.password,
+    serverUrl: input.serverUrl,
+  });
+}
+
+export async function logoutSyncAccount(): Promise<SyncAccount> {
+  const account = await getSyncAccount();
+
+  if (account.config.auth_token) {
+    try {
+      await fetchRemoteJson(`${normalizeServerUrl(account.config.server_url)}/auth/logout`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${account.config.auth_token}`,
+        },
+      });
+    } catch {
+      // Best effort logout on server. Local session is still cleared below.
+    }
+  }
+
+  await clearStoredSession(account);
+
+  return getSyncAccount();
+}
+
+export async function changeSyncPassword(currentPassword: string, nextPassword: string): Promise<void> {
+  const account = await getSyncAccount();
+  if (!account.profile || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const current = currentPassword.trim();
+  const next = nextPassword.trim();
+
+  if (!current) {
+    throw new Error('Zadejte současné heslo.');
+  }
+  if (next.length < 8) {
+    throw new Error('Nové heslo musí mít alespoň 8 znaků.');
+  }
+
+  await fetchRemoteJson(`${normalizeServerUrl(account.config.server_url)}/auth/change-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${account.config.auth_token}`,
+    },
+    body: JSON.stringify({
+      currentPassword: current,
+      nextPassword: next,
+    }),
+  });
+
+  await clearStoredSession(account);
+}
+
+async function authenticateSyncAccount(
+  endpoint: '/auth/register' | '/auth/login',
+  input: {
+    username?: string;
+    email: string;
+    password: string;
+    serverUrl: string;
+  }
+): Promise<SyncAccount> {
   const email = normalizeEmail(input.email);
+  const password = input.password.trim();
   const serverUrl = normalizeServerUrl(input.serverUrl || DEFAULT_SYNC_SERVER_URL);
 
   if (!email) {
     throw new Error('Zadejte email sync účtu.');
   }
+  if (!password) {
+    throw new Error('Zadejte heslo.');
+  }
   if (!/^https?:\/\//.test(serverUrl)) {
     throw new Error('URL sync serveru musí začínat na http:// nebo https://.');
   }
 
-  const userId = buildSyncUserId(email);
   const existingAccount = await getSyncAccount();
-  if (existingAccount.profile && existingAccount.profile.id !== userId) {
-    throw new Error('Změna sync účtu zatím není podporovaná. Pro jiný účet bude potřeba samostatný reset flow.');
-  }
-
-  const db = await getDatabase();
-  const existingProfile = await db.getFirstAsync<any>('SELECT * FROM user_profile WHERE id = ?', [userId]);
-  const now = new Date().toISOString();
-  const createdAt = existingProfile?.created_at ?? now;
-  const lastCursor = existingAccount.config.current_user_id === userId ? existingAccount.config.last_cursor : 0;
-  const lastSyncedAt = existingAccount.config.current_user_id === userId ? existingAccount.config.last_synced_at : null;
-
-  await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      `INSERT INTO user_profile (id, username, email, created_at, updated_at, synced)
-       VALUES (?, ?, ?, ?, ?, 0)
-       ON CONFLICT(id) DO UPDATE SET
-         username = excluded.username,
-         email = excluded.email,
-         updated_at = excluded.updated_at,
-         synced = 0`,
-      [userId, username, email, createdAt, now]
-    );
-
-    await db.runAsync(
-      `INSERT INTO sync_config (id, server_url, current_user_id, last_cursor, last_synced_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         server_url = excluded.server_url,
-         current_user_id = excluded.current_user_id,
-         last_cursor = excluded.last_cursor,
-         last_synced_at = excluded.last_synced_at`,
-      [SYNC_CONFIG_ID, serverUrl, userId, lastCursor, lastSyncedAt]
-    );
+  const response = await fetchRemoteJson<RemoteAuthSessionResponse>(`${serverUrl}${endpoint}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(
+      endpoint === '/auth/register'
+        ? { username: input.username, email, password }
+        : { email, password }
+    ),
   });
 
-  return getSyncAccount();
+  const sessionUser = response.session?.user;
+  const authToken = response.session?.token?.trim();
+  if (!sessionUser || !authToken) {
+    throw new Error('Sync server nevrátil platnou session.');
+  }
+
+  const userId = buildSyncUserId(sessionUser.userId || email);
+  assertCompatibleLocalAccount(existingAccount, userId);
+
+  const db = await getDatabase();
+  return persistAuthenticatedAccountState(
+    {
+      ...existingAccount,
+      config: {
+        ...existingAccount.config,
+        server_url: serverUrl,
+      },
+    },
+    response
+  );
 }
 
 export async function buildPendingSyncPayload(): Promise<{
@@ -280,19 +444,23 @@ export async function updateSyncCursor(lastCursor: number, lastSyncedAt: string 
   const account = await getSyncAccount();
   const db = await getDatabase();
   await db.runAsync(
-    `INSERT INTO sync_config (id, server_url, current_user_id, last_cursor, last_synced_at)
-     VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO sync_config (id, server_url, current_user_id, last_cursor, last_synced_at, auth_token, auth_expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        server_url = excluded.server_url,
        current_user_id = excluded.current_user_id,
        last_cursor = excluded.last_cursor,
-       last_synced_at = excluded.last_synced_at`,
+       last_synced_at = excluded.last_synced_at,
+       auth_token = excluded.auth_token,
+       auth_expires_at = excluded.auth_expires_at`,
     [
       SYNC_CONFIG_ID,
       normalizeServerUrl(account.config.server_url),
       account.config.current_user_id,
       lastCursor,
       lastSyncedAt,
+      account.config.auth_token,
+      account.config.auth_expires_at,
     ]
   );
 }
@@ -424,6 +592,8 @@ function mapSyncConfig(row: any): SyncConfig {
     current_user_id: row?.current_user_id ?? null,
     last_cursor: typeof row?.last_cursor === 'number' ? row.last_cursor : 0,
     last_synced_at: row?.last_synced_at ?? null,
+    auth_token: row?.auth_token ?? null,
+    auth_expires_at: row?.auth_expires_at ?? null,
   };
 }
 
@@ -440,6 +610,124 @@ function mapUserProfile(row: any): UserProfile {
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+function isUnauthorizedMessage(message: string): boolean {
+  const normalized = message.toLowerCase();
+  return normalized.includes('401') || normalized.includes('přihlášení je povinné') || normalized.includes('chybí bearer token');
+}
+
+function assertCompatibleLocalAccount(account: SyncAccount, userId: string): void {
+  if (account.profile && account.profile.id !== userId) {
+    throw new Error('Změna sync účtu zatím není podporovaná. Pro jiný účet bude potřeba samostatný reset flow.');
+  }
+}
+
+function isSessionStillValid(expiresAt: string | null): boolean {
+  if (!expiresAt) {
+    return false;
+  }
+
+  const parsed = Date.parse(expiresAt);
+  return !Number.isNaN(parsed) && parsed > Date.now();
+}
+
+async function persistAuthenticatedAccountState(
+  existingAccount: SyncAccount,
+  response: RemoteAuthSessionResponse
+): Promise<SyncAccount> {
+  const sessionUser = response.session?.user;
+  const authToken = response.session?.token?.trim() || existingAccount.config.auth_token;
+  const serverUrl = normalizeServerUrl(existingAccount.config.server_url);
+  if (!sessionUser || !authToken) {
+    throw new Error('Sync server nevrátil platnou session.');
+  }
+
+  const userId = buildSyncUserId(sessionUser.userId || sessionUser.email);
+  assertCompatibleLocalAccount(existingAccount, userId);
+
+  const db = await getDatabase();
+  const existingProfile = await db.getFirstAsync<any>('SELECT * FROM user_profile WHERE id = ?', [userId]);
+  const now = new Date().toISOString();
+  const createdAt = existingProfile?.created_at ?? sessionUser.createdAt ?? now;
+  const lastCursor = existingAccount.config.current_user_id === userId ? existingAccount.config.last_cursor : 0;
+  const lastSyncedAt = existingAccount.config.current_user_id === userId ? existingAccount.config.last_synced_at : null;
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO user_profile (id, username, email, created_at, updated_at, synced)
+       VALUES (?, ?, ?, ?, ?, 0)
+       ON CONFLICT(id) DO UPDATE SET
+         username = excluded.username,
+         email = excluded.email,
+         updated_at = excluded.updated_at,
+         synced = 0`,
+      [userId, sessionUser.username, sessionUser.email, createdAt, sessionUser.updatedAt ?? now]
+    );
+
+    await db.runAsync(
+      `INSERT INTO sync_config (id, server_url, current_user_id, last_cursor, last_synced_at, auth_token, auth_expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         server_url = excluded.server_url,
+         current_user_id = excluded.current_user_id,
+         last_cursor = excluded.last_cursor,
+         last_synced_at = excluded.last_synced_at,
+         auth_token = excluded.auth_token,
+         auth_expires_at = excluded.auth_expires_at`,
+      [SYNC_CONFIG_ID, serverUrl, userId, lastCursor, lastSyncedAt, authToken, response.session?.expiresAt ?? null]
+    );
+  });
+
+  return getSyncAccount();
+}
+
+async function clearStoredSession(account: SyncAccount): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO sync_config (id, server_url, current_user_id, last_cursor, last_synced_at, auth_token, auth_expires_at)
+     VALUES (?, ?, ?, ?, ?, NULL, NULL)
+     ON CONFLICT(id) DO UPDATE SET
+       server_url = excluded.server_url,
+       current_user_id = excluded.current_user_id,
+       last_cursor = excluded.last_cursor,
+       last_synced_at = excluded.last_synced_at,
+       auth_token = NULL,
+       auth_expires_at = NULL`,
+    [
+      SYNC_CONFIG_ID,
+      normalizeServerUrl(account.config.server_url),
+      account.config.current_user_id,
+      account.config.last_cursor,
+      account.config.last_synced_at,
+    ]
+  );
+}
+
+async function fetchRemoteJson<T>(url: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    throw new Error(`Nepodařilo se spojit se sync serverem na ${url}: ${String(error)}`);
+  }
+
+  const text = await response.text();
+  let payload: any = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch (error) {
+      throw new Error(`Sync server vrátil neplatný JSON: ${String(error)}`);
+    }
+  }
+
+  if (!response.ok) {
+    throw new Error(typeof payload?.message === 'string' ? payload.message : `HTTP ${response.status}`);
+  }
+
+  return payload as T;
 }
 
 function normalizeRecordForSync(entity: SyncEntityName, record: Record<string, unknown>, forceSyncedBoolean: boolean): Record<string, unknown> {

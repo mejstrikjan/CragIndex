@@ -3,6 +3,7 @@ const { query, withTransaction } = require('./db');
 const {
   buildCatalogSelectQuery,
   cleanupCatalogOrphans,
+  getCatalogRouteOwnerUserId,
   mapCatalogRow,
   upsertCatalogEntry,
 } = require('./catalog-model');
@@ -109,9 +110,25 @@ async function publishCatalogRoute(input) {
       if (!targetItem) {
         throw new ErrorWithStatus(`Cílová katalogová cesta "${targetCatalogId}" nebyla nalezena.`, 404);
       }
+      const targetOwnerUserId = await getCatalogRouteOwnerUserId(client, targetCatalogId);
+      if (targetOwnerUserId && targetOwnerUserId !== userId) {
+        throw new ErrorWithStatus('Tenhle veřejný záznam patří jinému účtu a může ho upravit jen jeho autor.', 403);
+      }
     }
     const existingItem = await getCatalogRouteForClient(client, publishedId);
-    return upsertCatalogEntry(client, payload, existingItem, publishedId);
+    const existingOwnerUserId = await getCatalogRouteOwnerUserId(client, publishedId);
+    if (existingOwnerUserId && existingOwnerUserId !== userId) {
+      throw new ErrorWithStatus('Tenhle veřejný záznam patří jinému účtu a může ho upravit jen jeho autor.', 403);
+    }
+    return upsertCatalogEntry(
+      client,
+      {
+        ...payload,
+        owner_user_id: userId,
+      },
+      existingItem,
+      publishedId
+    );
   });
 }
 

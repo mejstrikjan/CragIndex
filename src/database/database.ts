@@ -6,7 +6,7 @@ import {
 } from './routeNameUniqueness';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 19;
+const SCHEMA_VERSION = 20;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -160,7 +160,9 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       server_url TEXT NOT NULL,
       current_user_id TEXT,
       last_cursor INTEGER NOT NULL DEFAULT 0,
-      last_synced_at TEXT
+      last_synced_at TEXT,
+      auth_token TEXT,
+      auth_expires_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS app_preferences (
@@ -313,7 +315,9 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
         server_url TEXT NOT NULL,
         current_user_id TEXT,
         last_cursor INTEGER NOT NULL DEFAULT 0,
-        last_synced_at TEXT
+        last_synced_at TEXT,
+        auth_token TEXT,
+        auth_expires_at TEXT
       );
     `);
   }
@@ -346,6 +350,11 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
     await ensureColumn(database, 'routes', 'catalog_route_id', 'TEXT');
     await ensureColumn(database, 'routes', 'catalog_source', 'TEXT');
     await ensureColumn(database, 'routes', 'catalog_route_updated_at', 'TEXT');
+  }
+
+  if (currentVersion < 20) {
+    await ensureColumn(database, 'sync_config', 'auth_token', 'TEXT');
+    await ensureColumn(database, 'sync_config', 'auth_expires_at', 'TEXT');
   }
 
   await database.execAsync(

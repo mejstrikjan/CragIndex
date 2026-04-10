@@ -1,0 +1,374 @@
+const {
+  createId,
+  createOpaqueToken,
+  createPasswordHash,
+  hashSessionToken,
+  verifyPasswordHash,
+} = require('./auth-crypto');
+const { nextMutationId, query, withTransaction } = require('./db');
+
+const DEFAULT_SESSION_DAYS = Number(process.env.SYNC_USER_SESSION_DAYS || 30);
+
+class UserAuthError extends Error {
+  constructor(message, statusCode = 401) {
+    super(message);
+    this.name = 'UserAuthError';
+    this.statusCode = statusCode;
+  }
+}
+
+async function registerUser({ email, username, password }) {
+  const normalizedEmail = requireEmail(email);
+  const normalizedUsername = requireUsername(username);
+  const normalizedPassword = requirePassword(password);
+  const userId = normalizedEmail;
+
+  return withTransaction(async (client) => {
+    await purgeExpiredSessions(client);
+
+    const existingResult = await client.query(
+      `
+        SELECT user_id
+        FROM app_users
+        WHERE LOWER(email) = LOWER($1)
+      `,
+      [normalizedEmail]
+    );
+
+    if (existingResult.rowCount > 0) {
+      throw new UserAuthError(`Účet s e-mailem "${normalizedEmail}" už existuje.`, 409);
+    }
+
+    const userResult = await client.query(
+      `
+        INSERT INTO app_users (user_id, email, username, password_hash, active)
+        VALUES ($1, $2, $3, $4, TRUE)
+        RETURNING user_id, email, username, active, created_at, updated_at
+      `,
+      [userId, normalizedEmail, normalizedUsername, createPasswordHash(normalizedPassword)]
+    );
+
+    const user = userResult.rows[0];
+    await upsertUserProfileSyncRecord(client, user);
+    return createUserSessionResponse(client, user);
+  });
+}
+
+async function loginUser({ email, password }) {
+  const normalizedEmail = requireEmail(email);
+  const normalizedPassword = requirePasswordValue(password);
+
+  return withTransaction(async (client) => {
+    await purgeExpiredSessions(client);
+
+    const userResult = await client.query(
+      `
+        SELECT user_id, email, username, password_hash, active, created_at, updated_at
+        FROM app_users
+        WHERE LOWER(email) = LOWER($1)
+      `,
+      [normalizedEmail]
+    );
+
+    const user = userResult.rows[0];
+    if (!user || !user.active || !verifyPasswordHash(normalizedPassword, user.password_hash)) {
+      throw new UserAuthError('Neplatný e-mail nebo heslo.', 401);
+    }
+
+    await upsertUserProfileSyncRecord(client, user);
+    return createUserSessionResponse(client, user);
+  });
+}
+
+async function getUserSession(token, { touch = true } = {}) {
+  const normalizedToken = requireToken(token);
+
+  return withTransaction(async (client) => {
+    await purgeExpiredSessions(client);
+
+    const sessionResult = await client.query(
+      `
+        SELECT
+          session.id AS session_id,
+          session.expires_at,
+          session.created_at AS session_created_at,
+          session.last_seen_at,
+          app_user.user_id,
+          app_user.email,
+          app_user.username,
+          app_user.active,
+          app_user.created_at AS user_created_at,
+          app_user.updated_at AS user_updated_at
+        FROM app_sessions session
+        INNER JOIN app_users app_user ON app_user.user_id = session.user_id
+        WHERE session.token_hash = $1
+          AND session.expires_at > NOW()
+      `,
+      [hashSessionToken(normalizedToken)]
+    );
+
+    const row = sessionResult.rows[0];
+    if (!row || !row.active) {
+      return null;
+    }
+
+    if (touch) {
+      await client.query(
+        `
+          UPDATE app_sessions
+          SET last_seen_at = NOW()
+          WHERE id = $1
+        `,
+        [row.session_id]
+      );
+    }
+
+    return {
+      id: row.session_id,
+      expiresAt: toIsoString(row.expires_at),
+      createdAt: toIsoString(row.session_created_at),
+      lastSeenAt: toIsoString(row.last_seen_at),
+      user: sanitizeUserRow(row),
+    };
+  });
+}
+
+async function logoutUser(token) {
+  const normalizedToken = requireToken(token);
+
+  const result = await query(
+    `
+      DELETE FROM app_sessions
+      WHERE token_hash = $1
+    `,
+    [hashSessionToken(normalizedToken)]
+  );
+
+  return {
+    revoked: result.rowCount > 0,
+  };
+}
+
+async function changeUserPassword({ userId, currentPassword, nextPassword }) {
+  const normalizedUserId = requireUserId(userId);
+  const normalizedCurrentPassword = requirePasswordValue(currentPassword);
+  const normalizedNextPassword = requirePassword(nextPassword);
+
+  return withTransaction(async (client) => {
+    await purgeExpiredSessions(client);
+
+    const result = await client.query(
+      `
+        SELECT user_id, password_hash
+        FROM app_users
+        WHERE user_id = $1
+      `,
+      [normalizedUserId]
+    );
+
+    const user = result.rows[0];
+    if (!user) {
+      throw new UserAuthError('Účet nebyl nalezen.', 404);
+    }
+
+    if (!verifyPasswordHash(normalizedCurrentPassword, user.password_hash)) {
+      throw new UserAuthError('Současné heslo nesouhlasí.', 401);
+    }
+
+    await client.query(
+      `
+        UPDATE app_users
+        SET password_hash = $2,
+            updated_at = NOW()
+        WHERE user_id = $1
+      `,
+      [normalizedUserId, createPasswordHash(normalizedNextPassword)]
+    );
+
+    await client.query(
+      `
+        DELETE FROM app_sessions
+        WHERE user_id = $1
+      `,
+      [normalizedUserId]
+    );
+  });
+}
+
+async function deleteUserAuthIdentity(client, userId) {
+  if (typeof userId !== 'string' || !userId.trim()) {
+    return;
+  }
+
+  await client.query(
+    `
+      DELETE FROM app_users
+      WHERE user_id = $1
+    `,
+    [userId.trim().toLowerCase()]
+  );
+}
+
+async function createUserSessionResponse(client, user) {
+  const sessionToken = createOpaqueToken();
+  const sessionId = createId('user-session');
+  const expiresAt = new Date(Date.now() + DEFAULT_SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+
+  await client.query(
+    `
+      INSERT INTO app_sessions (id, user_id, token_hash, expires_at)
+      VALUES ($1, $2, $3, $4)
+    `,
+    [sessionId, user.user_id, hashSessionToken(sessionToken), expiresAt]
+  );
+
+  return {
+    token: sessionToken,
+    tokenType: 'Bearer',
+    expiresAt,
+    user: sanitizeUserRow(user),
+  };
+}
+
+async function upsertUserProfileSyncRecord(client, user) {
+  const userId = requireUserId(user.user_id);
+  const now = new Date().toISOString();
+  const existingResult = await client.query(
+    `
+      SELECT version, record_json
+      FROM sync_records
+      WHERE entity_name = 'user_profile'
+        AND user_id = $1
+        AND id = $1
+    `,
+    [userId]
+  );
+
+  const existing = existingResult.rows[0] || null;
+  const mutationId = await nextMutationId(client);
+  const record = {
+    id: userId,
+    username: requireUsername(user.username),
+    email: requireEmail(user.email),
+    created_at: existing?.record_json?.created_at || toIsoString(user.created_at) || now,
+    updated_at: now,
+    synced: true,
+    user_id: userId,
+  };
+
+  await client.query(
+    `
+      INSERT INTO sync_records (
+        entity_name,
+        id,
+        user_id,
+        record_json,
+        deleted_at,
+        server_updated_at,
+        version,
+        last_mutation_id,
+        client_mutation_id
+      )
+      VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, NULL)
+      ON CONFLICT (entity_name, id, user_id)
+      DO UPDATE SET
+        record_json = EXCLUDED.record_json,
+        deleted_at = NULL,
+        server_updated_at = EXCLUDED.server_updated_at,
+        version = EXCLUDED.version,
+        last_mutation_id = EXCLUDED.last_mutation_id,
+        client_mutation_id = NULL
+    `,
+    [
+      'user_profile',
+      userId,
+      userId,
+      record,
+      now,
+      Number(existing?.version || 0) + 1,
+      mutationId,
+    ]
+  );
+}
+
+async function purgeExpiredSessions(client) {
+  await client.query(
+    `
+      DELETE FROM app_sessions
+      WHERE expires_at <= NOW()
+    `
+  );
+}
+
+function sanitizeUserRow(row) {
+  return {
+    userId: requireUserId(row.user_id),
+    email: requireEmail(row.email),
+    username: requireUsername(row.username),
+    active: Boolean(row.active),
+    createdAt: toIsoString(row.created_at || row.user_created_at),
+    updatedAt: toIsoString(row.updated_at || row.user_updated_at),
+  };
+}
+
+function requireEmail(email) {
+  if (typeof email !== 'string' || !email.trim()) {
+    throw new UserAuthError('E-mail je povinný.', 400);
+  }
+  return email.trim().toLowerCase();
+}
+
+function requireUserId(userId) {
+  if (typeof userId !== 'string' || !userId.trim()) {
+    throw new UserAuthError('User id je povinné.', 400);
+  }
+  return userId.trim().toLowerCase();
+}
+
+function requireUsername(username) {
+  if (typeof username !== 'string' || !username.trim()) {
+    throw new UserAuthError('Uživatelské jméno je povinné.', 400);
+  }
+  return username.trim();
+}
+
+function requirePassword(password) {
+  const normalized = requirePasswordValue(password);
+  if (normalized.length < 8) {
+    throw new UserAuthError('Heslo musí mít alespoň 8 znaků.', 400);
+  }
+  return normalized;
+}
+
+function requirePasswordValue(password) {
+  if (typeof password !== 'string' || !password.trim()) {
+    throw new UserAuthError('Heslo je povinné.', 400);
+  }
+  return password.trim();
+}
+
+function requireToken(token) {
+  if (typeof token !== 'string' || !token.trim()) {
+    throw new UserAuthError('Chybí bearer token.', 401);
+  }
+  return token.trim();
+}
+
+function toIsoString(value) {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
+}
+
+module.exports = {
+  changeUserPassword,
+  UserAuthError,
+  deleteUserAuthIdentity,
+  getUserSession,
+  loginUser,
+  logoutUser,
+  registerUser,
+};

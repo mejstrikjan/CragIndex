@@ -76,24 +76,20 @@ class SyncRequestError extends Error {
 export async function syncNow(): Promise<SyncRunSummary> {
   const payload = await buildPendingSyncPayload();
   const account = await getSyncAccount();
-  if (!account.profile) {
-    throw new Error('Sync účet zatím není nastavený.');
+  if (!account.profile || !account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
   }
 
-  await ensureRemoteAccount({
-    serverUrl: payload.serverUrl,
-    userId: payload.userId,
-    username: account.profile.username,
-    email: account.profile.email,
-  });
-
   const pushUrl = `${normalizeServerUrl(payload.serverUrl)}/sync/push`;
-  const pullUrl = `${normalizeServerUrl(payload.serverUrl)}/sync/pull?cursor=${payload.cursor}&userId=${encodeURIComponent(payload.userId)}`;
+  const pullUrl = `${normalizeServerUrl(payload.serverUrl)}/sync/pull?cursor=${payload.cursor}`;
+  const authHeaders = {
+    Authorization: `Bearer ${account.config.auth_token}`,
+  };
 
   if (payload.mutations.length > 0) {
     await fetchJson(pushUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         userId: payload.userId,
         mutations: payload.mutations,
@@ -103,7 +99,9 @@ export async function syncNow(): Promise<SyncRunSummary> {
     await markMutationsSynced(payload.mutations);
   }
 
-  const pull = await fetchJson<PullResponse>(pullUrl);
+  const pull = await fetchJson<PullResponse>(pullUrl, {
+    headers: authHeaders,
+  });
   const applied = await applyPullChanges(pull.changes ?? {});
   await updateSyncCursor(pull.cursor ?? payload.cursor, pull.next_since ?? new Date().toISOString());
 
@@ -114,23 +112,6 @@ export async function syncNow(): Promise<SyncRunSummary> {
     lastCursor: pull.cursor ?? payload.cursor,
     lastSyncedAt: pull.next_since ?? null,
   };
-}
-
-export async function ensureRemoteAccount(input: {
-  serverUrl: string;
-  userId: string;
-  username: string;
-  email: string;
-}): Promise<void> {
-  await fetchJson(`${normalizeServerUrl(input.serverUrl)}/accounts/upsert`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      userId: input.userId,
-      username: input.username,
-      email: input.email,
-    }),
-  });
 }
 
 export async function fetchPublicRouteCatalog(search = ''): Promise<PublicRouteBundle[]> {
@@ -227,25 +208,20 @@ async function getPublishAccountContext(): Promise<{
   username: string;
   email: string;
   serverUrl: string;
+  authToken: string;
 }> {
   const account = await getSyncAccount();
-  if (!account.profile) {
-    throw new Error('Nejdřív si v profilu nastavte sync účet.');
+  if (!account.profile || !account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se v profilu přihlaste ke svému sync účtu.');
   }
 
   const serverUrl = normalizeServerUrl(account.config.server_url);
-  await ensureRemoteAccount({
-    serverUrl,
-    userId: account.profile.id,
-    username: account.profile.username,
-    email: account.profile.email,
-  });
-
   return {
     userId: account.profile.id,
     username: account.profile.username,
     email: account.profile.email,
     serverUrl,
+    authToken: account.config.auth_token,
   };
 }
 
@@ -256,6 +232,7 @@ async function publishLoadedRouteToCatalog(
     username: string;
     email: string;
     serverUrl: string;
+    authToken: string;
   },
   options?: { targetCatalogId?: string | null }
 ): Promise<PublicRouteBundle> {
@@ -279,11 +256,11 @@ async function publishLoadedRouteToCatalog(
   try {
     response = await fetchJson<PublishCatalogResponse>(`${accountContext.serverUrl}/catalog/publish`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accountContext.authToken}`,
+      },
       body: JSON.stringify({
-        userId: accountContext.userId,
-        username: accountContext.username,
-        email: accountContext.email,
         targetCatalogId,
         item: {
           id: `published-${route.id}`,
@@ -361,6 +338,16 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
       parsed && typeof parsed === 'object' && 'message' in parsed && typeof parsed.message === 'string'
         ? parsed.message
         : `HTTP ${response.status}`;
+    if (response.status === 401) {
+      throw new SyncRequestError(
+        'Přihlášení už neplatí. Přihlaste se prosím v profilu znovu.',
+        response.status,
+        parsed
+      );
+    }
+    if (response.status === 403) {
+      throw new SyncRequestError(message || 'Pro tuhle akci nemáte oprávnění.', response.status, parsed);
+    }
     throw new SyncRequestError(message, response.status, parsed);
   }
 

@@ -9,6 +9,7 @@ import { getAscentsByRoute, deleteAscent } from '../database/ascentRepository';
 import { getAreaById } from '../database/areaRepository';
 import { getCragById } from '../database/cragRepository';
 import { getSectorById } from '../database/sectorRepository';
+import { refreshSyncSession } from '../database/syncRepository';
 import { StarRating } from '../components/StarRating';
 import { AscentCard } from '../components/AscentCard';
 import { MapyWebView } from '../components/MapyWebView';
@@ -51,6 +52,7 @@ export function RouteDetailScreen() {
     message: string;
     existingItem: PublicRouteBundle;
   } | null>(null);
+  const [publishAllowed, setPublishAllowed] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -58,6 +60,7 @@ export function RouteDetailScreen() {
       setDuplicateCandidate(null);
       loadRoute();
       loadAscents();
+      loadPublishAccess();
     }, [params.routeId])
   );
 
@@ -92,6 +95,11 @@ export function RouteDetailScreen() {
   const loadAscents = async () => {
     const a = await getAscentsByRoute(params.routeId);
     setAscents(a);
+  };
+
+  const loadPublishAccess = async () => {
+    const account = await refreshSyncSession();
+    setPublishAllowed(account.isAuthenticated);
   };
 
   const handleRouteStatusChange = async (nextStatus: RouteStatus) => {
@@ -197,11 +205,28 @@ export function RouteDetailScreen() {
   };
 
   const handlePublish = async () => {
+    if (!publishAllowed) {
+      setPublishFeedback({
+        tone: 'error',
+        title: 'Zveřejnění je zamčené',
+        message: 'Nejdřív se v profilu přihlaste ke svému sync účtu.',
+      });
+      return;
+    }
+
     await runPublish();
   };
 
   const handleMergeIntoExisting = async () => {
     if (!duplicateCandidate) {
+      return;
+    }
+    if (!publishAllowed) {
+      setPublishFeedback({
+        tone: 'error',
+        title: 'Zveřejnění je zamčené',
+        message: 'Nejdřív se v profilu přihlaste ke svému sync účtu.',
+      });
       return;
     }
 
@@ -231,6 +256,8 @@ export function RouteDetailScreen() {
   const publishStatusLabel = getRoutePublishStatusLabel(route);
   const publishButtonLabel = publishing
     ? 'Ukládám do otevřené databáze...'
+    : !publishAllowed
+      ? 'Přihlaste se pro zveřejnění'
     : route.published_to_catalog || route.catalog_route_id
       ? 'Aktualizovat v otevřené databázi'
       : 'Zveřejnit do otevřené databáze';
@@ -243,15 +270,17 @@ export function RouteDetailScreen() {
         ? 'Čeká aktualizace'
         : 'Napojené'
     : 'Nezveřejněno';
-  const publishHint = route.published_to_catalog
-    ? publishNeedsRefresh
-      ? 'Lokální změny ještě nejsou propsané do veřejného katalogu. Aktualizace přepíše zveřejněný záznam.'
-      : 'Veřejný katalog už odpovídá aktuální verzi této cesty. Tlačítko aktualizace můžete použít i po dalších úpravách.'
-    : route.catalog_route_id
+  const publishHint = !publishAllowed
+    ? 'Veřejné zveřejnění je vázané na přihlášený sync účet. Přihlášení najdete v profilu.'
+    : route.published_to_catalog
       ? publishNeedsRefresh
-        ? 'Tahle lokální cesta je navázaná na veřejný katalog a má novější lokální změny. Aktualizace přepíše odpovídající veřejný záznam.'
-        : 'Tahle lokální cesta je navázaná na veřejný katalog. Když ji upravíte a zveřejníte, aktualizuje se odpovídající veřejný záznam.'
-    : 'Po zveřejnění se cesta objeví v otevřené databázi a půjde stáhnout i na dalších zařízeních.';
+        ? 'Lokální změny ještě nejsou propsané do veřejného katalogu. Aktualizace přepíše zveřejněný záznam.'
+        : 'Veřejný katalog už odpovídá aktuální verzi této cesty. Tlačítko aktualizace můžete použít i po dalších úpravách.'
+      : route.catalog_route_id
+        ? publishNeedsRefresh
+          ? 'Tahle lokální cesta je navázaná na veřejný katalog a má novější lokální změny. Aktualizace přepíše odpovídající veřejný záznam.'
+          : 'Tahle lokální cesta je navázaná na veřejný katalog. Když ji upravíte a zveřejníte, aktualizuje se odpovídající veřejný záznam.'
+      : 'Po zveřejnění se cesta objeví v otevřené databázi a půjde stáhnout i na dalších zařízeních.';
   const duplicateCandidateLocation = duplicateCandidate ? buildPublicLocationLabel(duplicateCandidate.existingItem) : '';
 
   return (
@@ -469,9 +498,12 @@ export function RouteDetailScreen() {
                 <Text style={styles.duplicateCandidateFact}>Místo: {duplicateCandidateLocation}</Text>
               </View>
               <TouchableOpacity
-                style={styles.duplicateCandidateButton}
+                style={[
+                  styles.duplicateCandidateButton,
+                  (!publishAllowed || publishing) ? styles.publishButtonDisabled : null,
+                ]}
                 onPress={handleMergeIntoExisting}
-                disabled={publishing}
+                disabled={!publishAllowed || publishing}
               >
                 <Text style={styles.duplicateCandidateButtonText}>
                   {publishing ? 'Aktualizuji existující záznam...' : 'Aktualizovat existující záznam'}
@@ -517,7 +549,11 @@ export function RouteDetailScreen() {
         <Text style={styles.editButtonText}>Upravit cestu</Text>
       </TouchableOpacity>
 
-      <TouchableOpacity style={styles.publishButton} onPress={handlePublish} disabled={publishing}>
+      <TouchableOpacity
+        style={[styles.publishButton, (!publishAllowed || publishing) ? styles.publishButtonDisabled : null]}
+        onPress={handlePublish}
+        disabled={!publishAllowed || publishing}
+      >
         <Text style={styles.publishButtonText}>
           {publishButtonLabel}
         </Text>
@@ -812,6 +848,9 @@ function createStyles(colors: AppColors) {
     backgroundColor: colors.accent,
     borderRadius: 12,
     alignItems: 'center',
+  },
+  publishButtonDisabled: {
+    opacity: 0.55,
   },
   publishButtonText: { color: colors.textOnDark, fontSize: 16, fontWeight: '700' },
   deleteButton: {

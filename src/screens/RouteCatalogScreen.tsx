@@ -54,7 +54,7 @@ export function RouteCatalogScreen() {
       setItems(catalogItems);
       setLocalCatalogIds(routeIds);
       setServerUrl(account.config.server_url);
-      setAccountConfigured(Boolean(account.profile));
+      setAccountConfigured(account.isAuthenticated);
     } catch (error) {
       Alert.alert('Katalog není dostupný', String(error));
     } finally {
@@ -127,7 +127,7 @@ export function RouteCatalogScreen() {
           </Text>
           <Text style={styles.heroMeta}>Server: {serverUrl || 'nenastaven'}</Text>
           <Text style={styles.heroMeta}>
-            Sync účet: {accountConfigured ? 'nastavený' : 'zatím nenastavený'}
+            Sync účet: {accountConfigured ? 'přihlášený' : 'zatím nepřihlášený'}
           </Text>
         </View>
 

@@ -34,6 +34,7 @@ function buildCatalogSelectQuery(whereClause = '') {
       route.indoor_color,
       route.author_name,
       route.uploaded_by_name,
+      route.owner_user_id,
       route.route_date,
       route.route_status,
       route.favorite AS route_favorite,
@@ -157,6 +158,11 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
   const normalizedRequestedId =
     typeof requestedExistingId === 'string' && requestedExistingId.trim() ? requestedExistingId.trim() : null;
   const normalized = normalizeCatalogEntry(input, existingItem, normalizedRequestedId);
+  const persistedOwnerUserId =
+    (await getCatalogRouteOwnerUserId(client, normalizedRequestedId)) ||
+    (await getCatalogRouteOwnerUserId(client, normalized.id)) ||
+    null;
+  const ownerUserId = normalizeOwnerUserId(input?.owner_user_id) || persistedOwnerUserId;
 
   const duplicateResult = await client.query(
     `
@@ -318,6 +324,7 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
         indoor_color,
         author_name,
         uploaded_by_name,
+        owner_user_id,
         route_date,
         route_status,
         favorite,
@@ -329,7 +336,7 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-        $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29
+        $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30
       )
       ON CONFLICT (id)
       DO UPDATE SET
@@ -353,6 +360,7 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
         indoor_color = EXCLUDED.indoor_color,
         author_name = EXCLUDED.author_name,
         uploaded_by_name = EXCLUDED.uploaded_by_name,
+        owner_user_id = EXCLUDED.owner_user_id,
         route_date = EXCLUDED.route_date,
         route_status = EXCLUDED.route_status,
         favorite = EXCLUDED.favorite,
@@ -383,6 +391,7 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
       normalized.route.indoor_color,
       normalized.route.author_name,
       normalized.route.uploaded_by_name,
+      ownerUserId,
       normalized.route.route_date,
       normalized.route.route_status,
       normalized.route.favorite,
@@ -405,6 +414,24 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
   });
 
   return cloneValue(normalized);
+}
+
+async function getCatalogRouteOwnerUserId(client, routeId) {
+  if (typeof routeId !== 'string' || !routeId.trim()) {
+    return null;
+  }
+
+  const result = await client.query(
+    `
+      SELECT owner_user_id
+      FROM catalog_routes
+      WHERE id = $1
+      LIMIT 1
+    `,
+    [routeId.trim()]
+  );
+
+  return normalizeOwnerUserId(result.rows[0]?.owner_user_id);
 }
 
 async function findConflictingCatalogRoute(client, normalized, excludedId = null) {
@@ -705,6 +732,10 @@ function normalizeId(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : '';
 }
 
+function normalizeOwnerUserId(value) {
+  return typeof value === 'string' && value.trim() ? value.trim().toLowerCase() : null;
+}
+
 function normalizeNullableNumber(value, fallback = null) {
   if (value === null || value === undefined || value === '') {
     return fallback ?? null;
@@ -809,6 +840,7 @@ module.exports = {
   CatalogValidationError,
   buildCatalogSelectQuery,
   cleanupCatalogOrphans,
+  getCatalogRouteOwnerUserId,
   mapCatalogRow,
   normalizeCatalogEntry,
   upsertCatalogEntry,

@@ -15,6 +15,14 @@ const {
   AdminAuthError,
 } = require('./auth');
 const {
+  changeUserPassword,
+  UserAuthError,
+  getUserSession,
+  loginUser,
+  logoutUser,
+  registerUser,
+} = require('./user-auth');
+const {
   deleteCatalogRoute,
   getCatalogRoute,
   getPublicRouteCatalog,
@@ -40,6 +48,13 @@ const ADMIN_FILES = {
   '/admin/app.js': { filePath: path.join(ADMIN_DIR, 'app.js'), contentType: 'application/javascript; charset=utf-8' },
   '/admin/styles.css': { filePath: path.join(ADMIN_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
 };
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const RATE_LIMIT_BUCKETS = {
+  'POST:/auth/register': { limit: 8, windowMs: RATE_LIMIT_WINDOW_MS },
+  'POST:/auth/login': { limit: 15, windowMs: RATE_LIMIT_WINDOW_MS },
+  'POST:/admin/api/auth/login': { limit: 20, windowMs: RATE_LIMIT_WINDOW_MS },
+};
+const rateLimitState = new Map();
 
 const server = http.createServer(async (request, response) => {
   try {
@@ -52,6 +67,7 @@ const server = http.createServer(async (request, response) => {
     }
 
     const requestUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+    enforceRateLimit(request, requestUrl);
 
     if (request.method === 'GET' && ADMIN_FILES[requestUrl.pathname]) {
       await sendStaticFile(response, ADMIN_FILES[requestUrl.pathname]);
@@ -61,6 +77,66 @@ const server = http.createServer(async (request, response) => {
     const adminSession = requestUrl.pathname.startsWith('/admin/api/')
       ? await resolveAdminSession(request)
       : null;
+    const userSession = requiresUserAuth(request.method, requestUrl.pathname)
+      ? await resolveUserSession(request)
+      : null;
+
+    if (request.method === 'POST' && requestUrl.pathname === '/auth/register') {
+      const body = await readJsonBody(request);
+      const session = await registerUser({
+        email: body.email,
+        username: body.username,
+        password: body.password,
+      });
+      sendJson(response, 201, {
+        session,
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/auth/login') {
+      const body = await readJsonBody(request);
+      const session = await loginUser({
+        email: body.email,
+        password: body.password,
+      });
+      sendJson(response, 200, {
+        session,
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/auth/me') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, {
+        session: auth,
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/auth/logout') {
+      requireUserAuth(userSession);
+      const token = extractBearerToken(request);
+      await logoutUser(token);
+      sendJson(response, 200, {
+        loggedOut: true,
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/auth/change-password') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      await changeUserPassword({
+        userId: auth.user.userId,
+        currentPassword: body.currentPassword,
+        nextPassword: body.nextPassword,
+      });
+      sendJson(response, 200, {
+        changed: true,
+      });
+      return;
+    }
 
     if (request.method === 'POST' && requestUrl.pathname === '/admin/api/auth/login') {
       const body = await readJsonBody(request);
@@ -110,11 +186,15 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (request.method === 'GET' && requestUrl.pathname === '/sync/pull') {
-      const userId = requestUrl.searchParams.get('userId') || DEFAULT_USER_ID;
+      const auth = requireUserAuth(userSession);
+      const requestedUserId = requestUrl.searchParams.get('userId');
+      if (requestedUserId && requestedUserId.trim() && requestedUserId.trim().toLowerCase() !== auth.user.userId) {
+        throw new UserAuthError('Synchronizace je povolená jen pro přihlášený účet.', 403);
+      }
       const cursor = parseCursor(requestUrl.searchParams.get('cursor') || requestUrl.searchParams.get('since'));
       const since = cursor === null ? parseSince(requestUrl.searchParams.get('since')) : null;
       const payload = await buildPullResponse({
-        userId,
+        userId: auth.user.userId,
         cursor,
         since,
       });
@@ -123,10 +203,15 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (request.method === 'POST' && requestUrl.pathname === '/sync/push') {
+      const auth = requireUserAuth(userSession);
       const body = await readJsonBody(request);
-      const userId = typeof body.userId === 'string' && body.userId.trim() ? body.userId.trim() : DEFAULT_USER_ID;
+      const requestedUserId =
+        typeof body.userId === 'string' && body.userId.trim() ? body.userId.trim().toLowerCase() : null;
+      if (requestedUserId && requestedUserId !== auth.user.userId) {
+        throw new UserAuthError('Synchronizace je povolená jen pro přihlášený účet.', 403);
+      }
       const result = await applyPushBatch({
-        userId,
+        userId: auth.user.userId,
         mutations: body.mutations,
       });
       sendJson(response, 200, result);
@@ -142,13 +227,14 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (request.method === 'POST' && requestUrl.pathname === '/catalog/publish') {
+      const auth = requireUserAuth(userSession);
       const body = await readJsonBody(request);
-      await upsertAccount({
-        userId: body.userId,
-        username: body.username,
-        email: body.email,
+      const item = await publishCatalogRoute({
+        ...body,
+        userId: auth.user.userId,
+        username: auth.user.username,
+        email: auth.user.email,
       });
-      const item = await publishCatalogRoute(body);
       sendJson(response, 201, {
         item,
       });
@@ -156,11 +242,12 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (request.method === 'POST' && requestUrl.pathname === '/accounts/upsert') {
+      const auth = requireUserAuth(userSession);
       const body = await readJsonBody(request);
       const account = await upsertAccount({
-        userId: body.userId,
-        username: body.username,
-        email: body.email,
+        userId: auth.user.userId,
+        username: typeof body.username === 'string' && body.username.trim() ? body.username : auth.user.username,
+        email: typeof body.email === 'string' && body.email.trim() ? body.email : auth.user.email,
       });
       sendJson(response, 200, {
         account,
@@ -169,7 +256,12 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (request.method === 'GET' && requestUrl.pathname.startsWith('/accounts/')) {
-      const userId = decodeURIComponent(requestUrl.pathname.replace('/accounts/', ''));
+      const auth = requireUserAuth(userSession);
+      const requestedAccountId = decodeURIComponent(requestUrl.pathname.replace('/accounts/', ''));
+      const userId = requestedAccountId === 'me' ? auth.user.userId : requestedAccountId;
+      if (userId.trim().toLowerCase() !== auth.user.userId) {
+        throw new UserAuthError('Účet lze načíst jen pro přihlášeného uživatele.', 403);
+      }
       const account = await getAccount(userId);
       if (!account) {
         sendJson(response, 404, {
@@ -357,7 +449,7 @@ const server = http.createServer(async (request, response) => {
     sendJson(response, 404, {
       error: 'Not Found',
       message:
-        'Use GET /admin, GET /health, GET /sync/pull, POST /sync/push, POST /accounts/upsert, GET /accounts/:userId, GET /catalog/routes or POST /catalog/publish.',
+        'Use GET /admin, GET /health, POST /auth/register, POST /auth/login, GET /auth/me, POST /auth/change-password, GET /sync/pull, POST /sync/push, GET /catalog/routes or POST /catalog/publish.',
     });
   } catch (error) {
     const statusCode = typeof error?.statusCode === 'number' ? error.statusCode : 500;
@@ -472,6 +564,15 @@ async function resolveAdminSession(request) {
   return getAdminSession(token);
 }
 
+async function resolveUserSession(request) {
+  const token = extractBearerToken(request);
+  if (!token) {
+    return null;
+  }
+
+  return getUserSession(token);
+}
+
 function extractBearerToken(request) {
   const header = request.headers.authorization;
   if (typeof header !== 'string') {
@@ -489,6 +590,13 @@ function requireAdminAuth(adminSession) {
   return adminSession;
 }
 
+function requireUserAuth(userSession) {
+  if (!userSession) {
+    throw new UserAuthError('Přihlášení je povinné.', 401);
+  }
+  return userSession;
+}
+
 function assertAdminRole(adminSession, allowedRoles) {
   if (!allowedRoles.includes(adminSession.user.role)) {
     throw new AdminAuthError('Pro tuto akci chybí oprávnění.', 403);
@@ -499,4 +607,62 @@ function buildEntityTotals(store) {
   return Object.fromEntries(
     ENTITY_NAMES.map((entityName) => [entityName, Object.keys(store.entities[entityName] || {}).length])
   );
+}
+
+function requiresUserAuth(method, pathname) {
+  if (pathname === '/auth/me' || pathname === '/auth/logout' || pathname === '/auth/change-password') {
+    return true;
+  }
+
+  if (pathname === '/sync/pull' || pathname === '/sync/push' || pathname === '/catalog/publish') {
+    return true;
+  }
+
+  if (pathname === '/accounts/upsert') {
+    return true;
+  }
+
+  if (method === 'GET' && pathname.startsWith('/accounts/')) {
+    return true;
+  }
+
+  return false;
+}
+
+function enforceRateLimit(request, requestUrl) {
+  const bucket = RATE_LIMIT_BUCKETS[`${request.method}:${requestUrl.pathname}`];
+  if (!bucket) {
+    return;
+  }
+
+  const key = `${request.method}:${requestUrl.pathname}:${getRequestIp(request)}`;
+  const now = Date.now();
+  const current = rateLimitState.get(key);
+
+  if (!current || now >= current.resetAt) {
+    rateLimitState.set(key, {
+      count: 1,
+      resetAt: now + bucket.windowMs,
+    });
+    return;
+  }
+
+  if (current.count >= bucket.limit) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
+    throw new SyncRequestError(
+      `Příliš mnoho pokusů. Zkuste to prosím znovu za ${retryAfterSeconds} s.`,
+      429
+    );
+  }
+
+  current.count += 1;
+}
+
+function getRequestIp(request) {
+  const forwardedFor = request.headers['x-forwarded-for'];
+  if (typeof forwardedFor === 'string' && forwardedFor.trim()) {
+    return forwardedFor.split(',')[0].trim();
+  }
+
+  return request.socket?.remoteAddress || 'unknown';
 }

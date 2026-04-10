@@ -358,6 +358,8 @@ async function resetDatabase() {
         applied_mutations,
         sync_records,
         admin_sessions,
+        app_sessions,
+        app_users,
         catalog_routes,
         catalog_sectors,
         catalog_crags,
