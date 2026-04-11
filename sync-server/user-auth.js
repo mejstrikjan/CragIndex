@@ -194,19 +194,6 @@ async function changeUserPassword({ userId, currentPassword, nextPassword }) {
 
     const user = result.rows[0];
     if (!user) {
-      if (normalizedStatus === 'unverified') {
-        return {
-          userId: normalizedUserId,
-          email: '',
-          username: '',
-          active: true,
-          verificationStatus: 'unverified',
-          verifiedAt: null,
-          verifiedByAdminId: null,
-          createdAt: null,
-          updatedAt: null,
-        };
-      }
       throw new UserAuthError('Účet nebyl nalezen.', 404);
     }
 
@@ -237,6 +224,8 @@ async function changeUserPassword({ userId, currentPassword, nextPassword }) {
 async function setUserVerificationStatus({ userId, verificationStatus, actorAdminId = null }) {
   const normalizedUserId = requireUserId(userId);
   const normalizedStatus = requireVerificationStatus(verificationStatus);
+  const normalizedActorAdminId =
+    typeof actorAdminId === 'string' && actorAdminId.trim() ? actorAdminId.trim() : null;
 
   return withTransaction(async (client) => {
     const result = await client.query(
@@ -259,17 +248,107 @@ async function setUserVerificationStatus({ userId, verificationStatus, actorAdmi
           created_at,
           updated_at
       `,
-      [normalizedUserId, normalizedStatus, actorAdminId && actorAdminId.trim() ? actorAdminId.trim() : null]
+      [normalizedUserId, normalizedStatus, normalizedActorAdminId]
     );
 
     const user = result.rows[0];
     if (!user) {
-      throw new UserAuthError('Účet nebyl nalezen.', 404);
+      const profile = await updateSyncOnlyUserVerificationStatus(client, {
+        userId: normalizedUserId,
+        verificationStatus: normalizedStatus,
+        actorAdminId: normalizedActorAdminId,
+      });
+      if (!profile) {
+        throw new UserAuthError('Účet nebyl nalezen.', 404);
+      }
+      return profile;
     }
 
     await upsertUserProfileSyncRecord(client, user);
     return sanitizeUserRow(user);
   });
+}
+
+async function updateSyncOnlyUserVerificationStatus(
+  client,
+  { userId, verificationStatus, actorAdminId = null } = {}
+) {
+  const existingResult = await client.query(
+    `
+      SELECT version, record_json
+      FROM sync_records
+      WHERE entity_name = 'user_profile'
+        AND user_id = $1
+        AND id = $1
+    `,
+    [userId]
+  );
+
+  const existing = existingResult.rows[0] || null;
+  if (!existing?.record_json) {
+    return null;
+  }
+
+  const now = new Date().toISOString();
+  const record = {
+    ...existing.record_json,
+    id: userId,
+    user_id: userId,
+    username: requireUsername(existing.record_json.username),
+    email: requireEmail(existing.record_json.email),
+    verification_status: verificationStatus,
+    verified_at: verificationStatus === 'verified' ? now : null,
+    verified_by_admin_id: verificationStatus === 'verified' ? actorAdminId : null,
+    updated_at: now,
+    synced: true,
+  };
+
+  const mutationId = await nextMutationId(client);
+  await client.query(
+    `
+      INSERT INTO sync_records (
+        entity_name,
+        id,
+        user_id,
+        record_json,
+        deleted_at,
+        server_updated_at,
+        version,
+        last_mutation_id,
+        client_mutation_id
+      )
+      VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, NULL)
+      ON CONFLICT (entity_name, id, user_id)
+      DO UPDATE SET
+        record_json = EXCLUDED.record_json,
+        deleted_at = NULL,
+        server_updated_at = EXCLUDED.server_updated_at,
+        version = EXCLUDED.version,
+        last_mutation_id = EXCLUDED.last_mutation_id,
+        client_mutation_id = NULL
+    `,
+    [
+      'user_profile',
+      userId,
+      userId,
+      record,
+      now,
+      Number(existing.version || 0) + 1,
+      mutationId,
+    ]
+  );
+
+  return {
+    userId,
+    email: record.email,
+    username: record.username,
+    active: true,
+    verificationStatus: record.verification_status,
+    verifiedAt: record.verified_at,
+    verifiedByAdminId: record.verified_by_admin_id,
+    createdAt: record.created_at || null,
+    updatedAt: now,
+  };
 }
 
 async function deleteUserAuthIdentity(client, userId) {

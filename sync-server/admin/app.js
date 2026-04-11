@@ -896,10 +896,9 @@ async function handlePendingSubmissionReject() {
     return;
   }
 
-  const reason = requiredText(elements.pendingSubmissionFields.rejectReason, 'Důvod zamítnutí');
-  setButtonBusy(elements.pendingSubmissionRejectButton, true, 'Zamítám…');
-
   try {
+    const reason = requiredText(elements.pendingSubmissionFields.rejectReason, 'Důvod zamítnutí');
+    setButtonBusy(elements.pendingSubmissionRejectButton, true, 'Zamítám…');
     const submissionId = state.selectedPendingSubmissionId;
     const response = await fetchJson(
       `/admin/api/pending-submissions/${encodeURIComponent(submissionId)}/reject`,
