@@ -345,7 +345,10 @@ export async function setRoutePublishedState(input: {
 
 function mapRow(row: any): ClimbingRoute {
   const routeStatus =
-    row.route_status === 'wishlist' || row.route_status === 'project' || row.route_status === 'sent'
+    row.route_status === 'wishlist' ||
+    row.route_status === 'project' ||
+    row.route_status === 'sent' ||
+    row.route_status === 'retired'
       ? row.route_status
       : '';
   return {

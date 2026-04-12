@@ -427,7 +427,7 @@ export function AddRouteScreen() {
           <StarRating rating={rating} onRate={setRating} size={32} />
         </View>
 
-        <Text style={styles.label}>Osobní stav</Text>
+        <Text style={styles.label}>Stav cesty</Text>
         <View style={styles.contextRow}>
           {ROUTE_STATUS_OPTIONS.map((option) => {
             const active = routeStatus === option.value;

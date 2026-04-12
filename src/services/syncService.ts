@@ -32,6 +32,10 @@ interface CatalogResponse {
   items: PublicRouteBundle[];
 }
 
+interface CatalogHistoryResponse {
+  items: PublicRouteVersion[];
+}
+
 export interface PublicCatalogFilters {
   queryText?: string;
   type?: RouteType | null;
@@ -45,6 +49,30 @@ export interface DuplicateMatchSummary {
   similarityScore?: number | null;
   confidence?: 'high' | 'medium' | 'low' | null;
   reasonLabels?: string[];
+}
+
+export interface PublicRouteVersion {
+  id: string;
+  catalogRouteId: string;
+  versionNumber: number;
+  action: 'created' | 'updated' | 'retired' | 'reactivated' | 'deleted';
+  snapshot: PublicRouteBundle | null;
+  diff: Array<{
+    fieldCode: string;
+    label: string;
+    previousValue: string | null;
+    nextValue: string | null;
+    changed: boolean;
+  }>;
+  actorAdminId?: string | null;
+  actorAdminName?: string | null;
+  actorUserId?: string | null;
+  actorUsername?: string | null;
+  sourceKind?: string | null;
+  sourceSubmissionId?: string | null;
+  sourceReviewId?: string | null;
+  sourceReason?: string | null;
+  createdAt: string;
 }
 
 interface PendingCatalogSubmission {
@@ -196,6 +224,19 @@ export async function fetchPublicRouteCatalog(filters: PublicCatalogFilters = {}
   const url = `${serverUrl}/catalog/routes${params.size > 0 ? `?${params.toString()}` : ''}`;
   const response = await fetchJson<CatalogResponse>(url);
   return response.items ?? [];
+}
+
+export async function fetchPublicRouteHistory(catalogRouteId: string, limit = 12): Promise<PublicRouteVersion[]> {
+  if (!catalogRouteId.trim()) {
+    return [];
+  }
+
+  const account = await getSyncAccount();
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogHistoryResponse>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}/history?limit=${encodeURIComponent(String(limit))}`
+  );
+  return Array.isArray(response.items) ? response.items : [];
 }
 
 export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterImport = false): Promise<{
@@ -370,7 +411,7 @@ async function publishLoadedRouteToCatalog(
             ...route,
             uploaded_by_name: accountContext.username,
             photo_uri: keepRemoteUri(route.photo_uri),
-            route_status: '',
+            route_status: route.route_status || '',
             favorite: false,
             last_ascent_date: null,
             ascent_count: 0,

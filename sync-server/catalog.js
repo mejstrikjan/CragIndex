@@ -7,6 +7,7 @@ const {
   mapCatalogRow,
   upsertCatalogEntry,
 } = require('./catalog-model');
+const { listCatalogRouteVersions, recordCatalogRouteVersion } = require('./catalog-history');
 const { createPendingCatalogSubmission } = require('./pending-submissions');
 const { upsertRoutePublishState } = require('./store');
 
@@ -63,6 +64,16 @@ async function getCatalogRoute(id) {
   );
 
   return result.rows[0] ? mapCatalogRow(result.rows[0]) : null;
+}
+
+async function getCatalogRouteHistory(id, { limit = 20, client = null } = {}) {
+  if (typeof id !== 'string' || !id.trim()) {
+    throw new ErrorWithStatus('Catalog route id must be a non-empty string.');
+  }
+
+  const executor = client || { query };
+  const rows = await listCatalogRouteVersions(executor, id.trim(), { limit });
+  return Promise.all(rows.map((row) => mapCatalogVersionRow(executor, row)));
 }
 
 async function upsertCatalogRoute(input, existingId = null) {
@@ -156,6 +167,8 @@ async function publishCatalogRoute(input) {
       {
         ...payload,
         owner_user_id: userId,
+        version_actor_user_id: userId,
+        version_source_kind: 'direct_publish',
       },
       existingItem,
       publishedId
@@ -184,7 +197,7 @@ async function publishCatalogRoute(input) {
   });
 }
 
-async function deleteCatalogRoute(id) {
+async function deleteCatalogRoute(id, options = {}) {
   if (typeof id !== 'string' || !id.trim()) {
     throw new ErrorWithStatus('Catalog route id must be a non-empty string.');
   }
@@ -195,6 +208,17 @@ async function deleteCatalogRoute(id) {
     if (!existingItem) {
       throw new ErrorWithStatus(`Catalog route "${normalizedId}" was not found.`, 404);
     }
+
+    await recordCatalogRouteVersion(client, {
+      routeId: existingItem.id,
+      snapshot: existingItem,
+      previousSnapshot: existingItem,
+      action: 'deleted',
+      actorAdminId: typeof options.actorAdminId === 'string' ? options.actorAdminId : null,
+      sourceKind: typeof options.sourceKind === 'string' ? options.sourceKind : 'admin_delete',
+      sourceReason: typeof options.reason === 'string' ? options.reason : null,
+      createdAt: new Date().toISOString(),
+    });
 
     await client.query(`DELETE FROM catalog_routes WHERE id = $1`, [normalizedId]);
     await cleanupCatalogOrphans(client, {
@@ -360,7 +384,7 @@ function sanitizeBundle(item) {
     route: {
       ...item.route,
       photo_uri: keepRemoteUri(item.route?.photo_uri),
-      route_status: '',
+      route_status: typeof item.route?.route_status === 'string' ? item.route.route_status : '',
       favorite: false,
       last_ascent_date: null,
       ascent_count: 0,
@@ -377,6 +401,67 @@ function keepRemoteUri(value) {
 
 function buildPublishedCatalogId(routeId) {
   return `published-${routeId.trim()}`;
+}
+
+async function mapCatalogVersionRow(executor, row) {
+  const [adminUser, appUser] = await Promise.all([
+    row.actor_admin_id ? getAdminUserSummary(executor, row.actor_admin_id) : Promise.resolve(null),
+    row.actor_user_id ? getAppUserSummary(executor, row.actor_user_id) : Promise.resolve(null),
+  ]);
+
+  return {
+    id: row.id,
+    catalogRouteId: row.catalog_route_id,
+    versionNumber: Number(row.version_number || 1),
+    action: row.action || 'updated',
+    snapshot: row.snapshot_json || null,
+    diff: Array.isArray(row.diff_json) ? row.diff_json : [],
+    actorAdminId: row.actor_admin_id || null,
+    actorAdminName: adminUser?.name || null,
+    actorUserId: row.actor_user_id || null,
+    actorUsername: appUser?.username || null,
+    sourceKind: row.source_kind || null,
+    sourceSubmissionId: row.source_submission_id || null,
+    sourceReviewId: row.source_review_id || null,
+    sourceReason: row.source_reason || null,
+    createdAt: toIsoString(row.created_at),
+  };
+}
+
+async function getAdminUserSummary(executor, adminId) {
+  const result = await executor.query(
+    `
+      SELECT id, name
+      FROM admin_users
+      WHERE id = $1
+      LIMIT 1
+    `,
+    [adminId]
+  );
+
+  return result.rows[0] || null;
+}
+
+async function getAppUserSummary(executor, userId) {
+  const result = await executor.query(
+    `
+      SELECT user_id, username
+      FROM app_users
+      WHERE user_id = $1
+      LIMIT 1
+    `,
+    [userId]
+  );
+
+  return result.rows[0] || null;
+}
+
+function toIsoString(value) {
+  if (!value) {
+    return null;
+  }
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
 async function getUserVerificationStatus(userId) {
@@ -405,6 +490,7 @@ module.exports = {
   CATALOG_FILE_PATH,
   deleteCatalogRoute,
   getCatalogRoute,
+  getCatalogRouteHistory,
   getPublicRouteCatalog,
   listCatalogRoutes,
   publishCatalogRoute,

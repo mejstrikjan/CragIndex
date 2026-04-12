@@ -46,7 +46,7 @@ export type IndoorColor = '' | (typeof INDOOR_COLOR_OPTIONS)[number];
 
 export type AscentStyle = 'flash' | 'redpoint' | 'onsight' | 'project' | 'toprope';
 export type AscentCategory = '' | 'training' | 'trip' | 'milestone' | 'competition';
-export type RouteStatus = '' | 'wishlist' | 'project' | 'sent';
+export type RouteStatus = '' | 'wishlist' | 'project' | 'sent' | 'retired';
 export type VerificationStatus = 'unverified' | 'verified';
 export type PublishSubmissionStatus = 'pending' | 'approved' | 'changes_requested' | 'rejected';
 export type PublishReviewOutcome =
@@ -60,6 +60,7 @@ export type PublishReviewFieldCode =
   | 'route_name'
   | 'route_grade'
   | 'route_type'
+  | 'route_status'
   | 'location'
   | 'description'
   | 'author_name'
@@ -71,6 +72,7 @@ export const ROUTE_STATUS_OPTIONS: Array<{ value: RouteStatus; label: string; ic
   { value: 'wishlist', label: 'Wishlist', icon: '⭐' },
   { value: 'project', label: 'Projekt', icon: '🎯' },
   { value: 'sent', label: 'Vylezeno', icon: '✅' },
+  { value: 'retired', label: 'Retired', icon: '🛑' },
 ];
 
 export interface Area {

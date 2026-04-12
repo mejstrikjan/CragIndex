@@ -3,7 +3,13 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View 
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { getLocalCatalogRouteIds, getSyncAccount } from '../database/syncRepository';
-import { downloadPublicRoute, fetchPublicRouteCatalog, PublicCatalogFilters } from '../services/syncService';
+import {
+  downloadPublicRoute,
+  fetchPublicRouteCatalog,
+  fetchPublicRouteHistory,
+  PublicCatalogFilters,
+  PublicRouteVersion,
+} from '../services/syncService';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { GradeSystem, PublicRouteBundle, ROUTE_TYPE_OPTIONS, RouteType } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
@@ -40,6 +46,10 @@ export function RouteCatalogScreen() {
   const [downloadingRouteId, setDownloadingRouteId] = useState<string | null>(null);
   const [expandedAreas, setExpandedAreas] = useState<Record<string, boolean>>({});
   const [expandedLocations, setExpandedLocations] = useState<Record<string, boolean>>({});
+  const [expandedHistories, setExpandedHistories] = useState<Record<string, boolean>>({});
+  const [historyByRouteId, setHistoryByRouteId] = useState<Record<string, PublicRouteVersion[]>>({});
+  const [historyLoadingByRouteId, setHistoryLoadingByRouteId] = useState<Record<string, boolean>>({});
+  const [historyErrorByRouteId, setHistoryErrorByRouteId] = useState<Record<string, string>>({});
 
   const serverFilters = useMemo<PublicCatalogFilters>(() => ({
     queryText: appliedFilters.queryText.trim() || undefined,
@@ -186,6 +196,32 @@ export function RouteCatalogScreen() {
     }));
   }, []);
 
+  const loadRouteHistory = useCallback(async (catalogRouteId: string) => {
+    setHistoryLoadingByRouteId((current) => ({ ...current, [catalogRouteId]: true }));
+    setHistoryErrorByRouteId((current) => ({ ...current, [catalogRouteId]: '' }));
+    try {
+      const items = await fetchPublicRouteHistory(catalogRouteId, 8);
+      setHistoryByRouteId((current) => ({ ...current, [catalogRouteId]: items }));
+    } catch (error) {
+      setHistoryErrorByRouteId((current) => ({ ...current, [catalogRouteId]: String(error) }));
+    } finally {
+      setHistoryLoadingByRouteId((current) => ({ ...current, [catalogRouteId]: false }));
+    }
+  }, []);
+
+  const toggleHistory = useCallback((catalogRouteId: string) => {
+    setExpandedHistories((current) => {
+      const nextExpanded = !current[catalogRouteId];
+      if (nextExpanded && !historyByRouteId[catalogRouteId] && !historyLoadingByRouteId[catalogRouteId]) {
+        void loadRouteHistory(catalogRouteId);
+      }
+      return {
+        ...current,
+        [catalogRouteId]: nextExpanded,
+      };
+    });
+  }, [historyByRouteId, historyLoadingByRouteId, loadRouteHistory]);
+
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -195,7 +231,8 @@ export function RouteCatalogScreen() {
             Veřejné trasy ze sync serveru můžete nově filtrovat podle typu, systému obtížnosti a kvality
             popisu. Katalog zůstává seskupený podle oblastí a míst, takže se v něm dá rychleji orientovat
             i při větším objemu dat. Nově si z něj můžete rovnou založit pracovní kopii veřejné trasy a
-            poslat později návrh její aktualizace.
+            poslat později návrh její aktualizace. U jednotlivých tras je navíc vidět historie změn a
+            retired stav, pokud už cesta není dál dostupná.
           </Text>
           <Text style={styles.heroMeta}>Server: {serverUrl || 'nenastaven'}</Text>
           <Text style={styles.heroMeta}>
@@ -376,6 +413,11 @@ export function RouteCatalogScreen() {
                         : locationSection.items.map((bundle) => {
                             const downloaded = localCatalogIds.has(bundle.id);
                             const downloading = downloadingRouteId === bundle.route.id;
+                            const retired = bundle.route.route_status === 'retired';
+                            const historyExpanded = expandedHistories[bundle.id] === true;
+                            const historyItems = historyByRouteId[bundle.id] || [];
+                            const historyLoading = historyLoadingByRouteId[bundle.id] === true;
+                            const historyError = historyErrorByRouteId[bundle.id] || '';
                             const contributorChips = [
                               bundle.route.author_name ? `Autor: ${bundle.route.author_name}` : null,
                               bundle.route.uploaded_by_name ? `Nahrál: ${bundle.route.uploaded_by_name}` : null,
@@ -414,11 +456,24 @@ export function RouteCatalogScreen() {
                                       <Text style={styles.routeInfoBadgeText}>Má popis</Text>
                                     </View>
                                   ) : null}
+                                  {retired ? (
+                                    <View style={[styles.routeInfoBadge, styles.routeInfoBadgeRetired]}>
+                                      <Text style={[styles.routeInfoBadgeText, styles.routeInfoBadgeRetiredText]}>
+                                        Retired
+                                      </Text>
+                                    </View>
+                                  ) : null}
                                 </View>
 
                                 <Text style={styles.cardType}>
                                   {bundle.route.type} · {bundle.route.grade_system || 'bez systému'}
                                 </Text>
+                                {retired ? (
+                                  <Text style={styles.retiredNotice}>
+                                    Tato veřejná cesta je označená jako retired. Může jít o linku, která už na stěně
+                                    není, je zavřená nebo se už nemá lézt.
+                                  </Text>
+                                ) : null}
                                 {bundle.route.description ? (
                                   <Text style={styles.cardDescription}>{bundle.route.description}</Text>
                                 ) : null}
@@ -432,6 +487,62 @@ export function RouteCatalogScreen() {
                                   </View>
                                 ) : null}
                                 <Text style={styles.cardSource}>Zdroj: {bundle.source}</Text>
+
+                                <TouchableOpacity
+                                  style={styles.historyButton}
+                                  onPress={() => toggleHistory(bundle.id)}
+                                  activeOpacity={0.85}
+                                >
+                                  <Text style={styles.historyButtonText}>
+                                    {historyExpanded ? 'Skrýt historii změn' : 'Historie změn'}
+                                  </Text>
+                                </TouchableOpacity>
+
+                                {historyExpanded ? (
+                                  <View style={styles.historyPanel}>
+                                    {historyLoading ? (
+                                      <Text style={styles.historyInfoText}>Načítám historii veřejné trasy...</Text>
+                                    ) : historyError ? (
+                                      <Text style={styles.historyErrorText}>{historyError}</Text>
+                                    ) : historyItems.length === 0 ? (
+                                      <Text style={styles.historyInfoText}>Historie změn zatím není dostupná.</Text>
+                                    ) : (
+                                      historyItems.map((version) => {
+                                        const actorLabel = buildCatalogVersionActorLabel(version);
+                                        const diffLabels = version.diff
+                                          .filter((item) => item.changed)
+                                          .map((item) => item.label);
+                                        return (
+                                          <View key={version.id} style={styles.historyEntry}>
+                                            <View style={styles.historyEntryHeader}>
+                                              <Text style={styles.historyEntryTitle}>
+                                                V{version.versionNumber} · {formatCatalogVersionAction(version.action)}
+                                              </Text>
+                                              <Text style={styles.historyEntryMeta}>
+                                                {formatCatalogTimestamp(version.createdAt)}
+                                              </Text>
+                                            </View>
+                                            {actorLabel ? (
+                                              <Text style={styles.historyEntryMeta}>{actorLabel}</Text>
+                                            ) : null}
+                                            {version.sourceReason ? (
+                                              <Text style={styles.historyEntryReason}>{version.sourceReason}</Text>
+                                            ) : null}
+                                            {diffLabels.length > 0 ? (
+                                              <View style={styles.metaPillRow}>
+                                                {diffLabels.map((label) => (
+                                                  <View key={`${version.id}-${label}`} style={styles.metaPill}>
+                                                    <Text style={styles.metaPillText}>{label}</Text>
+                                                  </View>
+                                                ))}
+                                              </View>
+                                            ) : null}
+                                          </View>
+                                        );
+                                      })
+                                    )}
+                                  </View>
+                                ) : null}
 
                                 <TouchableOpacity
                                   style={[
@@ -649,6 +760,38 @@ function buildLocationGroupKey(bundle: PublicRouteBundle, areaKey: string, locat
     bundle.sector?.id || 'no-sector',
     locationLabel.toLowerCase(),
   ].join('::');
+}
+
+function formatCatalogVersionAction(action: PublicRouteVersion['action']): string {
+  switch (action) {
+    case 'created':
+      return 'Založení veřejné trasy';
+    case 'updated':
+      return 'Úprava veřejné trasy';
+    case 'retired':
+      return 'Retire';
+    case 'reactivated':
+      return 'Obnovení';
+    case 'deleted':
+      return 'Smazání';
+    default:
+      return action;
+  }
+}
+
+function buildCatalogVersionActorLabel(version: PublicRouteVersion): string {
+  if (version.actorAdminName || version.actorAdminId) {
+    return `Moderátor: ${version.actorAdminName || version.actorAdminId}`;
+  }
+  if (version.actorUsername || version.actorUserId) {
+    return `Publisher: ${version.actorUsername || version.actorUserId}`;
+  }
+  return '';
+}
+
+function formatCatalogTimestamp(value: string): string {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('cs-CZ');
 }
 
 function createStyles(colors: AppColors) {
@@ -985,16 +1128,30 @@ function createStyles(colors: AppColors) {
     borderWidth: 1,
     borderColor: colors.border,
   },
+  routeInfoBadgeRetired: {
+    backgroundColor: '#FDE8E6',
+    borderColor: '#E3A19A',
+  },
   routeInfoBadgeText: {
     fontSize: 11,
     fontWeight: '700',
     color: colors.textMuted,
+  },
+  routeInfoBadgeRetiredText: {
+    color: '#8C2F29',
   },
   cardType: {
     marginTop: 10,
     fontSize: 12,
     color: colors.primaryDark,
     textTransform: 'capitalize',
+  },
+  retiredNotice: {
+    marginTop: 8,
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#8C2F29',
+    fontWeight: '600',
   },
   cardDescription: {
     marginTop: 8,
@@ -1006,6 +1163,65 @@ function createStyles(colors: AppColors) {
     marginTop: 8,
     fontSize: 12,
     color: colors.textMuted,
+  },
+  historyButton: {
+    marginTop: 10,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  historyButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primaryDark,
+  },
+  historyPanel: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 10,
+  },
+  historyEntry: {
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  historyEntryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  historyEntryTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  historyEntryMeta: {
+    marginTop: 4,
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  historyEntryReason: {
+    marginTop: 6,
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.text,
+  },
+  historyInfoText: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  historyErrorText: {
+    fontSize: 12,
+    color: colors.warning,
   },
   metaPillRow: {
     flexDirection: 'row',

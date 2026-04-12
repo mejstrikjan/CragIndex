@@ -26,6 +26,7 @@ const {
 const {
   deleteCatalogRoute,
   getCatalogRoute,
+  getCatalogRouteHistory,
   getPublicRouteCatalog,
   listCatalogRoutes,
   publishCatalogRoute,
@@ -241,6 +242,20 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    if (request.method === 'GET' && requestUrl.pathname.endsWith('/history') && requestUrl.pathname.startsWith('/catalog/routes/')) {
+      const routeId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/catalog/routes/', '')
+          .replace('/history', '')
+      );
+      sendJson(response, 200, {
+        items: await getCatalogRouteHistory(routeId, {
+          limit: requestUrl.searchParams.get('limit') || 20,
+        }),
+      });
+      return;
+    }
+
     if (request.method === 'POST' && requestUrl.pathname === '/catalog/publish') {
       const auth = requireUserAuth(userSession);
       const body = await readJsonBody(request);
@@ -366,9 +381,29 @@ const server = http.createServer(async (request, response) => {
       const auth = requireAdminAuth(adminSession);
       assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       const body = await readJsonBody(request);
-      const item = await upsertCatalogRoute(body);
+      const item = await upsertCatalogRoute({
+        ...body,
+        version_actor_admin_id: auth.user.id,
+        version_source_kind: 'admin_edit',
+      });
       sendJson(response, 201, {
         item,
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname.endsWith('/history') && requestUrl.pathname.startsWith('/admin/api/catalog/routes/')) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'editor', 'moderator']);
+      const itemId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/catalog/routes/', '')
+          .replace('/history', '')
+      );
+      sendJson(response, 200, {
+        items: await getCatalogRouteHistory(itemId, {
+          limit: requestUrl.searchParams.get('limit') || 50,
+        }),
       });
       return;
     }
@@ -396,7 +431,14 @@ const server = http.createServer(async (request, response) => {
       assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       const itemId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/catalog/routes/', ''));
       const body = await readJsonBody(request);
-      const item = await upsertCatalogRoute(body, itemId);
+      const item = await upsertCatalogRoute(
+        {
+          ...body,
+          version_actor_admin_id: auth.user.id,
+          version_source_kind: 'admin_edit',
+        },
+        itemId
+      );
       sendJson(response, 200, {
         item,
       });
@@ -407,7 +449,10 @@ const server = http.createServer(async (request, response) => {
       const auth = requireAdminAuth(adminSession);
       assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       const itemId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/catalog/routes/', ''));
-      const item = await deleteCatalogRoute(itemId);
+      const item = await deleteCatalogRoute(itemId, {
+        actorAdminId: auth.user.id,
+        sourceKind: 'admin_delete',
+      });
       sendJson(response, 200, {
         item,
       });

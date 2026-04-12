@@ -3,7 +3,8 @@ const path = require('node:path');
 const { Pool } = require('pg');
 const { ENTITY_NAMES } = require('./contracts');
 const { createId, createPasswordHash } = require('./auth-crypto');
-const { upsertCatalogEntry } = require('./catalog-model');
+const { buildCatalogSelectQuery, mapCatalogRow, upsertCatalogEntry } = require('./catalog-model');
+const { recordCatalogRouteVersion } = require('./catalog-history');
 
 const DEFAULT_DATABASE_URL =
   process.env.SYNC_DATABASE_URL ||
@@ -49,6 +50,7 @@ async function initializeDatabase() {
     await applyPendingMigrations(client);
     await ensureDefaultAdminUser(client);
     await importLegacyDataIfNeeded(client);
+    await ensureCatalogRouteVersionBaselines(client);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -214,6 +216,31 @@ async function importLegacyCatalog(client) {
 
   for (const item of catalogItems) {
     await upsertCatalogEntry(client, item, null, null);
+  }
+}
+
+async function ensureCatalogRouteVersionBaselines(client) {
+  const result = await client.query(
+    buildCatalogSelectQuery(`
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM catalog_route_versions version
+        WHERE version.catalog_route_id = route.id
+      )
+      ORDER BY route.created_at ASC, route.updated_at ASC, route.id ASC
+    `)
+  );
+
+  for (const row of result.rows) {
+    const snapshot = mapCatalogRow(row);
+    await recordCatalogRouteVersion(client, {
+      routeId: snapshot.id,
+      snapshot,
+      previousSnapshot: null,
+      action: snapshot.route?.route_status === 'retired' ? 'retired' : 'created',
+      sourceKind: 'baseline_import',
+      createdAt: snapshot.route?.created_at || snapshot.route?.updated_at || new Date().toISOString(),
+    });
   }
 }
 

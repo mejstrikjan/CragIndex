@@ -25,6 +25,7 @@ const STATUS_ACCENTS: Record<string, string> = {
   wishlist: '#D89C3D',
   project: '#4F6E8F',
   sent: '#4E8A63',
+  retired: '#A64B43',
 };
 
 export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Props) {

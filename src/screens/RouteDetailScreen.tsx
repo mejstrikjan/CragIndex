@@ -39,6 +39,7 @@ const ROUTE_STATUS_ACCENTS: Record<string, string> = {
   wishlist: '#D89C3D',
   project: '#4F6E8F',
   sent: '#4E8A63',
+  retired: '#A64B43',
 };
 
 export function RouteDetailScreen() {
@@ -423,7 +424,7 @@ export function RouteDetailScreen() {
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Osobní stav</Text>
+        <Text style={styles.sectionTitle}>Stav cesty</Text>
         <View style={styles.statusRow}>
           {ROUTE_STATUS_OPTIONS.map((option) => {
             const active = route.route_status === option.value;
@@ -1107,6 +1108,8 @@ function getReviewFieldLabel(code: string): string {
       return 'Obtížnost';
     case 'route_type':
       return 'Typ cesty';
+    case 'route_status':
+      return 'Stav cesty';
     case 'location':
       return 'Lokace';
     case 'description':

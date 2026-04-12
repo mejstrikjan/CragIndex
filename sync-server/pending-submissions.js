@@ -12,6 +12,7 @@ const REVIEW_FIELD_LABELS = {
   route_name: 'Nazev cesty',
   route_grade: 'Obtiznost',
   route_type: 'Typ cesty',
+  route_status: 'Stav cesty',
   location: 'Lokace',
   description: 'Popis',
   author_name: 'Autor cesty',
@@ -376,6 +377,10 @@ async function reviewPendingCatalogSubmissionWithClient(
       fieldCodes: normalizedFieldCodes,
       ownerUserId: row.user_id,
     });
+    approvalCatalogInput.version_actor_admin_id = normalizedReviewerId;
+    approvalCatalogInput.version_source_kind = 'submission_review';
+    approvalCatalogInput.version_submission_id = row.id;
+    approvalCatalogInput.version_reason = normalizedComment || resolvedOutcome || null;
     approvedItem = await upsertCatalogEntry(
       client,
       approvalCatalogInput,
@@ -1131,6 +1136,14 @@ function applyApprovedSubmissionField(targetItem, payload, fieldCode) {
     return;
   }
 
+  if (fieldCode === 'route_status') {
+    targetItem.route = {
+      ...targetItem.route,
+      route_status: payload.route?.route_status || '',
+    };
+    return;
+  }
+
   if (fieldCode === 'location') {
     targetItem.area = cloneValue(payload.area || targetItem.area || null);
     targetItem.crag = payload.crag ? cloneValue(payload.crag) : null;
@@ -1204,6 +1217,12 @@ function buildBundleDiff(currentBundleLike, proposedBundleLike) {
     buildDiffEntry('route_name', 'Nazev cesty', currentBundleLike?.route?.name, proposedBundleLike?.route?.name),
     buildDiffEntry('route_grade', 'Obtiznost', currentBundleLike?.route?.grade, proposedBundleLike?.route?.grade),
     buildDiffEntry('route_type', 'Typ cesty', currentBundleLike?.route?.type, proposedBundleLike?.route?.type),
+    buildDiffEntry(
+      'route_status',
+      'Stav cesty',
+      formatRouteStatusLabel(currentBundleLike?.route?.route_status),
+      formatRouteStatusLabel(proposedBundleLike?.route?.route_status)
+    ),
     buildDiffEntry('location', 'Lokace', buildLocationLabel(currentBundleLike), buildLocationLabel(proposedBundleLike)),
     buildDiffEntry('description', 'Popis', currentBundleLike?.route?.description, proposedBundleLike?.route?.description),
     buildDiffEntry('author_name', 'Autor cesty', currentBundleLike?.route?.author_name, proposedBundleLike?.route?.author_name),
@@ -1257,6 +1276,22 @@ function buildCoordinateLabel(routeLike) {
   return `${Number(routeLike.latitude).toFixed(5)}, ${Number(routeLike.longitude).toFixed(5)}`;
 }
 
+function formatRouteStatusLabel(value) {
+  if (value === 'wishlist') {
+    return 'Wishlist';
+  }
+  if (value === 'project') {
+    return 'Projekt';
+  }
+  if (value === 'sent') {
+    return 'Vylezeno';
+  }
+  if (value === 'retired') {
+    return 'Retired';
+  }
+  return normalizeNullableText(value);
+}
+
 function sanitizeSubmissionBundle(item) {
   const now = new Date().toISOString();
   return {
@@ -1292,7 +1327,7 @@ function sanitizeSubmissionBundle(item) {
     route: {
       ...item.route,
       photo_uri: keepRemoteUri(item.route?.photo_uri),
-      route_status: '',
+      route_status: typeof item.route?.route_status === 'string' ? item.route.route_status : '',
       favorite: false,
       last_ascent_date: null,
       ascent_count: 0,

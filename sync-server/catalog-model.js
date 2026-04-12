@@ -9,6 +9,8 @@ class CatalogValidationError extends Error {
   }
 }
 
+const { recordCatalogRouteVersion } = require('./catalog-history');
+
 function cloneValue(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -422,6 +424,22 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
     cragIds: [existingItem?.crag?.id],
     sectorIds: [existingItem?.sector?.id],
   });
+
+  if (input?.skip_version_recording !== true) {
+    await recordCatalogRouteVersion(client, {
+      routeId: normalized.id,
+      snapshot: normalized,
+      previousSnapshot: existingItem || null,
+      action: typeof input?.version_action === 'string' ? input.version_action : null,
+      actorAdminId: typeof input?.version_actor_admin_id === 'string' ? input.version_actor_admin_id : null,
+      actorUserId: typeof input?.version_actor_user_id === 'string' ? input.version_actor_user_id : null,
+      sourceKind: typeof input?.version_source_kind === 'string' ? input.version_source_kind : null,
+      sourceSubmissionId: typeof input?.version_submission_id === 'string' ? input.version_submission_id : null,
+      sourceReviewId: typeof input?.version_review_id === 'string' ? input.version_review_id : null,
+      sourceReason: typeof input?.version_reason === 'string' ? input.version_reason : null,
+      createdAt: normalized.route?.updated_at || null,
+    });
+  }
 
   return cloneValue(normalized);
 }
