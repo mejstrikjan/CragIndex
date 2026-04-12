@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, ScrollView, StyleSheet, TouchableOpacity, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   DEFAULT_GRADE_SYSTEM_BY_TYPE,
   GradeSystem,
@@ -30,7 +31,7 @@ import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate
 export function AddRouteScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'AddRoute'>>();
   const editId = route.params?.routeId;
   const isEditing = !!editId;
@@ -58,6 +59,10 @@ export function AddRouteScreen() {
   const [userChangedGradeSystem, setUserChangedGradeSystem] = useState(false);
   const [showIosDatePicker, setShowIosDatePicker] = useState(false);
   const [showPreciseLocation, setShowPreciseLocation] = useState(false);
+  const [catalogEditorContext, setCatalogEditorContext] = useState<{
+    source: string | null;
+    published: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!editId) return;
@@ -81,6 +86,14 @@ export function AddRouteScreen() {
         setAreaId(r.area_id);
         setCragId(r.crag_id);
         setSectorId(r.sector_id);
+        setCatalogEditorContext(
+          r.catalog_route_id || r.published_catalog_id
+            ? {
+                source: r.catalog_source ?? null,
+                published: Boolean(r.published_to_catalog || r.published_catalog_id),
+              }
+            : null
+        );
         setUserChangedGradeSystem(true);
         setShowPreciseLocation(r.latitude !== null && r.longitude !== null);
       }
@@ -142,6 +155,7 @@ export function AddRouteScreen() {
     }
     setSaving(true);
     try {
+      let savedRouteId = editId ?? null;
       if (isEditing) {
         await updateRoute(editId, {
           name: name.trim(),
@@ -164,7 +178,7 @@ export function AddRouteScreen() {
           route_status: routeStatus,
         });
       } else {
-        await insertRoute({
+        savedRouteId = await insertRoute({
           name: name.trim(),
           grade,
           grade_system: gradeSystem,
@@ -186,7 +200,11 @@ export function AddRouteScreen() {
           favorite: false,
         });
       }
-      navigation.goBack();
+      if (route.params?.returnToRouteDetail && savedRouteId) {
+        navigation.replace('RouteDetail', { routeId: savedRouteId });
+      } else {
+        navigation.goBack();
+      }
     } catch (error) {
       console.error('Save route error:', error);
       Alert.alert('Chyba', `Nepodařilo se uložit cestu: ${error}`);
@@ -230,6 +248,19 @@ export function AddRouteScreen() {
 
   const hasHierarchyLocation = Boolean(areaId || cragId || sectorId);
   const showLocationPicker = type !== 'indoor' && (!hasHierarchyLocation || showPreciseLocation);
+  const catalogEditorTitle = !catalogEditorContext
+    ? null
+    : catalogEditorContext.published
+      ? 'Trasa je navázaná na otevřenou databázi'
+      : 'Upravujete pracovní kopii veřejné trasy';
+  const catalogEditorText = !catalogEditorContext
+    ? null
+    : catalogEditorContext.published
+      ? 'Uložením měníte jen lokální verzi. Až pak v detailu cesty znovu spustíte zveřejnění, pošle se aktualizace odpovídajícího veřejného záznamu.'
+      : 'Tohle je lokální pracovní kopie veřejné trasy. Uložení zatím upraví jen vaši lokální verzi, další publish z detailu cesty odešle návrh změny existujícího veřejného záznamu.';
+  const catalogEditorMeta = catalogEditorContext?.source
+    ? `Zdroj katalogového záznamu: ${catalogEditorContext.source}`
+    : null;
 
   if (!loaded) {
     return (
@@ -245,6 +276,17 @@ export function AddRouteScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        {catalogEditorTitle && catalogEditorText ? (
+          <View style={styles.catalogNotice}>
+            <Text style={styles.catalogNoticeEyebrow}>Otevřená databáze</Text>
+            <Text style={styles.catalogNoticeTitle}>{catalogEditorTitle}</Text>
+            <Text style={styles.catalogNoticeText}>{catalogEditorText}</Text>
+            {catalogEditorMeta ? (
+              <Text style={styles.catalogNoticeMeta}>{catalogEditorMeta}</Text>
+            ) : null}
+          </View>
+        ) : null}
+
         <Text style={styles.sectionTitle}>Základní údaje</Text>
 
         <Text style={styles.label}>Název cesty *</Text>
@@ -490,6 +532,38 @@ function createStyles(colors: AppColors) {
   container: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
   scrollContent: { padding: 16, paddingBottom: 40 },
+  catalogNotice: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    marginBottom: 6,
+  },
+  catalogNoticeEyebrow: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.primaryDark,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  catalogNoticeTitle: {
+    marginTop: 6,
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  catalogNoticeText: {
+    marginTop: 6,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.text,
+  },
+  catalogNoticeMeta: {
+    marginTop: 8,
+    fontSize: 12,
+    color: colors.primaryDark,
+  },
   sectionTitle: {
     fontSize: 18, fontWeight: '700', color: colors.text,
     marginTop: 16, marginBottom: 10,

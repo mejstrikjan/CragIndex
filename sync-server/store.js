@@ -509,6 +509,11 @@ async function upsertRoutePublishState(
     publishSubmissionCreatedAt,
     publishSubmissionUpdatedAt,
     publishRejectedReason,
+    publishReviewOutcome,
+    publishReviewComment,
+    publishReviewFieldCodes,
+    publishReviewedAt,
+    publishSubmissionRevision,
   }
 ) {
   const normalizedUserId = String(userId || '').trim().toLowerCase();
@@ -569,6 +574,23 @@ async function upsertRoutePublishState(
   }
   if (publishRejectedReason !== undefined) {
     record.publish_rejected_reason = publishRejectedReason ?? null;
+  }
+  if (publishReviewOutcome !== undefined) {
+    record.publish_review_outcome = publishReviewOutcome ?? null;
+  }
+  if (publishReviewComment !== undefined) {
+    record.publish_review_comment = publishReviewComment ?? null;
+  }
+  if (publishReviewFieldCodes !== undefined) {
+    record.publish_review_field_codes = Array.isArray(publishReviewFieldCodes)
+      ? cloneValue(publishReviewFieldCodes)
+      : null;
+  }
+  if (publishReviewedAt !== undefined) {
+    record.publish_reviewed_at = publishReviewedAt ?? null;
+  }
+  if (publishSubmissionRevision !== undefined) {
+    record.publish_submission_revision = publishSubmissionRevision ?? null;
   }
 
   await client.query(
@@ -648,10 +670,14 @@ async function enrichAccountSummaries(summaries) {
     ),
     query(
       `
-        SELECT user_id, COUNT(*)::INTEGER AS pending_submission_count
+        SELECT
+          user_id,
+          COUNT(*) FILTER (WHERE submission_status = 'pending')::INTEGER AS pending_submission_count,
+          COUNT(*) FILTER (WHERE submission_status = 'approved')::INTEGER AS approved_submission_count,
+          COUNT(*) FILTER (WHERE submission_status = 'changes_requested')::INTEGER AS changes_requested_submission_count,
+          COUNT(*) FILTER (WHERE submission_status = 'rejected')::INTEGER AS rejected_submission_count
         FROM pending_catalog_submissions
         WHERE user_id = ANY($1::TEXT[])
-          AND submission_status = 'pending'
         GROUP BY user_id
       `,
       [userIds]
@@ -668,18 +694,43 @@ async function enrichAccountSummaries(summaries) {
       },
     ])
   );
-  const pendingByUserId = new Map(
-    submissionResult.rows.map((row) => [row.user_id, Number(row.pending_submission_count || 0)])
+  const submissionCountsByUserId = new Map(
+    submissionResult.rows.map((row) => [
+      row.user_id,
+      {
+        pendingSubmissionCount: Number(row.pending_submission_count || 0),
+        approvedSubmissionCount: Number(row.approved_submission_count || 0),
+        changesRequestedSubmissionCount: Number(row.changes_requested_submission_count || 0),
+        rejectedSubmissionCount: Number(row.rejected_submission_count || 0),
+      },
+    ])
   );
 
   return summaries.map((summary) => {
     const auth = authByUserId.get(summary.userId) || null;
+    const submissionCounts = submissionCountsByUserId.get(summary.userId) || null;
+    const approvedSubmissionCount =
+      submissionCounts?.approvedSubmissionCount ?? summary.approvedSubmissionCount ?? 0;
+    const changesRequestedSubmissionCount =
+      submissionCounts?.changesRequestedSubmissionCount ?? summary.changesRequestedSubmissionCount ?? 0;
+    const rejectedSubmissionCount =
+      submissionCounts?.rejectedSubmissionCount ?? summary.rejectedSubmissionCount ?? 0;
+    const verificationStatus =
+      auth?.verificationStatus || normalizeVerificationStatus(summary.verificationStatus || 'unverified');
     return {
       ...summary,
-      verificationStatus: auth?.verificationStatus || normalizeVerificationStatus(summary.verificationStatus || 'unverified'),
+      verificationStatus,
       verifiedAt: auth?.verifiedAt ?? summary.verifiedAt ?? null,
       verifiedByAdminId: auth?.verifiedByAdminId ?? summary.verifiedByAdminId ?? null,
-      pendingSubmissionCount: pendingByUserId.get(summary.userId) || 0,
+      pendingSubmissionCount: submissionCounts?.pendingSubmissionCount ?? summary.pendingSubmissionCount ?? 0,
+      approvedSubmissionCount,
+      changesRequestedSubmissionCount,
+      rejectedSubmissionCount,
+      recommendVerification:
+        verificationStatus !== 'verified' &&
+        approvedSubmissionCount >= 3 &&
+        changesRequestedSubmissionCount <= Math.max(1, approvedSubmissionCount - 1) &&
+        rejectedSubmissionCount === 0,
     };
   });
 }
@@ -735,6 +786,16 @@ function mergeRoutePublishFields(existing, incoming) {
       incoming.publish_submission_updated_at || existing.publish_submission_updated_at || null,
     publish_rejected_reason:
       incoming.publish_rejected_reason ?? existing.publish_rejected_reason ?? null,
+    publish_review_outcome:
+      incoming.publish_review_outcome ?? existing.publish_review_outcome ?? null,
+    publish_review_comment:
+      incoming.publish_review_comment ?? existing.publish_review_comment ?? null,
+    publish_review_field_codes:
+      incoming.publish_review_field_codes ?? existing.publish_review_field_codes ?? null,
+    publish_reviewed_at:
+      incoming.publish_reviewed_at || existing.publish_reviewed_at || null,
+    publish_submission_revision:
+      incoming.publish_submission_revision ?? existing.publish_submission_revision ?? null,
   };
 
   if (preservePublishedMetadata) {
@@ -756,6 +817,15 @@ function mergeRoutePublishFields(existing, incoming) {
       existing.publish_submission_updated_at || merged.publish_submission_updated_at || null;
     merged.publish_rejected_reason =
       existing.publish_rejected_reason ?? merged.publish_rejected_reason ?? null;
+    merged.publish_review_outcome =
+      existing.publish_review_outcome ?? merged.publish_review_outcome ?? null;
+    merged.publish_review_comment =
+      existing.publish_review_comment ?? merged.publish_review_comment ?? null;
+    merged.publish_review_field_codes =
+      existing.publish_review_field_codes ?? merged.publish_review_field_codes ?? null;
+    merged.publish_reviewed_at = existing.publish_reviewed_at || merged.publish_reviewed_at || null;
+    merged.publish_submission_revision =
+      existing.publish_submission_revision ?? merged.publish_submission_revision ?? null;
   }
 
   return merged;
@@ -862,6 +932,10 @@ function buildAccountSummary(store, userId) {
     verifiedAt: profileRecord?.record?.verified_at || null,
     verifiedByAdminId: profileRecord?.record?.verified_by_admin_id || null,
     pendingSubmissionCount: 0,
+    approvedSubmissionCount: 0,
+    changesRequestedSubmissionCount: 0,
+    rejectedSubmissionCount: 0,
+    recommendVerification: false,
     hasProfile: Boolean(profileRecord?.record),
     exists: totalRecords > 0,
     activeRecords,

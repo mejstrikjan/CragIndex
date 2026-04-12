@@ -48,7 +48,23 @@ export type AscentStyle = 'flash' | 'redpoint' | 'onsight' | 'project' | 'toprop
 export type AscentCategory = '' | 'training' | 'trip' | 'milestone' | 'competition';
 export type RouteStatus = '' | 'wishlist' | 'project' | 'sent';
 export type VerificationStatus = 'unverified' | 'verified';
-export type PublishSubmissionStatus = 'pending' | 'approved' | 'rejected';
+export type PublishSubmissionStatus = 'pending' | 'approved' | 'changes_requested' | 'rejected';
+export type PublishReviewOutcome =
+  | 'approved'
+  | 'merged_into_existing'
+  | 'changes_requested'
+  | 'duplicate_confirmed'
+  | 'rejected_invalid'
+  | 'rejected';
+export type PublishReviewFieldCode =
+  | 'route_name'
+  | 'route_grade'
+  | 'route_type'
+  | 'location'
+  | 'description'
+  | 'author_name'
+  | 'uploaded_by'
+  | 'coordinates';
 
 export const ROUTE_STATUS_OPTIONS: Array<{ value: RouteStatus; label: string; icon: string }> = [
   { value: '', label: 'Bez stavu', icon: '○' },
@@ -126,6 +142,11 @@ export interface ClimbingRoute {
   publish_submission_created_at?: string | null;
   publish_submission_updated_at?: string | null;
   publish_rejected_reason?: string | null;
+  publish_review_outcome?: PublishReviewOutcome | null;
+  publish_review_comment?: string | null;
+  publish_review_field_codes?: PublishReviewFieldCode[] | null;
+  publish_reviewed_at?: string | null;
+  publish_submission_revision?: number | null;
   last_ascent_date?: string | null;
   ascent_count?: number;
   created_at: string;
@@ -194,6 +215,18 @@ export interface SyncAccount {
   profile: UserProfile | null;
   config: SyncConfig;
   isAuthenticated: boolean;
+}
+
+export interface ModerationNotification {
+  id: string;
+  kind: 'submission_approved' | 'changes_requested' | 'submission_rejected' | 'account_verified';
+  route_id: string | null;
+  route_name: string | null;
+  submission_id: string | null;
+  title: string;
+  message: string;
+  created_at: string;
+  read_at: string | null;
 }
 
 export interface PublicRouteBundle {

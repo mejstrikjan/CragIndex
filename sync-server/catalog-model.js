@@ -13,6 +13,9 @@ function cloneValue(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+const DUPLICATE_SUGGESTION_MIN_SCORE = 45;
+const DUPLICATE_CONFLICT_MIN_SCORE = 65;
+
 function buildCatalogSelectQuery(whereClause = '') {
   return `
     SELECT
@@ -177,11 +180,18 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
     throw new CatalogValidationError(`Catalog route "${normalized.id}" already exists.`);
   }
 
-  const conflictingRoute = await findConflictingCatalogRoute(client, normalized, normalizedRequestedId);
+  const conflictingRoute = await findCatalogDuplicateCandidate(client, normalized, normalizedRequestedId, {
+    minimumScore: DUPLICATE_CONFLICT_MIN_SCORE,
+  });
   if (conflictingRoute) {
     throw new CatalogValidationError(buildCatalogDuplicateMessage(conflictingRoute), 409, {
       code: 'duplicate_candidate',
-      existingItem: cloneValue(conflictingRoute),
+      existingItem: cloneValue(conflictingRoute.item),
+      duplicateMatch: {
+        similarityScore: conflictingRoute.similarityScore,
+        confidence: conflictingRoute.confidence,
+        reasonLabels: conflictingRoute.reasonLabels,
+      },
     });
   }
 
@@ -435,45 +445,151 @@ async function getCatalogRouteOwnerUserId(client, routeId) {
 }
 
 async function findConflictingCatalogRoute(client, normalized, excludedId = null) {
+  const duplicate = await findCatalogDuplicateCandidate(client, normalized, excludedId, {
+    minimumScore: DUPLICATE_CONFLICT_MIN_SCORE,
+  });
+  return duplicate?.item || null;
+}
+
+async function findCatalogDuplicateCandidate(client, input, excludedId = null, { minimumScore = DUPLICATE_SUGGESTION_MIN_SCORE } = {}) {
+  const normalized = normalizeCatalogEntry(input, null, excludedId);
   const locationKeys = buildCatalogLocationUniquenessKeys(normalized.route);
   const result = await client.query(
     buildCatalogSelectQuery(`
-      WHERE LOWER(TRIM(route.name)) = LOWER(TRIM($1))
-        AND COALESCE(route.area_id, '') = $2
-        AND COALESCE(route.crag_id, '') = $3
-        AND COALESCE(route.sector_id, '') = $4
-        AND CASE
-          WHEN COALESCE(route.area_id, '') <> ''
-            OR COALESCE(route.crag_id, '') <> ''
-            OR COALESCE(route.sector_id, '') <> ''
-          THEN NULL
-          WHEN route.latitude IS NULL THEN NULL
-          ELSE ROUND(route.latitude::numeric, 5)
-        END IS NOT DISTINCT FROM $5::numeric
-        AND CASE
-          WHEN COALESCE(route.area_id, '') <> ''
-            OR COALESCE(route.crag_id, '') <> ''
-            OR COALESCE(route.sector_id, '') <> ''
-          THEN NULL
-          WHEN route.longitude IS NULL THEN NULL
-          ELSE ROUND(route.longitude::numeric, 5)
-        END IS NOT DISTINCT FROM $6::numeric
-        AND ($7::TEXT IS NULL OR route.id <> $7)
+      WHERE route.type = $1
+        AND ($2::TEXT IS NULL OR route.id <> $2)
+        AND (
+          LOWER(TRIM(route.name)) = LOWER(TRIM($3))
+          OR ($4::TEXT <> '' AND COALESCE(route.area_id, '') = $4)
+          OR ($5::TEXT <> '' AND COALESCE(route.crag_id, '') = $5)
+          OR ($6::TEXT <> '' AND COALESCE(route.sector_id, '') = $6)
+          OR (
+            $7::numeric IS NOT NULL
+            AND $8::numeric IS NOT NULL
+            AND route.latitude IS NOT NULL
+            AND route.longitude IS NOT NULL
+            AND ABS(route.latitude::numeric - $7::numeric) <= 0.0015
+            AND ABS(route.longitude::numeric - $8::numeric) <= 0.0015
+          )
+        )
       ORDER BY route.updated_at DESC, route.id ASC
-      LIMIT 1
+      LIMIT 25
     `),
     [
+      normalized.route.type,
+      excludedId,
       normalized.route.name,
       locationKeys.areaKey,
       locationKeys.cragKey,
       locationKeys.sectorKey,
       locationKeys.latitudeKey,
       locationKeys.longitudeKey,
-      excludedId,
     ]
   );
 
-  return result.rows[0] ? mapCatalogRow(result.rows[0]) : null;
+  const duplicateMatches = result.rows
+    .map((row) => buildCatalogDuplicateMatch(normalized, mapCatalogRow(row)))
+    .filter((item) => item && item.similarityScore >= minimumScore)
+    .sort((left, right) => {
+      if (right.similarityScore !== left.similarityScore) {
+        return right.similarityScore - left.similarityScore;
+      }
+      return String(left.item.id || '').localeCompare(String(right.item.id || ''), 'cs');
+    });
+
+  return duplicateMatches[0] || null;
+}
+
+function buildCatalogDuplicateMatch(input, existingItem) {
+  if (!input || !existingItem?.route) {
+    return null;
+  }
+
+  const normalizedInput = normalizeCatalogEntry(input, null, input?.id || null);
+  const normalizedInputName = normalizeCatalogDuplicateText(normalizedInput.route?.name);
+  const normalizedExistingName = normalizeCatalogDuplicateText(existingItem.route?.name);
+  const reasonLabels = [];
+  let similarityScore = 0;
+
+  if (normalizedInput.route?.type && normalizedInput.route.type === existingItem.route?.type) {
+    similarityScore += 6;
+  }
+
+  if (normalizedInputName && normalizedExistingName) {
+    if (normalizedInputName === normalizedExistingName) {
+      similarityScore += 42;
+      reasonLabels.push('Stejný název');
+    } else {
+      const tokenOverlap = computeCatalogDuplicateTokenOverlap(normalizedInputName, normalizedExistingName);
+      if (tokenOverlap >= 0.75) {
+        similarityScore += 24;
+        reasonLabels.push('Velmi podobný název');
+      } else if (
+        tokenOverlap >= 0.5 ||
+        normalizedInputName.includes(normalizedExistingName) ||
+        normalizedExistingName.includes(normalizedInputName)
+      ) {
+        similarityScore += 14;
+        reasonLabels.push('Podobný název');
+      }
+    }
+  }
+
+  if (normalizedInput.route?.sector_id && normalizedInput.route.sector_id === existingItem.route?.sector_id) {
+    similarityScore += 26;
+    reasonLabels.push('Stejný sektor');
+  } else if (normalizedInput.route?.crag_id && normalizedInput.route.crag_id === existingItem.route?.crag_id) {
+    similarityScore += 18;
+    reasonLabels.push('Stejná skála');
+  } else if (normalizedInput.route?.area_id && normalizedInput.route.area_id === existingItem.route?.area_id) {
+    similarityScore += 10;
+    reasonLabels.push('Stejná oblast');
+  }
+
+  const coordinateDistanceMeters = computeCatalogDuplicateDistanceMeters(normalizedInput.route, existingItem.route);
+  if (coordinateDistanceMeters !== null) {
+    if (coordinateDistanceMeters <= 12) {
+      similarityScore += 18;
+      reasonLabels.push('Téměř stejné GPS');
+    } else if (coordinateDistanceMeters <= 60) {
+      similarityScore += 10;
+      reasonLabels.push('Blízké GPS');
+    }
+  }
+
+  const sameGradeSystem =
+    normalizedInput.route?.grade_system &&
+    existingItem.route?.grade_system &&
+    normalizedInput.route.grade_system === existingItem.route.grade_system;
+  if (sameGradeSystem && normalizedInput.route?.grade && normalizedInput.route.grade === existingItem.route?.grade) {
+    similarityScore += 12;
+    reasonLabels.push('Stejná obtížnost');
+  } else if (
+    sameGradeSystem &&
+    Number.isInteger(normalizedInput.route?.grade_index) &&
+    Number.isInteger(existingItem.route?.grade_index) &&
+    Math.abs(normalizedInput.route.grade_index - existingItem.route.grade_index) <= 1
+  ) {
+    similarityScore += 8;
+    reasonLabels.push('Podobná obtížnost');
+  }
+
+  if (
+    normalizedInput.route?.author_name &&
+    existingItem.route?.author_name &&
+    normalizeCatalogDuplicateText(normalizedInput.route.author_name) ===
+      normalizeCatalogDuplicateText(existingItem.route.author_name)
+  ) {
+    similarityScore += 4;
+    reasonLabels.push('Stejný autor');
+  }
+
+  return {
+    item: cloneValue(existingItem),
+    similarityScore,
+    confidence: similarityScore >= 80 ? 'high' : similarityScore >= DUPLICATE_CONFLICT_MIN_SCORE ? 'medium' : 'low',
+    reasonLabels: Array.from(new Set(reasonLabels)),
+  };
 }
 
 function buildCatalogLocationUniquenessKeys(route) {
@@ -491,7 +607,8 @@ function buildCatalogLocationUniquenessKeys(route) {
   };
 }
 
-function buildCatalogDuplicateMessage(item) {
+function buildCatalogDuplicateMessage(duplicateMatch) {
+  const item = duplicateMatch?.item || duplicateMatch;
   const locationParts = [item.area?.name, item.crag?.name, item.sector?.name].filter(
     (value) => typeof value === 'string' && value.trim()
   );
@@ -502,9 +619,63 @@ function buildCatalogDuplicateMessage(item) {
       ? `GPS ${Number(item.route.latitude).toFixed(5)}, ${Number(item.route.longitude).toFixed(5)}`
       : '';
 
+  const reasonSuffix =
+    Array.isArray(duplicateMatch?.reasonLabels) && duplicateMatch.reasonLabels.length > 0
+      ? ` Signály shody: ${duplicateMatch.reasonLabels.slice(0, 3).join(', ')}.`
+      : '';
+
   return locationLabel
-    ? `V otevřené databázi už existuje cesta "${item.route.name}" v lokaci ${locationLabel}.`
-    : `V otevřené databázi už existuje cesta "${item.route.name}" na stejném místě.`;
+    ? `V otevřené databázi už nejspíš existuje cesta "${item.route.name}" v lokaci ${locationLabel}.${reasonSuffix}`
+    : `V otevřené databázi už nejspíš existuje cesta "${item.route.name}" na stejném místě.${reasonSuffix}`;
+}
+
+function normalizeCatalogDuplicateText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function computeCatalogDuplicateTokenOverlap(leftText, rightText) {
+  const leftTokens = new Set(String(leftText || '').split(' ').filter((token) => token.length >= 2));
+  const rightTokens = new Set(String(rightText || '').split(' ').filter((token) => token.length >= 2));
+  if (leftTokens.size === 0 || rightTokens.size === 0) {
+    return 0;
+  }
+
+  let sharedCount = 0;
+  for (const token of leftTokens) {
+    if (rightTokens.has(token)) {
+      sharedCount += 1;
+    }
+  }
+
+  return sharedCount / Math.max(leftTokens.size, rightTokens.size);
+}
+
+function computeCatalogDuplicateDistanceMeters(leftRoute, rightRoute) {
+  if (
+    leftRoute?.latitude === null ||
+    leftRoute?.latitude === undefined ||
+    leftRoute?.longitude === null ||
+    leftRoute?.longitude === undefined ||
+    rightRoute?.latitude === null ||
+    rightRoute?.latitude === undefined ||
+    rightRoute?.longitude === null ||
+    rightRoute?.longitude === undefined
+  ) {
+    return null;
+  }
+
+  const latitudeDelta = Number(leftRoute.latitude) - Number(rightRoute.latitude);
+  const longitudeDelta = Number(leftRoute.longitude) - Number(rightRoute.longitude);
+  const latitudeMeters = latitudeDelta * 111_320;
+  const longitudeMeters =
+    longitudeDelta * 111_320 * Math.cos(((Number(leftRoute.latitude) + Number(rightRoute.latitude)) / 2) * (Math.PI / 180));
+
+  return Math.sqrt(latitudeMeters ** 2 + longitudeMeters ** 2);
 }
 
 async function cleanupCatalogOrphans(client, { areaIds = [], cragIds = [], sectorIds = [] } = {}) {
@@ -838,8 +1009,10 @@ function toNonNegativeInteger(value) {
 
 module.exports = {
   CatalogValidationError,
+  buildCatalogDuplicateMatch,
   buildCatalogSelectQuery,
   cleanupCatalogOrphans,
+  findCatalogDuplicateCandidate,
   findConflictingCatalogRoute,
   getCatalogRouteOwnerUserId,
   mapCatalogRow,

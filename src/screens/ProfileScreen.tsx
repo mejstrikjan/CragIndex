@@ -2,6 +2,11 @@ import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Alert, ScrollView, View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSyncAuth } from '../auth/SyncAuthContext';
+import {
+  countUnreadModerationNotifications,
+  getModerationNotifications,
+  markAllModerationNotificationsRead,
+} from '../database/moderationNotificationRepository';
 import { getAllRoutes } from '../database/routeRepository';
 import { ActivityAnalytics as ClimbingActivityAnalytics, ActivityDay, getActivityAnalytics, getAllAscents } from '../database/ascentRepository';
 import {
@@ -23,9 +28,15 @@ import {
   saveSyncServerUrl,
 } from '../database/syncRepository';
 import { publishAllRoutesToCatalog, syncNow } from '../services/syncService';
+import { ModerationNotification } from '../types';
 import { AppColors, ThemePreference, useAppTheme, useThemedStyles } from '../theme';
 import { formatStoredDate } from '../utils/date';
-import { routeNeedsPublishRefresh } from '../utils/publishState';
+import {
+  hasChangesRequestedPublishSubmission,
+  hasPendingPublishSubmission,
+  hasRejectedPublishSubmission,
+  routeNeedsPublishRefresh,
+} from '../utils/publishState';
 
 export function ProfileScreen() {
   const { colors, themePreference, setThemePreference } = useAppTheme();
@@ -57,6 +68,14 @@ export function ProfileScreen() {
   const [publishingAllRoutes, setPublishingAllRoutes] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [updatingTheme, setUpdatingTheme] = useState(false);
+  const [moderationNotifications, setModerationNotifications] = useState<ModerationNotification[]>([]);
+  const [moderationUnreadCount, setModerationUnreadCount] = useState(0);
+  const [moderationSummary, setModerationSummary] = useState({
+    pending: 0,
+    changesRequested: 0,
+    rejected: 0,
+    approved: 0,
+  });
   const loadProfileData = useCallback(() => {
     getAllRoutes().then((routes) => {
       setRouteStats({
@@ -65,6 +84,12 @@ export function ProfileScreen() {
         unsynced: routes.filter((r) => !r.synced).length,
         published: routes.filter((r) => r.published_to_catalog).length,
         pendingPublishUpdate: routes.filter((r) => routeNeedsPublishRefresh(r)).length,
+      });
+      setModerationSummary({
+        pending: routes.filter((route) => hasPendingPublishSubmission(route)).length,
+        changesRequested: routes.filter((route) => hasChangesRequestedPublishSubmission(route)).length,
+        rejected: routes.filter((route) => hasRejectedPublishSubmission(route)).length,
+        approved: routes.filter((route) => route.publish_submission_status === 'approved').length,
       });
     });
     getAllAscents().then((ascents) => {
@@ -112,6 +137,8 @@ export function ProfileScreen() {
       setSyncSessionExpiresAt(account.config.auth_expires_at);
       setLastSyncedAt(account.config.last_synced_at);
     });
+    getModerationNotifications().then(setModerationNotifications);
+    countUnreadModerationNotifications().then(setModerationUnreadCount);
   }, []);
 
   useFocusEffect(
@@ -276,6 +303,15 @@ export function ProfileScreen() {
       setChangingPassword(false);
     }
   }, [loadProfileData, reloadAuthState, syncCurrentPassword, syncNewPassword]);
+
+  const handleMarkAllNotificationsRead = useCallback(async () => {
+    try {
+      await markAllModerationNotificationsRead();
+      await loadProfileData();
+    } catch (error) {
+      Alert.alert('Inbox', String(error));
+    }
+  }, [loadProfileData]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -451,6 +487,73 @@ export function ProfileScreen() {
                 : 'Poslat všechny nové a změněné cesty ke schválení'}
           </Text>
         </TouchableOpacity>
+      </View>
+
+      <Text style={styles.sectionLabel}>Moderation inbox</Text>
+      <View style={styles.moderationPanel}>
+        <View style={styles.moderationHeader}>
+          <View style={styles.moderationHeaderCopy}>
+            <Text style={styles.moderationTitle}>Stavy review a notifikace</Text>
+            <Text style={styles.moderationSubtitle}>
+              Po synchronizaci se tady objeví schválení, vrácení k úpravě i definitivní zamítnutí submissionů.
+            </Text>
+          </View>
+          <View style={[styles.moderationBadge, moderationUnreadCount > 0 && styles.moderationBadgeActive]}>
+            <Text style={[styles.moderationBadgeText, moderationUnreadCount > 0 && styles.moderationBadgeTextActive]}>
+              {moderationUnreadCount > 0 ? `${moderationUnreadCount} nepřečtené` : 'Inbox čistý'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.moderationStatsGrid}>
+          <View style={styles.moderationStatCard}>
+            <Text style={styles.moderationStatValue}>{moderationSummary.pending}</Text>
+            <Text style={styles.moderationStatLabel}>V review</Text>
+          </View>
+          <View style={styles.moderationStatCard}>
+            <Text style={styles.moderationStatValue}>{moderationSummary.changesRequested}</Text>
+            <Text style={styles.moderationStatLabel}>Potřebuje úpravu</Text>
+          </View>
+          <View style={styles.moderationStatCard}>
+            <Text style={styles.moderationStatValue}>{moderationSummary.rejected}</Text>
+            <Text style={styles.moderationStatLabel}>Zamítnuté</Text>
+          </View>
+          <View style={styles.moderationStatCard}>
+            <Text style={styles.moderationStatValue}>{moderationSummary.approved}</Text>
+            <Text style={styles.moderationStatLabel}>Schválené</Text>
+          </View>
+        </View>
+
+        {moderationNotifications.length > 0 ? (
+          <View style={styles.notificationList}>
+            {moderationNotifications.slice(0, 6).map((notification) => (
+              <View
+                key={notification.id}
+                style={[
+                  styles.notificationCard,
+                  !notification.read_at && styles.notificationCardUnread,
+                ]}
+              >
+                <View style={styles.notificationHeader}>
+                  <Text style={styles.notificationTitle}>{notification.title}</Text>
+                  <Text style={styles.notificationTimestamp}>{formatTimestamp(notification.created_at)}</Text>
+                </View>
+                {notification.route_name ? (
+                  <Text style={styles.notificationRoute}>{notification.route_name}</Text>
+                ) : null}
+                <Text style={styles.notificationMessage}>{notification.message}</Text>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.notificationEmpty}>Zatím tu nejsou žádné moderation notifikace.</Text>
+        )}
+
+        {moderationUnreadCount > 0 ? (
+          <TouchableOpacity style={styles.notificationButton} onPress={handleMarkAllNotificationsRead}>
+            <Text style={styles.notificationButtonText}>Označit vše jako přečtené</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       <Text style={styles.sectionLabel}>Cesty</Text>
@@ -877,6 +980,140 @@ function createStyles(colors: AppColors) {
       fontSize: 12,
       fontWeight: '700',
       color: colors.textOnDark,
+    },
+    moderationPanel: {
+      backgroundColor: colors.surface,
+      borderRadius: 14,
+      padding: 14,
+      marginBottom: 18,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    moderationHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      gap: 12,
+    },
+    moderationHeaderCopy: {
+      flex: 1,
+    },
+    moderationTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    moderationSubtitle: {
+      marginTop: 4,
+      fontSize: 12,
+      lineHeight: 18,
+      color: colors.textMuted,
+    },
+    moderationBadge: {
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    moderationBadgeActive: {
+      backgroundColor: colors.accent,
+      borderColor: colors.accent,
+    },
+    moderationBadgeText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.textMuted,
+    },
+    moderationBadgeTextActive: {
+      color: colors.textOnDark,
+    },
+    moderationStatsGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 10,
+      marginTop: 14,
+    },
+    moderationStatCard: {
+      width: '48%',
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 12,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    moderationStatValue: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    moderationStatLabel: {
+      marginTop: 4,
+      fontSize: 12,
+      color: colors.textMuted,
+    },
+    notificationList: {
+      marginTop: 14,
+      gap: 10,
+    },
+    notificationCard: {
+      borderRadius: 12,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    notificationCardUnread: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primary,
+    },
+    notificationHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      gap: 12,
+      alignItems: 'flex-start',
+    },
+    notificationTitle: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    notificationTimestamp: {
+      fontSize: 11,
+      color: colors.textMuted,
+    },
+    notificationRoute: {
+      marginTop: 6,
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.primaryDark,
+    },
+    notificationMessage: {
+      marginTop: 6,
+      fontSize: 12,
+      lineHeight: 18,
+      color: colors.textMuted,
+    },
+    notificationEmpty: {
+      marginTop: 14,
+      fontSize: 12,
+      color: colors.textMuted,
+    },
+    notificationButton: {
+      marginTop: 12,
+      borderRadius: 10,
+      paddingVertical: 11,
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+    },
+    notificationButtonText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.text,
     },
     sectionLabel: { fontSize: 16, fontWeight: '700', color: colors.text, marginBottom: 8, marginTop: 8 },
     statsRow: { flexDirection: 'row', gap: 10, marginBottom: 16 },

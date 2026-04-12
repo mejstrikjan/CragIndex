@@ -1,4 +1,4 @@
-import { ClimbingRoute, PublicRouteBundle } from '../types';
+import { ClimbingRoute, GradeSystem, PublicRouteBundle, RouteType } from '../types';
 import {
   applyPullChanges,
   buildPendingSyncPayload,
@@ -15,6 +15,7 @@ import { getAreaById } from '../database/areaRepository';
 import { getCragById } from '../database/cragRepository';
 import { getSectorById } from '../database/sectorRepository';
 import {
+  hasChangesRequestedPublishSubmission,
   hasPendingPublishSubmission,
   hasRejectedPublishSubmission,
   routeNeedsPublishRefresh,
@@ -31,13 +32,36 @@ interface CatalogResponse {
   items: PublicRouteBundle[];
 }
 
+export interface PublicCatalogFilters {
+  queryText?: string;
+  type?: RouteType | null;
+  gradeSystem?: GradeSystem | null;
+  hasDescription?: boolean | null;
+  minGradeIndex?: number | null;
+  maxGradeIndex?: number | null;
+}
+
+export interface DuplicateMatchSummary {
+  similarityScore?: number | null;
+  confidence?: 'high' | 'medium' | 'low' | null;
+  reasonLabels?: string[];
+}
+
 interface PendingCatalogSubmission {
   id: string;
-  submissionStatus: 'pending' | 'approved' | 'rejected';
+  submissionStatus: 'pending' | 'approved' | 'changes_requested' | 'rejected';
+  targetCatalogId?: string | null;
+  duplicateCatalogId?: string | null;
   createdAt: string;
   updatedAt: string;
   rejectedReason: string | null;
+  reviewOutcome?: ClimbingRoute['publish_review_outcome'];
+  reviewComment?: string | null;
+  reviewFieldCodes?: ClimbingRoute['publish_review_field_codes'];
+  reviewedAt?: string | null;
+  revisionNumber?: number | null;
   duplicateItem?: PublicRouteBundle | null;
+  duplicateMatch?: DuplicateMatchSummary | null;
 }
 
 interface PublishCatalogResponse {
@@ -55,6 +79,7 @@ interface DuplicateCandidateResponse {
   code?: string;
   existingItem?: PublicRouteBundle;
   message?: string;
+  duplicateMatch?: DuplicateMatchSummary | null;
 }
 
 export interface PublishAllRoutesSummary {
@@ -79,11 +104,13 @@ export interface SyncRunSummary {
 
 export class DuplicateCatalogCandidateError extends Error {
   existingItem: PublicRouteBundle;
+  duplicateMatch: DuplicateMatchSummary | null;
 
-  constructor(message: string, existingItem: PublicRouteBundle) {
+  constructor(message: string, existingItem: PublicRouteBundle, duplicateMatch: DuplicateMatchSummary | null = null) {
     super(message);
     this.name = 'DuplicateCatalogCandidateError';
     this.existingItem = existingItem;
+    this.duplicateMatch = duplicateMatch;
   }
 }
 
@@ -140,10 +167,33 @@ export async function syncNow(): Promise<SyncRunSummary> {
   };
 }
 
-export async function fetchPublicRouteCatalog(search = ''): Promise<PublicRouteBundle[]> {
+export async function fetchPublicRouteCatalog(filters: PublicCatalogFilters = {}): Promise<PublicRouteBundle[]> {
   const account = await getSyncAccount();
   const serverUrl = normalizeServerUrl(account.config.server_url);
-  const url = `${serverUrl}/catalog/routes${search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ''}`;
+  const params = new URLSearchParams();
+
+  if (filters.queryText?.trim()) {
+    params.set('q', filters.queryText.trim());
+  }
+  if (filters.type) {
+    params.set('type', filters.type);
+  }
+  if (filters.gradeSystem) {
+    params.set('grade_system', filters.gradeSystem);
+  }
+  if (filters.hasDescription === true) {
+    params.set('has_description', '1');
+  } else if (filters.hasDescription === false) {
+    params.set('has_description', '0');
+  }
+  if (typeof filters.minGradeIndex === 'number') {
+    params.set('min_grade_index', String(filters.minGradeIndex));
+  }
+  if (typeof filters.maxGradeIndex === 'number') {
+    params.set('max_grade_index', String(filters.maxGradeIndex));
+  }
+
+  const url = `${serverUrl}/catalog/routes${params.size > 0 ? `?${params.toString()}` : ''}`;
   const response = await fetchJson<CatalogResponse>(url);
   return response.items ?? [];
 }
@@ -151,6 +201,7 @@ export async function fetchPublicRouteCatalog(search = ''): Promise<PublicRouteB
 export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterImport = false): Promise<{
   alreadyPresent: boolean;
   linkedExisting: boolean;
+  localRouteId: string | null;
   syncSummary: SyncRunSummary | null;
 }> {
   const imported = await importPublicRouteBundle(bundle);
@@ -158,6 +209,7 @@ export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterIm
     return {
       alreadyPresent: true,
       linkedExisting: false,
+      localRouteId: imported.localRouteId,
       syncSummary: null,
     };
   }
@@ -166,6 +218,7 @@ export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterIm
     return {
       alreadyPresent: false,
       linkedExisting: imported.linkedExisting,
+      localRouteId: imported.localRouteId,
       syncSummary: null,
     };
   }
@@ -173,6 +226,7 @@ export async function downloadPublicRoute(bundle: PublicRouteBundle, syncAfterIm
   return {
     alreadyPresent: false,
     linkedExisting: imported.linkedExisting,
+    localRouteId: imported.localRouteId,
     syncSummary: await syncNow(),
   };
 }
@@ -211,7 +265,7 @@ export async function publishAllRoutesToCatalog(): Promise<PublishAllRoutesSumma
       continue;
     }
 
-    if (hasRejectedPublishSubmission(route) && !routeNeedsSubmissionRefresh(route)) {
+    if ((hasChangesRequestedPublishSubmission(route) || hasRejectedPublishSubmission(route)) && !routeNeedsSubmissionRefresh(route)) {
       summary.skipped += 1;
       continue;
     }
@@ -328,7 +382,7 @@ async function publishLoadedRouteToCatalog(
     if (error instanceof SyncRequestError) {
       const duplicate = extractDuplicateCandidate(error.payload);
       if (duplicate) {
-        throw new DuplicateCatalogCandidateError(duplicate.message, duplicate.existingItem);
+        throw new DuplicateCatalogCandidateError(duplicate.message, duplicate.existingItem, duplicate.duplicateMatch);
       }
     }
     throw error;
@@ -343,6 +397,11 @@ async function publishLoadedRouteToCatalog(
       publishSubmissionCreatedAt: submission.createdAt,
       publishSubmissionUpdatedAt: submission.updatedAt,
       publishRejectedReason: submission.rejectedReason ?? null,
+      publishReviewOutcome: submission.reviewOutcome ?? null,
+      publishReviewComment: submission.reviewComment ?? null,
+      publishReviewFieldCodes: submission.reviewFieldCodes ?? null,
+      publishReviewedAt: submission.reviewedAt ?? null,
+      publishSubmissionRevision: submission.revisionNumber ?? null,
     });
     return {
       mode: 'pending_review',
@@ -371,6 +430,11 @@ async function publishLoadedRouteToCatalog(
     publishSubmissionCreatedAt: null,
     publishSubmissionUpdatedAt: null,
     publishRejectedReason: null,
+    publishReviewOutcome: null,
+    publishReviewComment: null,
+    publishReviewFieldCodes: null,
+    publishReviewedAt: null,
+    publishSubmissionRevision: null,
   });
 
   return {
@@ -427,6 +491,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 function extractDuplicateCandidate(payload: unknown): {
   existingItem: PublicRouteBundle;
   message: string;
+  duplicateMatch: DuplicateMatchSummary | null;
 } | null {
   if (!payload || typeof payload !== 'object') {
     return null;
@@ -440,5 +505,26 @@ function extractDuplicateCandidate(payload: unknown): {
   return {
     existingItem: candidate.existingItem,
     message: candidate.message || 'V otevřené databázi už existuje podobná cesta.',
+    duplicateMatch: normalizeDuplicateMatchSummary(candidate.duplicateMatch),
+  };
+}
+
+function normalizeDuplicateMatchSummary(value: unknown): DuplicateMatchSummary | null {
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+
+  const candidate = value as DuplicateMatchSummary;
+  const reasonLabels = Array.isArray(candidate.reasonLabels)
+    ? candidate.reasonLabels.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    : [];
+
+  return {
+    similarityScore: typeof candidate.similarityScore === 'number' ? candidate.similarityScore : null,
+    confidence:
+      candidate.confidence === 'high' || candidate.confidence === 'medium' || candidate.confidence === 'low'
+        ? candidate.confidence
+        : null,
+    reasonLabels,
   };
 }

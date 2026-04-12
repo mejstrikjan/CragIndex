@@ -6,7 +6,7 @@ import {
 } from './routeNameUniqueness';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 22;
+const SCHEMA_VERSION = 23;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -113,6 +113,11 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       publish_submission_created_at TEXT,
       publish_submission_updated_at TEXT,
       publish_rejected_reason TEXT,
+      publish_review_outcome TEXT,
+      publish_review_comment TEXT,
+      publish_review_field_codes TEXT,
+      publish_reviewed_at TEXT,
+      publish_submission_revision INTEGER,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       synced INTEGER NOT NULL DEFAULT 0,
@@ -176,6 +181,18 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
     CREATE TABLE IF NOT EXISTS app_preferences (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS moderation_notifications (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      route_id TEXT,
+      route_name TEXT,
+      submission_id TEXT,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      read_at TEXT
     );
   `);
 
@@ -377,6 +394,27 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
     await ensureColumn(database, 'user_profile', 'verification_status', "TEXT NOT NULL DEFAULT 'unverified'");
     await ensureColumn(database, 'user_profile', 'verified_at', 'TEXT');
     await ensureColumn(database, 'user_profile', 'verified_by_admin_id', 'TEXT');
+  }
+
+  if (currentVersion < 23) {
+    await ensureColumn(database, 'routes', 'publish_review_outcome', 'TEXT');
+    await ensureColumn(database, 'routes', 'publish_review_comment', 'TEXT');
+    await ensureColumn(database, 'routes', 'publish_review_field_codes', 'TEXT');
+    await ensureColumn(database, 'routes', 'publish_reviewed_at', 'TEXT');
+    await ensureColumn(database, 'routes', 'publish_submission_revision', 'INTEGER');
+    await database.execAsync(`
+      CREATE TABLE IF NOT EXISTS moderation_notifications (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        route_id TEXT,
+        route_name TEXT,
+        submission_id TEXT,
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        read_at TEXT
+      );
+    `);
   }
 
   await database.execAsync(

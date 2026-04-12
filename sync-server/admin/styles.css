@@ -425,6 +425,11 @@ textarea {
   font-size: 13px;
 }
 
+.button-ghost.is-active {
+  background: linear-gradient(135deg, var(--primary), #f08b48);
+  color: white;
+}
+
 .form-layout {
   display: flex;
   flex-direction: column;
@@ -539,10 +544,100 @@ textarea {
   font-weight: 800;
 }
 
+.checkbox-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.checkbox-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(189, 155, 125, 0.3);
+  background: var(--surface-strong);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.checkbox-chip input {
+  margin: 0;
+}
+
+.checkbox-chip-suggested {
+  border-color: rgba(79, 110, 143, 0.46);
+  box-shadow: inset 0 0 0 1px rgba(79, 110, 143, 0.14);
+}
+
+.stack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stack-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(189, 155, 125, 0.24);
+  background: rgba(255, 255, 255, 0.56);
+}
+
+.stack-card-changed {
+  border-color: rgba(215, 91, 26, 0.36);
+  background: rgba(215, 91, 26, 0.08);
+}
+
+.stack-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.stack-line {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.stack-line span {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.stack-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.revision-diff-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.revision-diff-card {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(189, 155, 125, 0.24);
+  background: rgba(255, 255, 255, 0.44);
+}
+
 .hint {
   margin: 4px 0 0;
   color: var(--text-muted);
   font-size: 13px;
+}
+
+.hint-danger {
+  color: #a63f1b;
 }
 
 .empty-state {

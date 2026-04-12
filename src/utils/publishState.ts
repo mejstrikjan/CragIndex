@@ -23,6 +23,10 @@ export function hasRejectedPublishSubmission(route: PublishStateRoute): boolean 
   return route.publish_submission_status === 'rejected';
 }
 
+export function hasChangesRequestedPublishSubmission(route: PublishStateRoute): boolean {
+  return route.publish_submission_status === 'changes_requested';
+}
+
 export function routeNeedsPublishRefresh(route: PublishStateRoute): boolean {
   const baselineTimestamp = route.catalog_route_updated_at || route.published_at || null;
   if (!isRoutePublished(route) || !baselineTimestamp) {
@@ -63,6 +67,12 @@ export function getRoutePublishStatusLabel(route: PublishStateRoute): string {
     return isRoutePublished(route)
       ? 'Zveřejněno, poslední aktualizace byla zamítnutá'
       : 'Zamítnuto';
+  }
+
+  if (hasChangesRequestedPublishSubmission(route)) {
+    return isRoutePublished(route)
+      ? 'Zveřejněno, nová úprava čeká na doplnění'
+      : 'Potřebuje úpravu před schválením';
   }
 
   if (route.catalog_route_id && !route.published_to_catalog) {

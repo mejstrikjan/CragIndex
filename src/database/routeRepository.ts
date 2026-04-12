@@ -226,6 +226,11 @@ export async function updateRoute(
   if (route.publish_submission_created_at !== undefined) { fields.push('publish_submission_created_at = ?'); values.push(route.publish_submission_created_at); }
   if (route.publish_submission_updated_at !== undefined) { fields.push('publish_submission_updated_at = ?'); values.push(route.publish_submission_updated_at); }
   if (route.publish_rejected_reason !== undefined) { fields.push('publish_rejected_reason = ?'); values.push(route.publish_rejected_reason); }
+  if (route.publish_review_outcome !== undefined) { fields.push('publish_review_outcome = ?'); values.push(route.publish_review_outcome); }
+  if (route.publish_review_comment !== undefined) { fields.push('publish_review_comment = ?'); values.push(route.publish_review_comment); }
+  if (route.publish_review_field_codes !== undefined) { fields.push('publish_review_field_codes = ?'); values.push(stringifyJsonValue(route.publish_review_field_codes)); }
+  if (route.publish_reviewed_at !== undefined) { fields.push('publish_reviewed_at = ?'); values.push(route.publish_reviewed_at); }
+  if (route.publish_submission_revision !== undefined) { fields.push('publish_submission_revision = ?'); values.push(route.publish_submission_revision); }
 
   values.push(id);
   try {
@@ -254,6 +259,11 @@ export async function setRoutePublishedState(input: {
   publishSubmissionCreatedAt?: string | null;
   publishSubmissionUpdatedAt?: string | null;
   publishRejectedReason?: string | null;
+  publishReviewOutcome?: ClimbingRoute['publish_review_outcome'];
+  publishReviewComment?: string | null;
+  publishReviewFieldCodes?: ClimbingRoute['publish_review_field_codes'];
+  publishReviewedAt?: string | null;
+  publishSubmissionRevision?: number | null;
 }): Promise<void> {
   const db = await getDatabase();
   const fields: string[] = [];
@@ -307,6 +317,26 @@ export async function setRoutePublishedState(input: {
     fields.push('publish_rejected_reason = ?');
     values.push(input.publishRejectedReason ?? null);
   }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishReviewOutcome')) {
+    fields.push('publish_review_outcome = ?');
+    values.push(input.publishReviewOutcome ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishReviewComment')) {
+    fields.push('publish_review_comment = ?');
+    values.push(input.publishReviewComment ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishReviewFieldCodes')) {
+    fields.push('publish_review_field_codes = ?');
+    values.push(stringifyJsonValue(input.publishReviewFieldCodes ?? null));
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishReviewedAt')) {
+    fields.push('publish_reviewed_at = ?');
+    values.push(input.publishReviewedAt ?? null);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'publishSubmissionRevision')) {
+    fields.push('publish_submission_revision = ?');
+    values.push(input.publishSubmissionRevision ?? null);
+  }
 
   fields.push('synced = 0');
   values.push(input.routeId);
@@ -350,12 +380,31 @@ function mapRow(row: any): ClimbingRoute {
     publish_submission_status:
       row.publish_submission_status === 'pending' ||
       row.publish_submission_status === 'approved' ||
+      row.publish_submission_status === 'changes_requested' ||
       row.publish_submission_status === 'rejected'
         ? row.publish_submission_status
         : null,
     publish_submission_created_at: row.publish_submission_created_at ?? null,
     publish_submission_updated_at: row.publish_submission_updated_at ?? null,
     publish_rejected_reason: row.publish_rejected_reason ?? null,
+    publish_review_outcome:
+      row.publish_review_outcome === 'approved' ||
+      row.publish_review_outcome === 'merged_into_existing' ||
+      row.publish_review_outcome === 'changes_requested' ||
+      row.publish_review_outcome === 'duplicate_confirmed' ||
+      row.publish_review_outcome === 'rejected_invalid' ||
+      row.publish_review_outcome === 'rejected'
+        ? row.publish_review_outcome
+        : null,
+    publish_review_comment: row.publish_review_comment ?? null,
+    publish_review_field_codes: parseReviewFieldCodes(row.publish_review_field_codes),
+    publish_reviewed_at: row.publish_reviewed_at ?? null,
+    publish_submission_revision:
+      typeof row.publish_submission_revision === 'number'
+        ? row.publish_submission_revision
+        : row.publish_submission_revision === null || row.publish_submission_revision === undefined
+          ? null
+          : Number(row.publish_submission_revision),
     last_ascent_date: row.last_ascent_date ?? null,
     ascent_count: row.ascent_count ?? 0,
     created_at: row.created_at,
@@ -390,4 +439,24 @@ function normalizeRoutePersistenceError(error: unknown): Error {
   }
 
   return error instanceof Error ? error : new Error(String(error));
+}
+
+function parseReviewFieldCodes(value: unknown): ClimbingRoute['publish_review_field_codes'] {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function stringifyJsonValue(value: unknown): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return JSON.stringify(value);
 }

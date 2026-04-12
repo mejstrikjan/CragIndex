@@ -20,7 +20,7 @@ import { AuthScreen } from '../screens/AuthScreen';
 export type RootStackParamList = {
   Auth: undefined;
   MainTabs: NavigatorScreenParams<TabParamList> | undefined;
-  AddRoute: { routeId?: string } | undefined;
+  AddRoute: { routeId?: string; returnToRouteDetail?: boolean } | undefined;
   AddArea: { areaId?: string } | undefined;
   RouteDetail: { routeId: string };
   AddAscent: { routeId: string; ascentId?: string };

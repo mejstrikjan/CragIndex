@@ -12,14 +12,28 @@ const { upsertRoutePublishState } = require('./store');
 
 const CATALOG_FILE_PATH =
   process.env.SYNC_SERVER_LEGACY_CATALOG_PATH || path.join(__dirname, 'public-route-library.json');
+const ROUTE_TYPES = new Set(['boulder', 'sport', 'trad', 'indoor']);
+const GRADE_SYSTEMS = new Set(['UIAA', 'French', 'V-scale', 'Česká']);
 
 function cloneValue(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-async function getPublicRouteCatalog(queryText = '') {
-  const items = await listCatalogRoutes();
-  return cloneValue(filterCatalogItems(items, queryText));
+async function getPublicRouteCatalog(filters = {}) {
+  const normalizedFilters = normalizeCatalogFilters(filters);
+  const { whereClause, params } = buildCatalogFilterQuery(normalizedFilters);
+  const result = await query(
+    `${buildCatalogSelectQuery(`
+      ${whereClause}
+      ORDER BY
+        LOWER(COALESCE(area.name, 'bez oblasti')) ASC,
+        LOWER(COALESCE(crag.name, '')) ASC,
+        LOWER(COALESCE(sector.name, '')) ASC,
+        LOWER(COALESCE(route.name, route.id)) ASC
+    `)}`,
+    params
+  );
+  return cloneValue(result.rows.map(mapCatalogRow));
 }
 
 async function listCatalogRoutes() {
@@ -205,34 +219,110 @@ async function getCatalogRouteForClient(client, id) {
   return result.rows[0] ? mapCatalogRow(result.rows[0]) : null;
 }
 
-function filterCatalogItems(items, queryText = '') {
-  const needle = queryText.trim().toLowerCase();
+function normalizeCatalogFilters(input = {}) {
+  const queryText =
+    typeof input.queryText === 'string'
+      ? input.queryText.trim()
+      : typeof input.q === 'string'
+        ? input.q.trim()
+        : '';
+  const type =
+    typeof input.type === 'string' && ROUTE_TYPES.has(input.type.trim())
+      ? input.type.trim()
+      : null;
+  const gradeSystem =
+    typeof input.gradeSystem === 'string' && GRADE_SYSTEMS.has(input.gradeSystem.trim())
+      ? input.gradeSystem.trim()
+      : typeof input.grade_system === 'string' && GRADE_SYSTEMS.has(input.grade_system.trim())
+        ? input.grade_system.trim()
+        : null;
 
-  if (!needle) {
-    return items;
+  return {
+    queryText,
+    type,
+    gradeSystem,
+    hasDescription: parseOptionalBoolean(input.hasDescription ?? input.has_description),
+    minGradeIndex: parseOptionalInteger(input.minGradeIndex ?? input.min_grade_index),
+    maxGradeIndex: parseOptionalInteger(input.maxGradeIndex ?? input.max_grade_index),
+  };
+}
+
+function buildCatalogFilterQuery(filters) {
+  const clauses = [];
+  const params = [];
+  const nextParam = (value) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+
+  if (filters.queryText) {
+    const searchParam = nextParam(`%${filters.queryText}%`);
+    clauses.push(`(
+      route.id ILIKE ${searchParam}
+      OR route.route_id ILIKE ${searchParam}
+      OR COALESCE(route.name, '') ILIKE ${searchParam}
+      OR COALESCE(route.grade, '') ILIKE ${searchParam}
+      OR COALESCE(route.description, '') ILIKE ${searchParam}
+      OR COALESCE(area.name, '') ILIKE ${searchParam}
+      OR COALESCE(crag.name, '') ILIKE ${searchParam}
+      OR COALESCE(sector.name, '') ILIKE ${searchParam}
+      OR COALESCE(route.source, '') ILIKE ${searchParam}
+      OR COALESCE(route.indoor_color, '') ILIKE ${searchParam}
+      OR COALESCE(route.rock_type, '') ILIKE ${searchParam}
+      OR COALESCE(route.author_name, '') ILIKE ${searchParam}
+      OR COALESCE(route.uploaded_by_name, '') ILIKE ${searchParam}
+    )`);
   }
 
-  return items.filter((item) => {
-    const haystack = [
-      item.id,
-      item.route?.name,
-      item.route?.grade,
-      item.route?.description,
-      item.area?.name,
-      item.crag?.name,
-      item.sector?.name,
-      item.source,
-      item.route?.indoor_color,
-      item.route?.rock_type,
-      item.route?.author_name,
-      item.route?.uploaded_by_name,
-    ]
-      .filter((value) => typeof value === 'string' && value.trim())
-      .join(' ')
-      .toLowerCase();
+  if (filters.type) {
+    const typeParam = nextParam(filters.type);
+    clauses.push(`route.type = ${typeParam}`);
+  }
 
-    return haystack.includes(needle);
-  });
+  if (filters.gradeSystem) {
+    const gradeSystemParam = nextParam(filters.gradeSystem);
+    clauses.push(`route.grade_system = ${gradeSystemParam}`);
+  }
+
+  if (filters.hasDescription === true) {
+    clauses.push(`NULLIF(BTRIM(COALESCE(route.description, '')), '') IS NOT NULL`);
+  } else if (filters.hasDescription === false) {
+    clauses.push(`NULLIF(BTRIM(COALESCE(route.description, '')), '') IS NULL`);
+  }
+
+  if (typeof filters.minGradeIndex === 'number') {
+    const minGradeParam = nextParam(filters.minGradeIndex);
+    clauses.push(`route.grade_index IS NOT NULL AND route.grade_index >= ${minGradeParam}`);
+  }
+
+  if (typeof filters.maxGradeIndex === 'number') {
+    const maxGradeParam = nextParam(filters.maxGradeIndex);
+    clauses.push(`route.grade_index IS NOT NULL AND route.grade_index <= ${maxGradeParam}`);
+  }
+
+  return {
+    whereClause: clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '',
+    params,
+  };
+}
+
+function parseOptionalBoolean(value) {
+  if (value === true || value === 'true' || value === '1' || value === 1) {
+    return true;
+  }
+  if (value === false || value === 'false' || value === '0' || value === 0) {
+    return false;
+  }
+  return null;
+}
+
+function parseOptionalInteger(value) {
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+
+  const parsed = Number(value);
+  return Number.isInteger(parsed) ? parsed : null;
 }
 
 function sanitizeBundle(item) {

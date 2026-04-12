@@ -121,6 +121,11 @@ const TABLE_SPECS: Record<SyncEntityName, TableSpec> = {
       'publish_submission_created_at',
       'publish_submission_updated_at',
       'publish_rejected_reason',
+      'publish_review_outcome',
+      'publish_review_comment',
+      'publish_review_field_codes',
+      'publish_reviewed_at',
+      'publish_submission_revision',
       'created_at',
       'updated_at',
       'synced',
@@ -441,10 +446,28 @@ export async function applyPullChanges(changes: Partial<Record<SyncEntityName, S
           continue;
         }
 
+        const previousRecord =
+          entity === 'routes' || entity === 'user_profile'
+            ? await db.getFirstAsync<any>(`SELECT * FROM ${entity} WHERE id = ?`, [change.id])
+            : null;
+
         await upsertEntityRecord(db, entity, {
           ...change.record,
           synced: 1,
         });
+
+        if (entity === 'routes') {
+          await maybeCreateRouteModerationNotification(db, previousRecord, {
+            ...change.record,
+            synced: true,
+          });
+        }
+        if (entity === 'user_profile') {
+          await maybeCreateVerificationNotification(db, previousRecord, {
+            ...change.record,
+            synced: true,
+          });
+        }
         upserted += 1;
       }
     }
@@ -507,21 +530,19 @@ export async function getLocalCatalogRouteIds(): Promise<Set<string>> {
 export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promise<{
   alreadyPresent: boolean;
   linkedExisting: boolean;
+  localRouteId: string | null;
 }> {
   const db = await getDatabase();
-  const existing = await db.getFirstAsync<{ id: string }>(
-    'SELECT id FROM routes WHERE catalog_route_id = ? OR published_catalog_id = ? LIMIT 1',
-    [bundle.id, bundle.id]
-  );
+  const existing = await findLocalRouteByCatalogReference(db, bundle.id);
   if (existing) {
-    return { alreadyPresent: true, linkedExisting: false };
+    return { alreadyPresent: true, linkedExisting: false, localRouteId: existing.id };
   }
 
   const now = new Date().toISOString();
   const duplicate = await findRouteByNameAndPlace(db, bundle);
   if (duplicate) {
     if (duplicate.catalog_route_id === bundle.id || duplicate.published_catalog_id === bundle.id) {
-      return { alreadyPresent: true, linkedExisting: false };
+      return { alreadyPresent: true, linkedExisting: false, localRouteId: duplicate.id };
     }
     if (duplicate.catalog_route_id || duplicate.published_catalog_id) {
       throw new Error(
@@ -530,7 +551,7 @@ export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promis
     }
 
     await linkExistingRouteToCatalog(db, duplicate.id, bundle, now);
-    return { alreadyPresent: false, linkedExisting: true };
+    return { alreadyPresent: false, linkedExisting: true, localRouteId: duplicate.id };
   }
 
   const localRouteId = generateLocalRouteId();
@@ -586,13 +607,13 @@ export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promis
       const duplicateAfterInsert = await findRouteByNameAndPlace(db, bundle);
       if (duplicateAfterInsert && !duplicateAfterInsert.catalog_route_id && !duplicateAfterInsert.published_catalog_id) {
         await linkExistingRouteToCatalog(db, duplicateAfterInsert.id, bundle, now);
-        return { alreadyPresent: false, linkedExisting: true };
+        return { alreadyPresent: false, linkedExisting: true, localRouteId: duplicateAfterInsert.id };
       }
     }
     throw error;
   }
 
-  return { alreadyPresent: false, linkedExisting: false };
+  return { alreadyPresent: false, linkedExisting: false, localRouteId };
 }
 
 export function buildSyncUserId(email: string): string {
@@ -817,12 +838,161 @@ function normalizeSqlValue(entity: SyncEntityName, column: string, value: unknow
   return JSON.stringify(value);
 }
 
+async function maybeCreateRouteModerationNotification(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  previousRecord: Record<string, unknown> | null,
+  nextRecord: Record<string, unknown>
+): Promise<void> {
+  const nextStatus = readTextValue(nextRecord.publish_submission_status);
+  if (!nextStatus || nextStatus === 'pending') {
+    return;
+  }
+
+  const previousStatus = readTextValue(previousRecord?.publish_submission_status);
+  const previousReviewUpdatedAt = readTextValue(previousRecord?.publish_submission_updated_at);
+  const nextReviewUpdatedAt = readTextValue(nextRecord.publish_submission_updated_at);
+  const shouldNotify =
+    nextStatus !== previousStatus ||
+    (nextReviewUpdatedAt && nextReviewUpdatedAt !== previousReviewUpdatedAt);
+
+  if (!shouldNotify) {
+    return;
+  }
+
+  const routeName = readTextValue(nextRecord.name) || readTextValue(previousRecord?.name) || 'Cesta';
+  const submissionId = readTextValue(nextRecord.publish_submission_id);
+  const reviewComment =
+    readTextValue(nextRecord.publish_review_comment) || readTextValue(nextRecord.publish_rejected_reason);
+
+  if (nextStatus === 'approved') {
+    await insertModerationNotification(db, {
+      id: `submission-approved:${submissionId || readTextValue(nextRecord.id) || 'route'}:${nextReviewUpdatedAt || 'now'}`,
+      kind: 'submission_approved',
+      routeId: readTextValue(nextRecord.id),
+      routeName,
+      submissionId,
+      title: 'Cesta byla schválená',
+      message: reviewComment
+        ? `${routeName}: moderátor ji schválil. Poznámka: ${reviewComment}`
+        : `${routeName}: moderátor ji schválil a propsal do otevřené databáze.`,
+      createdAt: nextReviewUpdatedAt || new Date().toISOString(),
+    });
+    return;
+  }
+
+  if (nextStatus === 'changes_requested') {
+    await insertModerationNotification(db, {
+      id: `submission-changes:${submissionId || readTextValue(nextRecord.id) || 'route'}:${nextReviewUpdatedAt || 'now'}`,
+      kind: 'changes_requested',
+      routeId: readTextValue(nextRecord.id),
+      routeName,
+      submissionId,
+      title: 'Cesta potřebuje úpravu',
+      message: reviewComment
+        ? `${routeName}: ${reviewComment}`
+        : `${routeName}: moderátor vrátil submission k úpravě.`,
+      createdAt: nextReviewUpdatedAt || new Date().toISOString(),
+    });
+    return;
+  }
+
+  await insertModerationNotification(db, {
+    id: `submission-rejected:${submissionId || readTextValue(nextRecord.id) || 'route'}:${nextReviewUpdatedAt || 'now'}`,
+    kind: 'submission_rejected',
+    routeId: readTextValue(nextRecord.id),
+    routeName,
+    submissionId,
+    title: 'Cesta byla zamítnutá',
+    message: reviewComment
+      ? `${routeName}: ${reviewComment}`
+      : `${routeName}: moderátor submission definitivně zamítl.`,
+    createdAt: nextReviewUpdatedAt || new Date().toISOString(),
+  });
+}
+
+async function maybeCreateVerificationNotification(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  previousRecord: Record<string, unknown> | null,
+  nextRecord: Record<string, unknown>
+): Promise<void> {
+  const previousStatus = readTextValue(previousRecord?.verification_status) || 'unverified';
+  const nextStatus = readTextValue(nextRecord.verification_status) || 'unverified';
+  if (previousStatus === 'verified' || nextStatus !== 'verified') {
+    return;
+  }
+
+  const createdAt =
+    readTextValue(nextRecord.verified_at) || readTextValue(nextRecord.updated_at) || new Date().toISOString();
+  await insertModerationNotification(db, {
+    id: `account-verified:${readTextValue(nextRecord.id) || 'profile'}:${createdAt}`,
+    kind: 'account_verified',
+    routeId: null,
+    routeName: null,
+    submissionId: null,
+    title: 'Účet je ověřený',
+    message: 'Moderátor vám odemkl přímé publikování do otevřené databáze.',
+    createdAt,
+  });
+}
+
+async function insertModerationNotification(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  input: {
+    id: string;
+    kind: string;
+    routeId: string | null;
+    routeName: string | null;
+    submissionId: string | null;
+    title: string;
+    message: string;
+    createdAt: string;
+  }
+): Promise<void> {
+  await db.runAsync(
+    `INSERT OR IGNORE INTO moderation_notifications (
+       id,
+       kind,
+       route_id,
+       route_name,
+       submission_id,
+       title,
+       message,
+       created_at,
+       read_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+    [
+      input.id,
+      input.kind,
+      input.routeId,
+      input.routeName,
+      input.submissionId,
+      input.title,
+      input.message,
+      input.createdAt,
+    ]
+  );
+}
+
+function readTextValue(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 function generateLocalRouteId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
     const random = (Math.random() * 16) | 0;
     const value = character === 'x' ? random : (random & 0x3) | 0x8;
     return value.toString(16);
   });
+}
+
+async function findLocalRouteByCatalogReference(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  catalogId: string
+): Promise<{ id: string } | null> {
+  return db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM routes WHERE catalog_route_id = ? OR published_catalog_id = ? LIMIT 1',
+    [catalogId, catalogId]
+  );
 }
 
 async function findRouteByNameAndPlace(

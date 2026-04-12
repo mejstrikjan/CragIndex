@@ -18,7 +18,9 @@ import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
 import { formatStoredDate } from '../utils/date';
 import { DuplicateCatalogCandidateError, publishRouteToCatalog } from '../services/syncService';
+import type { DuplicateMatchSummary } from '../services/syncService';
 import {
+  hasChangesRequestedPublishSubmission,
   getRoutePublishStatusLabel,
   hasPendingPublishSubmission,
   hasRejectedPublishSubmission,
@@ -57,6 +59,7 @@ export function RouteDetailScreen() {
   const [duplicateCandidate, setDuplicateCandidate] = useState<{
     message: string;
     existingItem: PublicRouteBundle;
+    duplicateMatch: DuplicateMatchSummary | null;
   } | null>(null);
   const [publishAllowed, setPublishAllowed] = useState(false);
   const [publishVerificationStatus, setPublishVerificationStatus] = useState<'unverified' | 'verified'>('unverified');
@@ -180,13 +183,17 @@ export function RouteDetailScreen() {
       const result = await publishRouteToCatalog(route.id, { targetCatalogId: targetCatalogId ?? null });
       await loadRoute();
       if (result.mode === 'pending_review') {
+        const duplicateSignalSentence = buildDuplicateMatchSignalSentence(result.submission.duplicateMatch);
+        const isExistingRouteUpdate = Boolean(result.submission.targetCatalogId);
         setPublishFeedback({
           tone: 'success',
           title: wasPublished
             ? 'Aktualizace čeká na schválení'
             : 'Žádost o zveřejnění byla odeslaná',
-          message: result.submission.duplicateItem
-            ? `Našli jsme podobný záznam v otevřené databázi. Žádost jsme uložili do review fronty a moderátor rozhodne, jestli půjde o aktualizaci existující cesty.`
+          message: isExistingRouteUpdate
+            ? `Žádost jsme uložili jako návrh změny existující veřejné cesty.${duplicateSignalSentence ? ` ${duplicateSignalSentence}` : ''} Moderátor zkontroluje, které změny se mají propsat do katalogu.`
+            : result.submission.duplicateItem
+            ? `Našli jsme podobný záznam v otevřené databázi.${duplicateSignalSentence ? ` ${duplicateSignalSentence}` : ''} Žádost jsme uložili do review fronty a moderátor rozhodne, jestli půjde o aktualizaci existující cesty.`
             : wasPublished
               ? 'Veřejný záznam zatím zůstává v poslední schválené verzi. Nová úprava čeká na rozhodnutí moderátora.'
               : 'Cesta teď čeká na schválení moderátorem. Po schválení se objeví v otevřené databázi i na dalších zařízeních.',
@@ -213,6 +220,7 @@ export function RouteDetailScreen() {
         setDuplicateCandidate({
           message: error.message,
           existingItem: error.existingItem,
+          duplicateMatch: error.duplicateMatch,
         });
         return;
       }
@@ -276,8 +284,11 @@ export function RouteDetailScreen() {
     route.type === 'indoor' ? getIndoorColorAppearance(route.indoor_color) : null;
   const publishNeedsRefresh = routeNeedsPublishRefresh(route);
   const hasPendingSubmission = hasPendingPublishSubmission(route);
+  const hasChangesRequestedSubmission = hasChangesRequestedPublishSubmission(route);
   const hasRejectedSubmission = hasRejectedPublishSubmission(route);
   const submissionNeedsRefresh = routeNeedsSubmissionRefresh(route);
+  const requiresEditBeforeResubmit =
+    (hasChangesRequestedSubmission || hasRejectedSubmission) && !submissionNeedsRefresh;
   const isVerifiedPublisher = publishVerificationStatus === 'verified';
   const publishStatusLabel = getRoutePublishStatusLabel(route);
   const publishButtonLabel = publishing
@@ -288,10 +299,14 @@ export function RouteDetailScreen() {
       ? submissionNeedsRefresh
         ? 'Poslat upravenou žádost ke schválení'
         : 'Aktualizovat čekající žádost'
+    : hasChangesRequestedSubmission
+      ? submissionNeedsRefresh
+        ? 'Poslat upravenou verzi znovu'
+        : 'Nejdřív upravte cestu'
     : hasRejectedSubmission
       ? submissionNeedsRefresh
-        ? 'Poslat upravenou žádost znovu'
-        : 'Poslat žádost znovu'
+        ? 'Poslat novou verzi znovu'
+        : 'Nejdřív upravte cestu'
     : route.published_to_catalog || route.catalog_route_id
       ? 'Aktualizovat v otevřené databázi'
       : isVerifiedPublisher
@@ -301,6 +316,10 @@ export function RouteDetailScreen() {
     ? submissionNeedsRefresh
       ? 'Potřebuje resubmit'
       : 'V review'
+    : hasChangesRequestedSubmission
+      ? submissionNeedsRefresh
+        ? 'Připraveno k resubmitsu'
+        : 'Potřebuje úpravu'
     : hasRejectedSubmission
       ? 'Zamítnuto'
     : route.published_to_catalog
@@ -318,10 +337,14 @@ export function RouteDetailScreen() {
       ? route.published_to_catalog || route.catalog_route_id
         ? 'Poslední lokální úprava už byla odeslaná moderátorovi ke schválení. Veřejný katalog zatím zůstává v poslední schválené verzi.'
         : 'Žádost o zveřejnění už čeká ve frontě ke schválení moderátorem.'
+    : hasChangesRequestedSubmission
+      ? route.publish_review_comment
+        ? `Moderátor vrátil cestu k úpravě: ${route.publish_review_comment}`
+        : 'Moderátor vrátil submission k úpravě. Nejdřív změňte cestu a pak ji pošlete znovu.'
     : hasRejectedSubmission
-      ? route.publish_rejected_reason
-        ? `Poslední žádost byla zamítnutá: ${route.publish_rejected_reason}`
-        : 'Poslední žádost o zveřejnění byla zamítnutá. Po úpravě ji můžete poslat znovu.'
+      ? route.publish_review_comment || route.publish_rejected_reason
+        ? `Poslední žádost byla zamítnutá: ${route.publish_review_comment || route.publish_rejected_reason}`
+        : 'Poslední žádost o zveřejnění byla zamítnutá. Pro nový pokus ji nejdřív upravte.'
     : !isVerifiedPublisher
       ? 'Účet zatím není ověřený. Cesta se pošle do review fronty a teprve po schválení se objeví v otevřené databázi.'
     : route.published_to_catalog
@@ -334,6 +357,11 @@ export function RouteDetailScreen() {
           : 'Tahle lokální cesta je navázaná na veřejný katalog. Když ji upravíte a zveřejníte, aktualizuje se odpovídající veřejný záznam.'
       : 'Po zveřejnění se cesta objeví v otevřené databázi a půjde stáhnout i na dalších zařízeních.';
   const duplicateCandidateLocation = duplicateCandidate ? buildPublicLocationLabel(duplicateCandidate.existingItem) : '';
+  const duplicateCandidateMatchSummary = duplicateCandidate
+    ? buildDuplicateMatchSummary(duplicateCandidate.duplicateMatch)
+    : null;
+  const duplicateCandidateReasonLabels = duplicateCandidate?.duplicateMatch?.reasonLabels || [];
+  const publishReviewFieldLabels = (route.publish_review_field_codes ?? []).map((code) => getReviewFieldLabel(code));
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -557,13 +585,71 @@ export function RouteDetailScreen() {
                 </Text>
               </View>
             ) : null}
+            {route.publish_submission_revision ? (
+              <View style={styles.publishFactCard}>
+                <Text style={styles.publishFactLabel}>Revize submissionu</Text>
+                <Text style={styles.publishFactValue}>#{route.publish_submission_revision}</Text>
+              </View>
+            ) : null}
           </View>
+
+          {(route.publish_review_comment ||
+            publishReviewFieldLabels.length > 0 ||
+            route.publish_reviewed_at ||
+            route.publish_review_outcome) ? (
+            <View style={styles.reviewFeedbackCard}>
+              <Text style={styles.reviewFeedbackEyebrow}>Feedback moderátora</Text>
+              <Text style={styles.reviewFeedbackTitle}>
+                {route.publish_submission_status === 'approved'
+                  ? 'Poslední review bylo schválené'
+                  : route.publish_submission_status === 'changes_requested'
+                    ? 'Submission čeká na úpravu'
+                    : route.publish_submission_status === 'rejected'
+                      ? 'Submission byl zamítnutý'
+                      : 'Poslední review'}
+              </Text>
+              {route.publish_review_outcome ? (
+                <Text style={styles.reviewFeedbackMeta}>
+                  Výsledek: {formatReviewOutcome(route.publish_review_outcome)}
+                </Text>
+              ) : null}
+              {route.publish_reviewed_at ? (
+                <Text style={styles.reviewFeedbackMeta}>
+                  Review proběhlo: {formatPublishTimestamp(route.publish_reviewed_at)}
+                </Text>
+              ) : null}
+              {route.publish_review_comment ? (
+                <Text style={styles.reviewFeedbackComment}>{route.publish_review_comment}</Text>
+              ) : null}
+              {publishReviewFieldLabels.length > 0 ? (
+                <View style={styles.reviewFeedbackFields}>
+                  {publishReviewFieldLabels.map((label) => (
+                    <View key={label} style={styles.reviewFeedbackFieldChip}>
+                      <Text style={styles.reviewFeedbackFieldChipText}>{label}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
 
           {duplicateCandidate ? (
             <View style={styles.duplicateCandidateCard}>
               <Text style={styles.duplicateCandidateEyebrow}>Možná duplicita</Text>
               <Text style={styles.duplicateCandidateTitle}>Tahle cesta už v katalogu nejspíš je</Text>
               <Text style={styles.duplicateCandidateText}>{duplicateCandidate.message}</Text>
+              {duplicateCandidateMatchSummary ? (
+                <Text style={styles.duplicateCandidateMeta}>{duplicateCandidateMatchSummary}</Text>
+              ) : null}
+              {duplicateCandidateReasonLabels.length > 0 ? (
+                <View style={styles.reviewFeedbackFields}>
+                  {duplicateCandidateReasonLabels.map((label) => (
+                    <View key={label} style={styles.reviewFeedbackFieldChip}>
+                      <Text style={styles.reviewFeedbackFieldChipText}>{label}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
               <View style={styles.duplicateCandidateFacts}>
                 <Text style={styles.duplicateCandidateFact}>Cesta: {duplicateCandidate.existingItem.route.name}</Text>
                 <Text style={styles.duplicateCandidateFact}>Obtížnost: {duplicateCandidate.existingItem.route.grade || '?'}</Text>
@@ -622,9 +708,9 @@ export function RouteDetailScreen() {
       </TouchableOpacity>
 
       <TouchableOpacity
-        style={[styles.publishButton, (!publishAllowed || publishing) ? styles.publishButtonDisabled : null]}
+        style={[styles.publishButton, (!publishAllowed || publishing || requiresEditBeforeResubmit) ? styles.publishButtonDisabled : null]}
         onPress={handlePublish}
-        disabled={!publishAllowed || publishing}
+        disabled={!publishAllowed || publishing || requiresEditBeforeResubmit}
       >
         <Text style={styles.publishButtonText}>
           {publishButtonLabel}
@@ -782,6 +868,57 @@ function createStyles(colors: AppColors) {
     fontWeight: '700',
     color: colors.text,
   },
+  reviewFeedbackCard: {
+    marginTop: 14,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  reviewFeedbackEyebrow: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.primaryDark,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  reviewFeedbackTitle: {
+    marginTop: 6,
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  reviewFeedbackMeta: {
+    marginTop: 6,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  reviewFeedbackComment: {
+    marginTop: 10,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.text,
+  },
+  reviewFeedbackFields: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+  },
+  reviewFeedbackFieldChip: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  reviewFeedbackFieldChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primaryDark,
+  },
   publishNotice: {
     marginTop: 14,
     borderRadius: 12,
@@ -849,6 +986,12 @@ function createStyles(colors: AppColors) {
     fontSize: 13,
     lineHeight: 18,
     color: colors.textMuted,
+  },
+  duplicateCandidateMeta: {
+    marginTop: 8,
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.warning,
   },
   duplicateCandidateFacts: {
     marginTop: 10,
@@ -954,4 +1097,84 @@ function buildPublicLocationLabel(bundle: PublicRouteBundle): string {
     (value): value is string => typeof value === 'string' && value.trim().length > 0
   );
   return parts.length > 0 ? parts.join(' > ') : 'Bez bližší lokace';
+}
+
+function getReviewFieldLabel(code: string): string {
+  switch (code) {
+    case 'route_name':
+      return 'Název cesty';
+    case 'route_grade':
+      return 'Obtížnost';
+    case 'route_type':
+      return 'Typ cesty';
+    case 'location':
+      return 'Lokace';
+    case 'description':
+      return 'Popis';
+    case 'author_name':
+      return 'Autor cesty';
+    case 'uploaded_by':
+      return 'Nahrál do aplikace';
+    case 'coordinates':
+      return 'GPS souřadnice';
+    default:
+      return code;
+  }
+}
+
+function formatReviewOutcome(value: string): string {
+  switch (value) {
+    case 'approved':
+      return 'Schváleno';
+    case 'merged_into_existing':
+      return 'Schváleno jako update existující cesty';
+    case 'changes_requested':
+      return 'Vyžaduje úpravu';
+    case 'duplicate_confirmed':
+      return 'Potvrzená duplicita / update existující cesty';
+    case 'rejected_invalid':
+      return 'Zamítnuto jako neplatné';
+    case 'rejected':
+      return 'Zamítnuto';
+    default:
+      return value;
+  }
+}
+
+function buildDuplicateMatchSummary(match: DuplicateMatchSummary | null | undefined): string | null {
+  if (!match) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  const confidenceLabel = formatDuplicateMatchConfidence(match.confidence);
+  if (confidenceLabel) {
+    parts.push(`${confidenceLabel} shoda`);
+  }
+  if (typeof match.similarityScore === 'number') {
+    parts.push(`score ${Math.round(match.similarityScore)}`);
+  }
+
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+function buildDuplicateMatchSignalSentence(match: DuplicateMatchSummary | null | undefined): string | null {
+  if (!match?.reasonLabels || match.reasonLabels.length === 0) {
+    return null;
+  }
+
+  return `Signály shody: ${match.reasonLabels.slice(0, 3).join(', ')}.`;
+}
+
+function formatDuplicateMatchConfidence(value: DuplicateMatchSummary['confidence']): string | null {
+  switch (value) {
+    case 'high':
+      return 'Vysoká';
+    case 'medium':
+      return 'Střední';
+    case 'low':
+      return 'Nižší';
+    default:
+      return null;
+  }
 }

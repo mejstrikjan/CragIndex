@@ -353,6 +353,8 @@ async function setMutationSequence(client, value) {
 
 async function getExistingResetTables(client) {
   const resetTables = [
+    'pending_catalog_submission_reviews',
+    'pending_catalog_submission_revisions',
     'pending_catalog_submissions',
     'applied_mutations',
     'sync_records',

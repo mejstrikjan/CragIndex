@@ -33,8 +33,11 @@ const {
 } = require('./catalog');
 const {
   approvePendingCatalogSubmission,
+  bulkReviewPendingCatalogSubmissions,
   listPendingCatalogSubmissions,
+  previewPendingCatalogSubmissionComparison,
   rejectPendingCatalogSubmission,
+  requestChangesForPendingCatalogSubmission,
 } = require('./pending-submissions');
 const {
   SyncRequestError,
@@ -225,9 +228,15 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (request.method === 'GET' && requestUrl.pathname === '/catalog/routes') {
-      const query = requestUrl.searchParams.get('q') || '';
       sendJson(response, 200, {
-        items: await getPublicRouteCatalog(query),
+        items: await getPublicRouteCatalog({
+          queryText: requestUrl.searchParams.get('q') || '',
+          type: requestUrl.searchParams.get('type') || '',
+          gradeSystem: requestUrl.searchParams.get('grade_system') || '',
+          hasDescription: requestUrl.searchParams.get('has_description') || '',
+          minGradeIndex: requestUrl.searchParams.get('min_grade_index') || '',
+          maxGradeIndex: requestUrl.searchParams.get('max_grade_index') || '',
+        }),
       });
       return;
     }
@@ -416,6 +425,46 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    if (request.method === 'POST' && requestUrl.pathname === '/admin/api/pending-submissions/bulk-review') {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const body = await readJsonBody(request);
+      const items = await bulkReviewPendingCatalogSubmissions({
+        submissionIds: body.submissionIds,
+        reviewerId: auth.user.id,
+        action: body.action,
+        targetCatalogId: body.targetCatalogId,
+        comment: body.comment,
+        fieldCodes: body.fieldCodes,
+        outcome: body.outcome,
+      });
+      sendJson(response, 200, {
+        items,
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname.endsWith('/preview-diff') && requestUrl.pathname.startsWith('/admin/api/pending-submissions/')) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const submissionId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/pending-submissions/', '')
+          .replace('/preview-diff', '')
+      );
+      const preview = await previewPendingCatalogSubmissionComparison(submissionId, {
+        targetCatalogId: requestUrl.searchParams.get('targetCatalogId') || null,
+        fieldCodes: (requestUrl.searchParams.get('fieldCodes') || '')
+          .split(',')
+          .map((value) => value.trim())
+          .filter(Boolean),
+      });
+      sendJson(response, 200, {
+        preview,
+      });
+      return;
+    }
+
     if (request.method === 'POST' && requestUrl.pathname.endsWith('/approve') && requestUrl.pathname.startsWith('/admin/api/pending-submissions/')) {
       const auth = requireAdminAuth(adminSession);
       assertAdminRole(auth, ['admin', 'moderator']);
@@ -428,6 +477,31 @@ const server = http.createServer(async (request, response) => {
       const submission = await approvePendingCatalogSubmission(submissionId, {
         reviewerId: auth.user.id,
         targetCatalogId: body.targetCatalogId,
+        comment: body.comment,
+        fieldCodes: body.fieldCodes,
+        outcome: body.outcome,
+      });
+      sendJson(response, 200, {
+        submission,
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname.endsWith('/changes-requested') && requestUrl.pathname.startsWith('/admin/api/pending-submissions/')) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const submissionId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/pending-submissions/', '')
+          .replace('/changes-requested', '')
+      );
+      const body = await readJsonBody(request);
+      const submission = await requestChangesForPendingCatalogSubmission(submissionId, {
+        reviewerId: auth.user.id,
+        targetCatalogId: body.targetCatalogId,
+        comment: body.comment,
+        fieldCodes: body.fieldCodes,
+        outcome: body.outcome,
       });
       sendJson(response, 200, {
         submission,
@@ -446,7 +520,11 @@ const server = http.createServer(async (request, response) => {
       const body = await readJsonBody(request);
       const submission = await rejectPendingCatalogSubmission(submissionId, {
         reviewerId: auth.user.id,
+        targetCatalogId: body.targetCatalogId,
         reason: body.reason,
+        comment: body.comment,
+        fieldCodes: body.fieldCodes,
+        outcome: body.outcome,
       });
       sendJson(response, 200, {
         submission,
@@ -530,6 +608,9 @@ const server = http.createServer(async (request, response) => {
     }
     if (error?.existingItem) {
       payload.existingItem = error.existingItem;
+    }
+    if (error?.duplicateMatch) {
+      payload.duplicateMatch = error.duplicateMatch;
     }
     sendJson(response, statusCode, payload);
   }

@@ -336,17 +336,31 @@
                   <span>Stav</span>
                   <select id="pending-submission-status-filter">
                     <option value="pending">Pending</option>
+                    <option value="changes_requested">Changes requested</option>
                     <option value="all">Vše</option>
                     <option value="rejected">Rejected</option>
                     <option value="approved">Approved</option>
                   </select>
                 </label>
+                <label class="field compact-field">
+                  <span>Bulk akce</span>
+                  <select id="pending-submission-bulk-action">
+                    <option value="approve">Schválit</option>
+                    <option value="changes_requested">Vrátit k úpravě</option>
+                    <option value="reject">Zamítnout</option>
+                  </select>
+                </label>
+                <button id="pending-submission-bulk-apply-button" class="button button-secondary" type="button">
+                  Aplikovat na vybrané
+                </button>
               </div>
+              <p class="hint">Bulk akce použije komentář, outcome, cílové ID a checklist z detailu vpravo.</p>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
+                    <th>✓</th>
                     <th>Cesta</th>
                     <th>Účet</th>
                     <th>Stav</th>
@@ -400,6 +414,16 @@
                     <input id="pending-submission-updated-at" type="text" readonly />
                   </label>
                 </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Revize</span>
+                    <input id="pending-submission-revision-number" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Review outcome</span>
+                    <input id="pending-submission-review-outcome" type="text" readonly />
+                  </label>
+                </div>
               </section>
 
               <section class="form-section">
@@ -425,20 +449,97 @@
               </section>
 
               <section class="form-section">
+                <h3>Diff proti katalogu</h3>
+                <div id="pending-submission-diff-list" class="stack-list"></div>
+              </section>
+
+              <section class="form-section">
                 <h3>Rozhodnutí</h3>
                 <label class="field">
                   <span>Schválit do katalogového ID</span>
                   <input id="pending-submission-target-catalog-id" type="text" placeholder="volitelné, pro merge do existujícího záznamu" />
                 </label>
+                <p id="pending-submission-target-preview-hint" class="hint">Diff se porovnává proti aktuálnímu targetu submissionu.</p>
                 <label class="field">
-                  <span>Důvod zamítnutí</span>
-                  <textarea id="pending-submission-reject-reason" rows="4" placeholder="povinné při zamítnutí"></textarea>
+                  <span>Outcome</span>
+                  <select id="pending-submission-review-outcome-input">
+                    <option value="">Automaticky podle akce</option>
+                    <option value="approved">approved</option>
+                    <option value="merged_into_existing">merged_into_existing</option>
+                    <option value="changes_requested">changes_requested</option>
+                    <option value="duplicate_confirmed">duplicate_confirmed</option>
+                    <option value="rejected_invalid">rejected_invalid</option>
+                    <option value="rejected">rejected</option>
+                  </select>
                 </label>
+                <label class="field">
+                  <span>Komentář moderátora</span>
+                  <textarea id="pending-submission-review-comment" rows="4" placeholder="povinné při vrácení k úpravě nebo zamítnutí"></textarea>
+                </label>
+                <div class="field">
+                  <span>Pole k úpravě</span>
+                  <div id="pending-submission-review-field-options" class="checkbox-grid"></div>
+                  <p class="hint">Při schválení do existující katalogové cesty se propsaná data omezí na zaškrtnutá pole. Bez výběru se použije celá revize.</p>
+                </div>
                 <div class="mini-stat-grid" id="pending-submission-stat-grid"></div>
+              </section>
+
+              <section class="form-section">
+                <h3>Preview výsledné veřejné verze</h3>
+                <p id="pending-submission-merge-preview-hint" class="hint">Vyber target a pole k propsání.</p>
+                <div id="pending-submission-merge-preview-diff-list" class="stack-list"></div>
+              </section>
+
+              <section class="form-section">
+                <h3>Historie review</h3>
+                <div id="pending-submission-review-history" class="stack-list"></div>
+              </section>
+
+              <section class="form-section">
+                <h3>Historie revizí</h3>
+                <div id="pending-submission-revision-history" class="stack-list"></div>
+              </section>
+
+              <section class="form-section">
+                <h3>Detail vybrané revize</h3>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Revize</span>
+                    <input id="pending-revision-preview-revision-number" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Porovnat proti</span>
+                    <select id="pending-revision-preview-base-id"></select>
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Název cesty</span>
+                    <input id="pending-revision-preview-route-name" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Obtížnost</span>
+                    <input id="pending-revision-preview-route-grade" type="text" readonly />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Místo</span>
+                  <input id="pending-revision-preview-location" type="text" readonly />
+                </label>
+                <label class="field">
+                  <span>Popis</span>
+                  <textarea id="pending-revision-preview-route-description" rows="5" readonly></textarea>
+                </label>
+                <p id="pending-revision-preview-meta" class="hint">Vyber revizi z historie.</p>
+                <div class="row-actions">
+                  <button id="pending-revision-apply-fields-button" class="button button-ghost" type="button">Použít změněná pole do review</button>
+                </div>
+                <div id="pending-revision-preview-diff-list" class="stack-list"></div>
               </section>
 
               <div class="form-actions">
                 <button id="pending-submission-approve-button" class="button button-primary" type="button" disabled>Schválit</button>
+                <button id="pending-submission-changes-requested-button" class="button button-secondary" type="button" disabled>Vrátit k úpravě</button>
                 <button id="pending-submission-reject-button" class="button button-danger" type="button" disabled>Zamítnout</button>
               </div>
             </form>
