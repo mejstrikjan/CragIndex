@@ -422,7 +422,7 @@ async function reviewPendingCatalogSubmissionWithClient(
       normalizedAction === 'approve' ? null : normalizedComment,
       resolvedOutcome,
       normalizedComment || null,
-      normalizedFieldCodes,
+      JSON.stringify(normalizedFieldCodes),
       normalizedReviewerId,
     ]
   );
@@ -1027,7 +1027,7 @@ async function recordSubmissionReview(
       action,
       outcome,
       comment,
-      normalizeReviewFieldCodes(fieldCodes),
+      JSON.stringify(normalizeReviewFieldCodes(fieldCodes)),
       targetCatalogId,
       approvedCatalogId,
     ]
