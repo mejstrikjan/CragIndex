@@ -102,8 +102,10 @@ function cacheElements() {
   elements.accountEditorTitle = document.getElementById('account-editor-title');
   elements.accountForm = document.getElementById('account-form');
   elements.accountSaveButton = document.getElementById('account-save-button');
+  elements.accountResetPasswordButton = document.getElementById('account-reset-password-button');
   elements.accountDeleteButton = document.getElementById('account-delete-button');
   elements.accountReadonlyHint = document.getElementById('account-readonly-hint');
+  elements.accountPasswordHint = document.getElementById('account-password-hint');
   elements.accountStatGrid = document.getElementById('account-stat-grid');
   elements.adminUserSearch = document.getElementById('admin-user-search');
   elements.adminUserTableBody = document.getElementById('admin-user-table-body');
@@ -186,6 +188,7 @@ function cacheElements() {
     email: document.getElementById('account-email'),
     verificationStatus: document.getElementById('account-verification-status'),
     pendingSubmissions: document.getElementById('account-pending-submissions'),
+    password: document.getElementById('account-password'),
   };
   elements.adminUserFields = {
     id: document.getElementById('admin-user-id'),
@@ -209,6 +212,7 @@ function bindEvents() {
   elements.adminUserNewButton.addEventListener('click', () => createNewAdminUser());
   elements.catalogDeleteButton.addEventListener('click', () => handleCatalogDelete());
   elements.accountDeleteButton.addEventListener('click', () => handleAccountDelete());
+  elements.accountResetPasswordButton.addEventListener('click', () => handleAccountPasswordReset());
   elements.adminUserDeleteButton.addEventListener('click', () => handleAdminUserDelete());
   elements.pendingSubmissionApproveButton.addEventListener('click', () => handlePendingSubmissionApprove());
   elements.pendingSubmissionChangesRequestedButton.addEventListener('click', () => handlePendingSubmissionChangesRequested());
@@ -826,6 +830,8 @@ function createNewAccount() {
   elements.accountFields.userId.readOnly = false;
   elements.accountFields.verificationStatus.value = 'unverified';
   elements.accountFields.pendingSubmissions.value = '0';
+  elements.accountFields.password.value = '';
+  updateAccountPasswordUi(null);
   renderAccountStats(null);
 }
 
@@ -840,10 +846,29 @@ function loadAccount(account, options = {}) {
   elements.accountFields.email.value = account.email || '';
   elements.accountFields.verificationStatus.value = normalizeVerificationStatus(account.verificationStatus);
   elements.accountFields.pendingSubmissions.value = String(account.pendingSubmissionCount || 0);
+  elements.accountFields.password.value = '';
+  updateAccountPasswordUi(account);
   renderAccountStats(account);
   if (!options.silent) {
     switchTab('accounts');
   }
+}
+
+function updateAccountPasswordUi(account) {
+  let buttonLabel = 'Vytvořit účet a nastavit heslo';
+  let hint = 'Po vyplnění profilu můžeš rovnou vytvořit přihlášení prvním heslem.';
+
+  if (account) {
+    const hasAuthIdentity = Boolean(account.hasAuthIdentity || account.has_auth_identity);
+    buttonLabel = hasAuthIdentity ? 'Resetovat heslo' : 'Nastavit první heslo';
+    hint = hasAuthIdentity
+      ? 'Reset hesla odhlásí uživatele ze všech aktivních session.'
+      : 'Účet zatím nemá přihlašovací identitu. Nastavení hesla ji založí.';
+  }
+
+  elements.accountResetPasswordButton.textContent = buttonLabel;
+  elements.accountResetPasswordButton.dataset.defaultLabel = buttonLabel;
+  elements.accountPasswordHint.textContent = hint;
 }
 
 function createNewAdminUser() {
@@ -1412,6 +1437,7 @@ async function refreshPendingSubmissionPreview({ immediate = false } = {}) {
 
 function renderAccountStats(account) {
   const summary = account || {
+    hasAuthIdentity: false,
     routes: 0,
     ascents: 0,
     sessions: 0,
@@ -1428,6 +1454,7 @@ function renderAccountStats(account) {
   };
   const cards = [
     ['Publisher', formatVerificationStatus(summary.verificationStatus)],
+    ['Přihlášení', summary.hasAuthIdentity ? 'Ano' : 'Ne'],
     ['Pending review', summary.pendingSubmissionCount || 0],
     ['Schválené', summary.approvedSubmissionCount || 0],
     ['Vrácené k úpravě', summary.changesRequestedSubmissionCount || 0],
@@ -1705,6 +1732,68 @@ async function handleAccountDelete() {
     showFlash('error', String(error), 'app');
   } finally {
     setButtonBusy(elements.accountDeleteButton, false, 'Smazat účet i data');
+  }
+}
+
+async function handleAccountPasswordReset() {
+  try {
+    const payload = buildAccountPayload();
+    const nextPassword = requiredText(elements.accountFields.password, 'Nové heslo');
+    if (nextPassword.length < 8) {
+      showFlash('error', 'Heslo musí mít alespoň 8 znaků.', 'app');
+      return;
+    }
+
+    if (!window.confirm(`Opravdu nastavit nové heslo pro účet "${payload.userId}"?`)) {
+      return;
+    }
+
+    setButtonBusy(elements.accountResetPasswordButton, true, 'Resetuji…');
+
+    await fetchJson(`/admin/api/accounts/${encodeURIComponent(payload.userId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: payload.username,
+        email: payload.email,
+        verificationStatus: payload.verificationStatus,
+      }),
+    });
+
+    const response = await fetchJson(`/admin/api/accounts/${encodeURIComponent(payload.userId)}/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nextPassword,
+      }),
+    });
+
+    elements.accountFields.password.value = '';
+    await refreshAll();
+    const savedAccount =
+      state.accounts.find((item) => item.userId === payload.userId) ||
+      mapAccountResponseToSummary(
+        {
+          user_id: payload.userId,
+          username: payload.username,
+          email: payload.email,
+          verification_status: payload.verificationStatus,
+          has_auth_identity: true,
+        },
+        payload.userId
+      );
+    loadAccount(savedAccount);
+    showFlash(
+      'success',
+      response.createdAuthIdentity
+        ? `Přihlášení pro účet "${payload.userId}" bylo vytvořené a heslo nastavené.`
+        : `Heslo pro účet "${payload.userId}" bylo resetované. Odhlášené sessiony: ${response.revokedSessionCount || 0}.`,
+      'app'
+    );
+  } catch (error) {
+    showFlash('error', String(error), 'app');
+  } finally {
+    setButtonBusy(elements.accountResetPasswordButton, false, elements.accountResetPasswordButton.dataset.defaultLabel);
   }
 }
 
@@ -2300,6 +2389,7 @@ function mapAccountResponseToSummary(account, fallbackUserId) {
     userId: account?.user_id || fallbackUserId,
     username: account?.username || '',
     email: account?.email || '',
+    hasAuthIdentity: Boolean(account?.has_auth_identity || account?.hasAuthIdentity),
     verificationStatus: normalizeVerificationStatus(account?.verification_status),
     verifiedAt: account?.verified_at || null,
     verifiedByAdminId: account?.verified_by_admin_id || null,

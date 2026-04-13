@@ -617,6 +617,13 @@
                 <p id="account-readonly-hint" class="hint" hidden>
                   User ID je u existujícího účtu zamčené, aby se nemíchala cizí sync data.
                 </p>
+                <label class="field">
+                  <span>Nové heslo</span>
+                  <input id="account-password" type="password" autocomplete="new-password" />
+                </label>
+                <p id="account-password-hint" class="hint">
+                  Reset hesla odhlásí uživatele ze všech aktivních session.
+                </p>
               </section>
 
               <section class="form-section">
@@ -626,6 +633,9 @@
 
               <div class="form-actions">
                 <button id="account-save-button" class="button button-primary" type="submit">Uložit účet</button>
+                <button id="account-reset-password-button" class="button button-secondary" type="button">
+                  Resetovat heslo
+                </button>
                 <button id="account-delete-button" class="button button-danger" type="button" disabled>Smazat účet i data</button>
               </div>
             </form>

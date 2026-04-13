@@ -221,6 +221,102 @@ async function changeUserPassword({ userId, currentPassword, nextPassword }) {
   });
 }
 
+async function adminResetUserPassword({ userId, nextPassword }) {
+  const normalizedUserId = requireUserId(userId);
+  const normalizedNextPassword = requirePassword(nextPassword);
+
+  return withTransaction(async (client) => {
+    await purgeExpiredSessions(client);
+
+    const [userResult, profileResult] = await Promise.all([
+      client.query(
+        `
+          SELECT
+            user_id,
+            email,
+            username,
+            active,
+            verification_status
+          FROM app_users
+          WHERE user_id = $1
+        `,
+        [normalizedUserId]
+      ),
+      client.query(
+        `
+          SELECT record_json
+          FROM sync_records
+          WHERE entity_name = 'user_profile'
+            AND user_id = $1
+            AND id = $1
+            AND deleted_at IS NULL
+          LIMIT 1
+        `,
+        [normalizedUserId]
+      ),
+    ]);
+
+    const existingUser = userResult.rows[0] || null;
+    const profileRecord = profileResult.rows[0]?.record_json || null;
+    if (!existingUser && !profileRecord) {
+      throw new UserAuthError('Účet nebyl nalezen.', 404);
+    }
+
+    const nextEmail = requireEmail(profileRecord?.email || existingUser?.email || normalizedUserId);
+    const nextUsername = requireUsername(profileRecord?.username || existingUser?.username || nextEmail);
+    const nextVerificationStatus = requireVerificationStatus(
+      profileRecord?.verification_status || existingUser?.verification_status || 'unverified'
+    );
+    const passwordHash = createPasswordHash(normalizedNextPassword);
+
+    if (existingUser) {
+      await client.query(
+        `
+          UPDATE app_users
+          SET
+            email = $2,
+            username = $3,
+            verification_status = $4,
+            password_hash = $5,
+            updated_at = NOW()
+          WHERE user_id = $1
+        `,
+        [normalizedUserId, nextEmail, nextUsername, nextVerificationStatus, passwordHash]
+      );
+    } else {
+      await client.query(
+        `
+          INSERT INTO app_users (
+            user_id,
+            email,
+            username,
+            password_hash,
+            active,
+            verification_status
+          )
+          VALUES ($1, $2, $3, $4, TRUE, $5)
+        `,
+        [normalizedUserId, nextEmail, nextUsername, passwordHash, nextVerificationStatus]
+      );
+    }
+
+    const deletedSessionsResult = await client.query(
+      `
+        DELETE FROM app_sessions
+        WHERE user_id = $1
+      `,
+      [normalizedUserId]
+    );
+
+    return {
+      userId: normalizedUserId,
+      resetAt: new Date().toISOString(),
+      createdAuthIdentity: !existingUser,
+      revokedSessionCount: deletedSessionsResult.rowCount,
+    };
+  });
+}
+
 async function setUserVerificationStatus({ userId, verificationStatus, actorAdminId = null }) {
   const normalizedUserId = requireUserId(userId);
   const normalizedStatus = requireVerificationStatus(verificationStatus);
@@ -533,6 +629,7 @@ function toIsoString(value) {
 }
 
 module.exports = {
+  adminResetUserPassword,
   changeUserPassword,
   UserAuthError,
   deleteUserAuthIdentity,

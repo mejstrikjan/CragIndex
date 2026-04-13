@@ -315,6 +315,7 @@ async function getAccount(userId) {
   const authRow = authResult.rows[0] || null;
   return cloneValue({
     ...record.record_json,
+    has_auth_identity: Boolean(authRow),
     verification_status: normalizeVerificationStatus(
       authRow?.verification_status || record.record_json.verification_status || 'unverified'
     ),
@@ -719,6 +720,7 @@ async function enrichAccountSummaries(summaries) {
       auth?.verificationStatus || normalizeVerificationStatus(summary.verificationStatus || 'unverified');
     return {
       ...summary,
+      hasAuthIdentity: Boolean(auth),
       verificationStatus,
       verifiedAt: auth?.verifiedAt ?? summary.verifiedAt ?? null,
       verifiedByAdminId: auth?.verifiedByAdminId ?? summary.verifiedByAdminId ?? null,
@@ -928,6 +930,7 @@ function buildAccountSummary(store, userId) {
     userId: normalizedUserId,
     username: profileRecord?.record?.username || '',
     email: profileRecord?.record?.email || '',
+    hasAuthIdentity: false,
     verificationStatus: normalizeVerificationStatus(profileRecord?.record?.verification_status || 'unverified'),
     verifiedAt: profileRecord?.record?.verified_at || null,
     verifiedByAdminId: profileRecord?.record?.verified_by_admin_id || null,

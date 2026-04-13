@@ -15,6 +15,7 @@ const {
   AdminAuthError,
 } = require('./auth');
 const {
+  adminResetUserPassword,
   changeUserPassword,
   UserAuthError,
   getUserSession,
@@ -356,6 +357,23 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 200, {
         account,
       });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname.endsWith('/reset-password') && requestUrl.pathname.startsWith('/admin/api/accounts/')) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin']);
+      const userId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/accounts/', '')
+          .replace('/reset-password', '')
+      );
+      const body = await readJsonBody(request);
+      const result = await adminResetUserPassword({
+        userId,
+        nextPassword: body.nextPassword,
+      });
+      sendJson(response, 200, result);
       return;
     }
 
