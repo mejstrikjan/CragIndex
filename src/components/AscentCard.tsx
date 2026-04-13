@@ -79,11 +79,11 @@ export function AscentCard({ ascent, routeName, routeGrade, onPress, onDelete }:
 
 function getStyleLabels(colors: AppColors): Record<string, { label: string; icon: string; color: string }> {
   return {
-    onsight: { label: 'On-sight', icon: '👁️', color: '#6E4E94' },
+    onsight: { label: 'On-sight', icon: '👁️', color: '#7C5CBF' },
     flash: { label: 'Flash', icon: '⚡', color: colors.accent },
-    redpoint: { label: 'Redpoint', icon: '🔴', color: colors.primaryDark },
-    toprope: { label: 'Top rope', icon: '🪢', color: '#3E7B8C' },
-    project: { label: 'Projekt', icon: '🎯', color: '#4F6E8F' },
+    redpoint: { label: 'Redpoint', icon: '🔴', color: '#BE3A3A' },
+    toprope: { label: 'Top rope', icon: '🪢', color: '#3B82A0' },
+    project: { label: 'Projekt', icon: '🎯', color: '#6366F1' },
   };
 }
 
@@ -91,56 +91,69 @@ function getCategoryLabels(colors: AppColors): Record<string, { label: string; c
   return {
     training: { label: 'Trénink', color: colors.surfaceMuted },
     trip: { label: 'Výjezd', color: colors.primarySoft },
-    milestone: { label: 'Milník', color: '#F6D9A8' },
-    competition: { label: 'Závody', color: '#E6D7C7' },
+    milestone: { label: 'Milník', color: colors.warning },
+    competition: { label: 'Závody', color: colors.accent },
   };
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
   card: {
-    backgroundColor: colors.surface, borderRadius: 10,
-    marginHorizontal: 16, marginVertical: 4,
-    padding: 12, elevation: 2,
-    shadowColor: colors.cardShadow, shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1, shadowRadius: 2,
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    marginHorizontal: 0,
+    marginVertical: 6,
+    elevation: 3,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
     borderWidth: 1,
     borderColor: colors.border,
+    overflow: 'hidden',
   },
   pressableArea: {
-    padding: 12,
+    padding: 14,
   },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  left: { flex: 1, marginRight: 8 },
-  date: { fontSize: 13, color: colors.textMuted },
-  routeName: { fontSize: 15, fontWeight: '600', color: colors.text, marginTop: 2 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  left: { flex: 1, marginRight: 10 },
+  date: { fontSize: 12, color: colors.textMuted, fontWeight: '500', letterSpacing: 0.2 },
+  routeName: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 3, letterSpacing: 0.1 },
   badge: {
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 2,
   },
-  badgeText: { color: colors.textOnDark, fontSize: 11, fontWeight: '600' },
-  footer: { marginTop: 2 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  success: { fontSize: 13, color: colors.textMuted },
-  categoryBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
-  categoryBadgeText: { fontSize: 11, color: colors.text, fontWeight: '700' },
-  notes: { fontSize: 13, color: colors.textMuted, marginTop: 4, fontStyle: 'italic' },
+  badgeText: { color: colors.textOnDark, fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
+  footer: { marginTop: 4 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  success: { fontSize: 13, color: colors.textMuted, fontWeight: '500' },
+  categoryBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  categoryBadgeText: { fontSize: 11, color: colors.text, fontWeight: '700', letterSpacing: 0.1 },
+  notes: { fontSize: 13, color: colors.textMuted, marginTop: 6, fontStyle: 'italic', lineHeight: 18 },
   actionRow: {
-    paddingHorizontal: 12,
-    paddingBottom: 12,
+    paddingHorizontal: 14,
+    paddingBottom: 14,
     alignItems: 'flex-end',
   },
   deleteBtn: {
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#E5B2AA',
-    backgroundColor: '#FBE8E5',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderWidth: 1.5,
+    borderColor: colors.danger,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
   deleteBtnText: {
     fontSize: 12,
     color: colors.danger,
     fontWeight: '700',
+    letterSpacing: 0.1,
   },
   });
 }

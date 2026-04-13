@@ -36,10 +36,10 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 const ROUTE_STATUS_ACCENTS: Record<string, string> = {
-  wishlist: '#D89C3D',
-  project: '#4F6E8F',
-  sent: '#4E8A63',
-  retired: '#A64B43',
+  wishlist: '#CA8A04',
+  project: '#7C5CBF',
+  sent: '#22863A',
+  retired: '#8B9591',
 };
 
 export function RouteDetailScreen() {
@@ -1025,8 +1025,8 @@ function createStyles(colors: AppColors) {
     backgroundColor: colors.surfaceMuted,
   },
   favoriteChipActive: {
-    backgroundColor: '#D89C3D',
-    borderColor: '#D89C3D',
+    backgroundColor: colors.warning,
+    borderColor: colors.warning,
   },
   favoriteChipText: {
     fontSize: 12,
