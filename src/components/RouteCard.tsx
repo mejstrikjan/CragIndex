@@ -21,17 +21,11 @@ const TYPE_ICONS: Record<string, string> = {
   indoor: '🏢',
 };
 
-const STATUS_ACCENTS: Record<string, string> = {
-  wishlist: '#CA8A04',
-  project: '#7C5CBF',
-  sent: '#22863A',
-  retired: '#8B9591',
-};
-
 export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Props) {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const typeAccents = getTypeAccents(colors);
+  const statusAccents = getStatusAccents(colors);
   const rockTypeLabel = ROCK_TYPE_OPTIONS.find((item) => item.value === route.rock_type)?.label;
   const routeStatus = ROUTE_STATUS_OPTIONS.find((item) => item.value === route.route_status);
   const indoorColorAppearance = route.type === 'indoor' ? getIndoorColorAppearance(route.indoor_color) : null;
@@ -98,7 +92,7 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
             </View>
           ) : null}
           {routeStatus && routeStatus.value ? (
-            <View style={[styles.contextBadge, { backgroundColor: STATUS_ACCENTS[routeStatus.value] ?? colors.primaryDark }]}>
+            <View style={[styles.contextBadge, { backgroundColor: statusAccents[routeStatus.value] ?? colors.primaryDark }]}>
               <Text style={styles.contextBadgeText}>{routeStatus.icon} {routeStatus.label}</Text>
             </View>
           ) : null}
@@ -172,6 +166,15 @@ function getTypeAccents(colors: AppColors): Record<string, string> {
     boulder: '#8B7355',
     trad: '#A0522D',
     indoor: '#6366F1',
+  };
+}
+
+function getStatusAccents(colors: AppColors): Record<string, string> {
+  return {
+    wishlist: colors.warning,
+    project: '#7C5CBF',
+    sent: colors.success,
+    retired: '#8B9591',
   };
 }
 

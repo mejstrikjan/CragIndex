@@ -11,7 +11,7 @@ interface Props {
 
 export function StarRating({ rating, onRate, size = 28, readonly = false }: Props) {
   const { colors } = useAppTheme();
-  const activeColor = '#E07B39';
+  const activeColor = colors.accent;
   const inactiveColor = colors.border;
 
   return (

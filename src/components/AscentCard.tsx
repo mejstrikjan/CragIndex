@@ -81,7 +81,7 @@ function getStyleLabels(colors: AppColors): Record<string, { label: string; icon
   return {
     onsight: { label: 'On-sight', icon: '👁️', color: '#7C5CBF' },
     flash: { label: 'Flash', icon: '⚡', color: colors.accent },
-    redpoint: { label: 'Redpoint', icon: '🔴', color: '#BE3A3A' },
+    redpoint: { label: 'Redpoint', icon: '🔴', color: colors.danger },
     toprope: { label: 'Top rope', icon: '🪢', color: '#3B82A0' },
     project: { label: 'Projekt', icon: '🎯', color: '#6366F1' },
   };

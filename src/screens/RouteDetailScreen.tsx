@@ -35,16 +35,10 @@ const TYPE_LABELS: Record<string, string> = {
   indoor: '🏢 Indoor',
 };
 
-const ROUTE_STATUS_ACCENTS: Record<string, string> = {
-  wishlist: '#CA8A04',
-  project: '#7C5CBF',
-  sent: '#22863A',
-  retired: '#8B9591',
-};
-
 export function RouteDetailScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const routeStatusAccents = getRouteStatusAccents(colors);
   const { params } = useRoute<RouteProp<RootStackParamList, 'RouteDetail'>>();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [route, setRoute] = useState<ClimbingRoute | null>(null);
@@ -434,7 +428,7 @@ export function RouteDetailScreen() {
                 style={[
                   styles.statusChip,
                   active && styles.statusChipActive,
-                  active && option.value ? { backgroundColor: ROUTE_STATUS_ACCENTS[option.value] ?? colors.primaryDark, borderColor: ROUTE_STATUS_ACCENTS[option.value] ?? colors.primaryDark } : null,
+                  active && option.value ? { backgroundColor: routeStatusAccents[option.value] ?? colors.primaryDark, borderColor: routeStatusAccents[option.value] ?? colors.primaryDark } : null,
                 ]}
                 onPress={() => handleRouteStatusChange(option.value)}
               >
@@ -1086,6 +1080,15 @@ function formatRouteDate(value: string): string {
     return 'Neuvedeno';
   }
   return formatStoredDate(value);
+}
+
+function getRouteStatusAccents(colors: AppColors): Record<string, string> {
+  return {
+    wishlist: colors.warning,
+    project: '#7C5CBF',
+    sent: colors.success,
+    retired: '#8B9591',
+  };
 }
 
 function formatPublishTimestamp(value: string): string {
