@@ -296,31 +296,43 @@ async function getAccount(userId) {
 
   const normalizedUserId = userId.trim();
   const [record, authResult] = await Promise.all([
-    getSyncRecord(null, 'user_profile', normalizedUserId, normalizedUserId),
+    query(
+      `
+        SELECT record_json
+        FROM sync_records
+        WHERE entity_name = 'user_profile'
+          AND LOWER(user_id) = LOWER($1)
+          AND LOWER(id) = LOWER($1)
+          AND deleted_at IS NULL
+        LIMIT 1
+      `,
+      [normalizedUserId]
+    ),
     query(
       `
         SELECT user_id, verification_status, verified_at, verified_by_admin_id
         FROM app_users
-        WHERE user_id = $1
+        WHERE LOWER(user_id) = LOWER($1)
         LIMIT 1
       `,
       [normalizedUserId]
     ),
   ]);
 
-  if (!record?.record_json) {
+  const profileRecord = record.rows[0]?.record_json || null;
+  if (!profileRecord) {
     return null;
   }
 
   const authRow = authResult.rows[0] || null;
   return cloneValue({
-    ...record.record_json,
+    ...profileRecord,
     has_auth_identity: Boolean(authRow),
     verification_status: normalizeVerificationStatus(
-      authRow?.verification_status || record.record_json.verification_status || 'unverified'
+      authRow?.verification_status || profileRecord.verification_status || 'unverified'
     ),
-    verified_at: toIsoString(authRow?.verified_at) ?? record.record_json.verified_at ?? null,
-    verified_by_admin_id: authRow?.verified_by_admin_id || record.record_json.verified_by_admin_id || null,
+    verified_at: toIsoString(authRow?.verified_at) ?? profileRecord.verified_at ?? null,
+    verified_by_admin_id: authRow?.verified_by_admin_id || profileRecord.verified_by_admin_id || null,
   });
 }
 
@@ -659,27 +671,29 @@ async function enrichAccountSummaries(summaries) {
     return [];
   }
 
-  const userIds = summaries.map((summary) => summary.userId);
+  const userIds = summaries
+    .map((summary) => (typeof summary.userId === 'string' ? summary.userId.trim().toLowerCase() : ''))
+    .filter(Boolean);
   const [authResult, submissionResult] = await Promise.all([
     query(
       `
         SELECT user_id, verification_status, verified_at, verified_by_admin_id
         FROM app_users
-        WHERE user_id = ANY($1::TEXT[])
+        WHERE LOWER(user_id) = ANY($1::TEXT[])
       `,
       [userIds]
     ),
     query(
       `
         SELECT
-          user_id,
+          LOWER(user_id) AS user_id,
           COUNT(*) FILTER (WHERE submission_status = 'pending')::INTEGER AS pending_submission_count,
           COUNT(*) FILTER (WHERE submission_status = 'approved')::INTEGER AS approved_submission_count,
           COUNT(*) FILTER (WHERE submission_status = 'changes_requested')::INTEGER AS changes_requested_submission_count,
           COUNT(*) FILTER (WHERE submission_status = 'rejected')::INTEGER AS rejected_submission_count
         FROM pending_catalog_submissions
-        WHERE user_id = ANY($1::TEXT[])
-        GROUP BY user_id
+        WHERE LOWER(user_id) = ANY($1::TEXT[])
+        GROUP BY LOWER(user_id)
       `,
       [userIds]
     ),
@@ -687,7 +701,7 @@ async function enrichAccountSummaries(summaries) {
 
   const authByUserId = new Map(
     authResult.rows.map((row) => [
-      row.user_id,
+      String(row.user_id || '').trim().toLowerCase(),
       {
         verificationStatus: normalizeVerificationStatus(row.verification_status),
         verifiedAt: toIsoString(row.verified_at),
@@ -697,7 +711,7 @@ async function enrichAccountSummaries(summaries) {
   );
   const submissionCountsByUserId = new Map(
     submissionResult.rows.map((row) => [
-      row.user_id,
+      String(row.user_id || '').trim().toLowerCase(),
       {
         pendingSubmissionCount: Number(row.pending_submission_count || 0),
         approvedSubmissionCount: Number(row.approved_submission_count || 0),
@@ -708,8 +722,9 @@ async function enrichAccountSummaries(summaries) {
   );
 
   return summaries.map((summary) => {
-    const auth = authByUserId.get(summary.userId) || null;
-    const submissionCounts = submissionCountsByUserId.get(summary.userId) || null;
+    const accountKey = typeof summary.userId === 'string' ? summary.userId.trim().toLowerCase() : '';
+    const auth = authByUserId.get(accountKey) || null;
+    const submissionCounts = submissionCountsByUserId.get(accountKey) || null;
     const approvedSubmissionCount =
       submissionCounts?.approvedSubmissionCount ?? summary.approvedSubmissionCount ?? 0;
     const changesRequestedSubmissionCount =

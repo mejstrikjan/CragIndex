@@ -247,8 +247,8 @@ async function adminResetUserPassword({ userId, nextPassword }) {
           SELECT record_json
           FROM sync_records
           WHERE entity_name = 'user_profile'
-            AND user_id = $1
-            AND id = $1
+            AND LOWER(user_id) = LOWER($1)
+            AND LOWER(id) = LOWER($1)
             AND deleted_at IS NULL
           LIMIT 1
         `,
