@@ -19,6 +19,7 @@ const state = {
   summary: null,
   accounts: [],
   catalogItems: [],
+  catalogHistoryItems: [],
   adminUsers: [],
   pendingSubmissions: [],
   accountQuery: '',
@@ -28,6 +29,8 @@ const state = {
   pendingSubmissionStatusFilter: 'pending',
   selectedAccountId: null,
   selectedCatalogId: null,
+  selectedCatalogHistoryVersionId: null,
+  selectedCatalogHistoryBaseId: null,
   selectedAdminUserId: null,
   selectedPendingSubmissionId: null,
   selectedPendingSubmission: null,
@@ -85,6 +88,10 @@ function cacheElements() {
   elements.catalogForm = document.getElementById('catalog-form');
   elements.catalogSaveButton = document.getElementById('catalog-save-button');
   elements.catalogDeleteButton = document.getElementById('catalog-delete-button');
+  elements.catalogHistoryMeta = document.getElementById('catalog-history-meta');
+  elements.catalogHistoryVersionId = document.getElementById('catalog-history-version-id');
+  elements.catalogHistoryBaseId = document.getElementById('catalog-history-base-id');
+  elements.catalogHistoryDiffList = document.getElementById('catalog-history-diff-list');
   elements.pendingSubmissionSearch = document.getElementById('pending-submission-search');
   elements.pendingSubmissionStatusFilter = document.getElementById('pending-submission-status-filter');
   elements.pendingSubmissionTableBody = document.getElementById('pending-submission-table-body');
@@ -237,6 +244,8 @@ function bindEvents() {
     const revision = state.selectedPendingSubmission?.revisions?.find((item) => item.id === state.selectedPendingRevisionId) || null;
     renderPendingSubmissionRevisionPreview(revision);
   });
+  elements.catalogHistoryVersionId.addEventListener('change', () => handleCatalogHistoryVersionChange());
+  elements.catalogHistoryBaseId.addEventListener('change', () => handleCatalogHistoryBaseChange());
   elements.catalogSearch.addEventListener('input', (event) => {
     state.catalogQuery = event.target.value;
     renderCatalogTable();
@@ -672,6 +681,9 @@ function switchTab(tabName) {
 
 function createNewCatalogEntry() {
   state.selectedCatalogId = null;
+  state.catalogHistoryItems = [];
+  state.selectedCatalogHistoryVersionId = null;
+  state.selectedCatalogHistoryBaseId = null;
   elements.catalogEditorTitle.textContent = 'Nová katalogová položka';
   elements.catalogForm.reset();
   elements.catalogDeleteButton.disabled = true;
@@ -680,6 +692,7 @@ function createNewCatalogEntry() {
   elements.catalogFields.routeType.value = 'sport';
   elements.catalogFields.routeDate.value = new Date().toISOString().slice(0, 10);
   elements.catalogFields.routeAscentCount.value = '0';
+  renderCatalogHistory();
 }
 
 function loadCatalogEntry(item, options = {}) {
@@ -722,6 +735,170 @@ function loadCatalogEntry(item, options = {}) {
   if (!options.silent) {
     switchTab('catalog');
   }
+  loadCatalogHistory(item.id);
+}
+
+async function loadCatalogHistory(catalogId) {
+  if (!catalogId) {
+    state.catalogHistoryItems = [];
+    state.selectedCatalogHistoryVersionId = null;
+    state.selectedCatalogHistoryBaseId = null;
+    renderCatalogHistory();
+    return;
+  }
+
+  try {
+    const payload = await fetchJson(
+      `/admin/api/catalog/routes/${encodeURIComponent(catalogId)}/history?${new URLSearchParams({ limit: '50' })}`
+    );
+    state.catalogHistoryItems = Array.isArray(payload?.items) ? payload.items : [];
+    const preferredSelected = state.catalogHistoryItems[0]?.id || null;
+    state.selectedCatalogHistoryVersionId =
+      state.selectedCatalogHistoryVersionId &&
+      state.catalogHistoryItems.some((item) => item.id === state.selectedCatalogHistoryVersionId)
+        ? state.selectedCatalogHistoryVersionId
+        : preferredSelected;
+    state.selectedCatalogHistoryBaseId = deriveDefaultCatalogHistoryBaseId(
+      state.catalogHistoryItems,
+      state.selectedCatalogHistoryVersionId
+    );
+    renderCatalogHistory();
+  } catch (error) {
+    state.catalogHistoryItems = [];
+    state.selectedCatalogHistoryVersionId = null;
+    state.selectedCatalogHistoryBaseId = null;
+    renderCatalogHistory();
+    showFlash('error', `Historii verzí se nepodařilo načíst. ${error.message}`);
+  }
+}
+
+function deriveDefaultCatalogHistoryBaseId(items, selectedId) {
+  if (!Array.isArray(items) || items.length === 0 || !selectedId) {
+    return null;
+  }
+  const selectedIndex = items.findIndex((item) => item.id === selectedId);
+  const fallback = items[selectedIndex + 1]?.id || null;
+  return state.selectedCatalogHistoryBaseId && items.some((item) => item.id === state.selectedCatalogHistoryBaseId)
+    ? state.selectedCatalogHistoryBaseId
+    : fallback;
+}
+
+function handleCatalogHistoryVersionChange() {
+  state.selectedCatalogHistoryVersionId = elements.catalogHistoryVersionId.value || null;
+  state.selectedCatalogHistoryBaseId = deriveDefaultCatalogHistoryBaseId(
+    state.catalogHistoryItems,
+    state.selectedCatalogHistoryVersionId
+  );
+  renderCatalogHistory();
+}
+
+function handleCatalogHistoryBaseChange() {
+  state.selectedCatalogHistoryBaseId = elements.catalogHistoryBaseId.value || null;
+  renderCatalogHistory();
+}
+
+function renderCatalogHistory() {
+  const isEditing = Boolean(state.selectedCatalogId);
+  const items = state.catalogHistoryItems || [];
+  const selectedVersion = items.find((item) => item.id === state.selectedCatalogHistoryVersionId) || null;
+  const baseVersion = items.find((item) => item.id === state.selectedCatalogHistoryBaseId) || null;
+
+  elements.catalogHistoryVersionId.disabled = !isEditing || items.length === 0;
+  elements.catalogHistoryBaseId.disabled = !isEditing || items.length < 2;
+
+  if (!isEditing) {
+    elements.catalogHistoryMeta.textContent = 'Vyber položku z tabulky vlevo.';
+    elements.catalogHistoryMeta.className = 'hint';
+    elements.catalogHistoryVersionId.innerHTML = '';
+    elements.catalogHistoryBaseId.innerHTML = '';
+    renderDiffList(elements.catalogHistoryDiffList, [], {
+      emptyMessage: 'Historie se zobrazí po výběru katalogové položky.',
+      currentLabel: 'V porovnávané verzi',
+      proposedLabel: 'Ve vybrané verzi',
+    });
+    return;
+  }
+
+  if (items.length === 0) {
+    elements.catalogHistoryMeta.textContent = 'Zatím bez historie verzí (nebo nemáš oprávnění).';
+    elements.catalogHistoryMeta.className = 'hint';
+    elements.catalogHistoryVersionId.innerHTML = '';
+    elements.catalogHistoryBaseId.innerHTML = '';
+    renderDiffList(elements.catalogHistoryDiffList, [], {
+      emptyMessage: 'Pro tuto položku nejsou uložené žádné verze.',
+      currentLabel: 'V porovnávané verzi',
+      proposedLabel: 'Ve vybrané verzi',
+    });
+    return;
+  }
+
+  elements.catalogHistoryVersionId.innerHTML = items
+    .map(
+      (item) => `
+    <option value="${escapeHtml(item.id)}" ${item.id === state.selectedCatalogHistoryVersionId ? 'selected' : ''}>
+      #${escapeHtml(String(item.versionNumber || '?'))} · ${escapeHtml(item.action || 'updated')} · ${escapeHtml(formatTimestamp(item.createdAt || ''))}
+    </option>
+  `
+    )
+    .join('');
+
+  elements.catalogHistoryBaseId.innerHTML = [
+    `<option value="">(bez porovnání)</option>`,
+    ...items
+      .filter((item) => item.id !== state.selectedCatalogHistoryVersionId)
+      .map(
+        (item) => `
+        <option value="${escapeHtml(item.id)}" ${item.id === state.selectedCatalogHistoryBaseId ? 'selected' : ''}>
+          #${escapeHtml(String(item.versionNumber || '?'))} · ${escapeHtml(item.action || 'updated')} · ${escapeHtml(formatTimestamp(item.createdAt || ''))}
+        </option>
+      `
+      ),
+  ].join('');
+
+  const actorLabel = selectedVersion?.actorAdminName
+    ? `Admin: ${selectedVersion.actorAdminName}`
+    : selectedVersion?.actorUsername
+      ? `Uživatel: ${selectedVersion.actorUsername}`
+      : 'Neznámý aktér';
+  const sourceParts = [
+    selectedVersion?.sourceKind ? `zdroj: ${selectedVersion.sourceKind}` : null,
+    selectedVersion?.sourceSubmissionId ? `submission: ${selectedVersion.sourceSubmissionId}` : null,
+    selectedVersion?.sourceReviewId ? `review: ${selectedVersion.sourceReviewId}` : null,
+  ].filter(Boolean);
+  const sourceLabel = sourceParts.length ? ` · ${sourceParts.join(' · ')}` : '';
+  elements.catalogHistoryMeta.textContent = selectedVersion
+    ? `Vybraná verze #${selectedVersion.versionNumber}: ${actorLabel}${sourceLabel}`
+    : 'Vyber verzi.';
+  elements.catalogHistoryMeta.className = 'hint';
+
+  if (!selectedVersion) {
+    renderDiffList(elements.catalogHistoryDiffList, [], {
+      emptyMessage: 'Vyber verzi.',
+      currentLabel: 'V porovnávané verzi',
+      proposedLabel: 'Ve vybrané verzi',
+    });
+    return;
+  }
+
+  if (!baseVersion) {
+    renderDiffList(elements.catalogHistoryDiffList, selectedVersion.diff || [], {
+      emptyMessage: 'Ve vybrané verzi nejsou změny.',
+      currentLabel: 'Předtím',
+      proposedLabel: 'Teď',
+    });
+    return;
+  }
+
+  const diffItems = buildClientBundleDiff(baseVersion.snapshot || {}, selectedVersion.snapshot || {});
+  renderDiffList(
+    elements.catalogHistoryDiffList,
+    diffItems.filter((entry) => entry.changed),
+    {
+      emptyMessage: 'Mezi verzemi není rozdíl.',
+      currentLabel: `Ve verzi #${baseVersion.versionNumber}`,
+      proposedLabel: `Ve verzi #${selectedVersion.versionNumber}`,
+    }
+  );
 }
 
 function clearPendingSubmissionSelection() {
@@ -1235,6 +1412,12 @@ function buildClientBundleDiff(currentBundleLike, proposedBundleLike) {
     buildClientDiffEntry('route_name', 'Název cesty', currentBundleLike?.route?.name, proposedBundleLike?.route?.name),
     buildClientDiffEntry('route_grade', 'Obtížnost', currentBundleLike?.route?.grade, proposedBundleLike?.route?.grade),
     buildClientDiffEntry('route_type', 'Typ cesty', currentBundleLike?.route?.type, proposedBundleLike?.route?.type),
+    buildClientDiffEntry(
+      'route_status',
+      'Stav cesty',
+      currentBundleLike?.route?.route_status,
+      proposedBundleLike?.route?.route_status
+    ),
     buildClientDiffEntry('location', 'Lokace', buildClientLocationLabel(currentBundleLike), buildClientLocationLabel(proposedBundleLike)),
     buildClientDiffEntry('description', 'Popis', currentBundleLike?.route?.description, proposedBundleLike?.route?.description),
     buildClientDiffEntry('author_name', 'Autor cesty', currentBundleLike?.route?.author_name, proposedBundleLike?.route?.author_name),

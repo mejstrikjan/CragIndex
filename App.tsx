@@ -1,14 +1,18 @@
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { SyncAuthProvider } from './src/auth/SyncAuthContext';
 import { AppThemeProvider, useAppTheme } from './src/theme';
+import { ToastProvider } from './src/ui/toast';
 
 export default function App() {
   return (
-    <AppThemeProvider>
-      <AppShell />
-    </AppThemeProvider>
+    <SafeAreaProvider>
+      <AppThemeProvider>
+        <AppShell />
+      </AppThemeProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -31,7 +35,9 @@ function AppShell() {
     <View style={[styles.appRoot, { backgroundColor: colors.background }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <SyncAuthProvider>
-        <AppNavigator />
+        <ToastProvider>
+          <AppNavigator />
+        </ToastProvider>
       </SyncAuthProvider>
     </View>
   );

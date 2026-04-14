@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { getLocalCatalogRouteIds, getSyncAccount } from '../database/syncRepository';
@@ -13,6 +13,7 @@ import {
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { GradeSystem, PublicRouteBundle, ROUTE_TYPE_OPTIONS, RouteType } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { useToast } from '../ui/toast';
 
 const GRADE_SYSTEM_OPTIONS: GradeSystem[] = ['French', 'Česká', 'UIAA', 'V-scale'];
 
@@ -36,6 +37,7 @@ export function RouteCatalogScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const toast = useToast();
   const [draftFilters, setDraftFilters] = useState<CatalogUiFilters>(DEFAULT_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState<CatalogUiFilters>(DEFAULT_FILTERS);
   const [items, setItems] = useState<PublicRouteBundle[]>([]);
@@ -106,11 +108,11 @@ export function RouteCatalogScreen() {
       setServerUrl(account.config.server_url);
       setAccountConfigured(account.isAuthenticated);
     } catch (error) {
-      Alert.alert('Katalog není dostupný', String(error));
+      toast.show({ title: 'Katalog není dostupný', message: String(error), variant: 'error', durationMs: 5200 });
     } finally {
       setLoading(false);
     }
-  }, [serverFilters]);
+  }, [serverFilters, toast]);
 
   useFocusEffect(
     useCallback(() => {
@@ -132,35 +134,48 @@ export function RouteCatalogScreen() {
     try {
       const result = await downloadPublicRoute(bundle, accountConfigured);
       if (result.alreadyPresent) {
-        Alert.alert('Už staženo', 'Tato cesta už je v lokální databázi.');
+        toast.show({ title: 'Už staženo', message: 'Tato cesta už je v lokální databázi.', variant: 'info' });
         return;
       }
 
       setLocalCatalogIds((current) => new Set([...current, bundle.id]));
 
       if (result.syncSummary) {
-        Alert.alert(
-          result.linkedExisting ? 'Cesta propojena a synchronizována' : 'Cesta stažena a synchronizována',
-          result.linkedExisting
+        toast.show({
+          title: result.linkedExisting ? 'Cesta propojena a synchronizována' : 'Cesta stažena a synchronizována',
+          message: result.linkedExisting
             ? `Našli jsme stejnou lokální cestu a propojili ji s katalogem. Odesláno: ${result.syncSummary.pushed}, staženo zpět: ${result.syncSummary.upserted}.`
-            : `Odesláno: ${result.syncSummary.pushed}, staženo zpět: ${result.syncSummary.upserted}.`
-        );
+            : `Odesláno: ${result.syncSummary.pushed}, staženo zpět: ${result.syncSummary.upserted}.`,
+          variant: 'success',
+          durationMs: 5200,
+        });
       } else if (result.linkedExisting) {
-        Alert.alert(
-          'Cesta propojena s katalogem',
-          'Našli jsme stejnou lokální cestu a místo duplikátu jsme ji rovnou napojili na otevřenou databázi.'
-        );
+        toast.show({
+          title: 'Cesta propojena s katalogem',
+          message: 'Našli jsme stejnou lokální cestu a místo duplikátu jsme ji rovnou napojili na otevřenou databázi.',
+          variant: 'success',
+          durationMs: 4200,
+        });
       } else if (accountConfigured) {
-        Alert.alert('Cesta stažena', 'Cesta byla uložená lokálně. Synchronizaci můžete spustit i později z profilu.');
+        toast.show({
+          title: 'Cesta stažena',
+          message: 'Cesta byla uložená lokálně. Synchronizaci můžete spustit i později z profilu.',
+          variant: 'success',
+        });
       } else {
-        Alert.alert('Cesta stažena', 'Cesta byla uložená lokálně. Pro sync mezi zařízeními si nejdřív nastavte sync účet v profilu.');
+        toast.show({
+          title: 'Cesta stažena',
+          message: 'Cesta byla uložená lokálně. Pro sync mezi zařízeními si nejdřív nastavte sync účet v profilu.',
+          variant: 'info',
+          durationMs: 4200,
+        });
       }
     } catch (error) {
-      Alert.alert('Stahování selhalo', String(error));
+      toast.show({ title: 'Stahování selhalo', message: String(error), variant: 'error', durationMs: 5200 });
     } finally {
       setDownloadingRouteId(null);
     }
-  }, [accountConfigured]);
+  }, [accountConfigured, toast]);
 
   const handleOpenWorkingCopy = useCallback(async (bundle: PublicRouteBundle) => {
     setDownloadingRouteId(bundle.route.id);
@@ -176,11 +191,11 @@ export function RouteCatalogScreen() {
         returnToRouteDetail: true,
       });
     } catch (error) {
-      Alert.alert('Pracovní kopie není dostupná', String(error));
+      toast.show({ title: 'Pracovní kopie není dostupná', message: String(error), variant: 'error', durationMs: 5200 });
     } finally {
       setDownloadingRouteId(null);
     }
-  }, [navigation]);
+  }, [navigation, toast]);
 
   const toggleArea = useCallback((key: string) => {
     setExpandedAreas((current) => ({

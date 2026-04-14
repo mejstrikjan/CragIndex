@@ -1,9 +1,10 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
 import { loginSyncAccount, registerSyncAccount, saveSyncServerUrl } from '../database/syncRepository';
 import { useSyncAuth } from '../auth/SyncAuthContext';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { useToast } from '../ui/toast';
 
 type AuthMode = 'login' | 'register';
 
@@ -11,6 +12,7 @@ export function AuthScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const { reloadAuthState } = useSyncAuth();
+  const toast = useToast();
   const [mode, setMode] = useState<AuthMode>('login');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -53,11 +55,15 @@ export function AuthScreen() {
 
       await reloadAuthState();
     } catch (error) {
-      Alert.alert(mode === 'register' ? 'Registrace selhala' : 'Přihlášení selhalo', String(error));
+      toast.show({
+        title: mode === 'register' ? 'Registrace selhala' : 'Přihlášení selhalo',
+        message: String(error),
+        variant: 'error',
+      });
     } finally {
       setSubmitting(false);
     }
-  }, [email, mode, password, reloadAuthState, serverUrl, username]);
+  }, [email, mode, password, reloadAuthState, serverUrl, toast, username]);
 
   return (
     <View style={styles.container}>

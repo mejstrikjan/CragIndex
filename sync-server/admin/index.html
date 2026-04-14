@@ -311,6 +311,22 @@
                 </label>
               </section>
 
+              <section class="form-section">
+                <h3>Historie verzí</h3>
+                <p id="catalog-history-meta" class="hint">Vyber položku z tabulky vlevo.</p>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Verze</span>
+                    <select id="catalog-history-version-id"></select>
+                  </label>
+                  <label class="field">
+                    <span>Porovnat proti</span>
+                    <select id="catalog-history-base-id"></select>
+                  </label>
+                </div>
+                <div id="catalog-history-diff-list" class="stack-list"></div>
+              </section>
+
               <div class="form-actions">
                 <button id="catalog-save-button" class="button button-primary" type="submit">Uložit položku</button>
                 <button id="catalog-delete-button" class="button button-danger" type="button" disabled>Smazat položku</button>

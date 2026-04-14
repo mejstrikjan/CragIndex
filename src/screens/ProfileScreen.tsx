@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
-import { Alert, ScrollView, View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
+import { ScrollView, View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSyncAuth } from '../auth/SyncAuthContext';
 import {
@@ -30,6 +30,7 @@ import {
 import { publishAllRoutesToCatalog, syncNow } from '../services/syncService';
 import { ModerationNotification } from '../types';
 import { AppColors, ThemePreference, useAppTheme, useThemedStyles } from '../theme';
+import { useToast } from '../ui/toast';
 import { formatStoredDate } from '../utils/date';
 import {
   hasChangesRequestedPublishSubmission,
@@ -42,6 +43,7 @@ export function ProfileScreen() {
   const { colors, themePreference, setThemePreference } = useAppTheme();
   const { reloadAuthState } = useSyncAuth();
   const styles = useThemedStyles(createStyles);
+  const toast = useToast();
   const [routeStats, setRouteStats] = useState({ total: 0, synced: 0, unsynced: 0, published: 0, pendingPublishUpdate: 0 });
   const [ascentStats, setAscentStats] = useState({ total: 0, onsights: 0, flashes: 0, redpoints: 0, topropes: 0, projects: 0, successRate: 0 });
   const [sessionStats, setSessionStats] = useState({ total: 0, activeCount: 0, latestCount: 0 });
@@ -200,13 +202,13 @@ export function ProfileScreen() {
       setSyncSessionExpiresAt(account.config.auth_expires_at);
       setLastSyncedAt(account.config.last_synced_at);
       await loadProfileData();
-      Alert.alert('Server uložený', 'URL sync serveru byla uložená.');
+      toast.show({ title: 'Server uložený', message: 'URL sync serveru byla uložená.', variant: 'success' });
     } catch (error) {
-      Alert.alert('Uložení selhalo', String(error));
+      toast.show({ title: 'Uložení selhalo', message: String(error), variant: 'error' });
     } finally {
       setSavingServerUrl(false);
     }
-  }, [loadProfileData, syncServerUrl]);
+  }, [loadProfileData, syncServerUrl, toast]);
 
   const handleLogoutSyncAccount = useCallback(async () => {
     setLoggingOut(true);
@@ -216,13 +218,17 @@ export function ProfileScreen() {
       setSyncSessionExpiresAt(account.config.auth_expires_at);
       await loadProfileData();
       await reloadAuthState();
-      Alert.alert('Odhlášeno', 'Lokální data zůstala v zařízení, ale sync a zveřejňování jsou teď uzamčené.');
+      toast.show({
+        title: 'Odhlášeno',
+        message: 'Lokální data zůstala v zařízení, ale sync a zveřejňování jsou teď uzamčené.',
+        variant: 'info',
+      });
     } catch (error) {
-      Alert.alert('Odhlášení selhalo', String(error));
+      toast.show({ title: 'Odhlášení selhalo', message: String(error), variant: 'error' });
     } finally {
       setLoggingOut(false);
     }
-  }, [loadProfileData, reloadAuthState]);
+  }, [loadProfileData, reloadAuthState, toast]);
 
   const handleRunSync = useCallback(async () => {
     setSyncingNow(true);
@@ -230,16 +236,18 @@ export function ProfileScreen() {
       const summary = await syncNow();
       setLastSyncedAt(summary.lastSyncedAt);
       await loadProfileData();
-      Alert.alert(
-        'Synchronizace hotová',
-        `Odesláno: ${summary.pushed}\nStaženo: ${summary.upserted}\nSmazáno: ${summary.deleted}`
-      );
+      toast.show({
+        title: 'Synchronizace hotová',
+        message: `Odesláno: ${summary.pushed}\nStaženo: ${summary.upserted}\nSmazáno: ${summary.deleted}`,
+        variant: 'success',
+        durationMs: 3600,
+      });
     } catch (error) {
-      Alert.alert('Synchronizace selhala', String(error));
+      toast.show({ title: 'Synchronizace selhala', message: String(error), variant: 'error', durationMs: 4200 });
     } finally {
       setSyncingNow(false);
     }
-  }, [loadProfileData]);
+  }, [loadProfileData, toast]);
 
   const handleThemeChange = useCallback(async (nextTheme: ThemePreference) => {
     if (nextTheme === themePreference) {
@@ -250,11 +258,11 @@ export function ProfileScreen() {
     try {
       await setThemePreference(nextTheme);
     } catch (error) {
-      Alert.alert('Vzhled', String(error));
+      toast.show({ title: 'Vzhled', message: String(error), variant: 'error' });
     } finally {
       setUpdatingTheme(false);
     }
-  }, [setThemePreference, themePreference]);
+  }, [setThemePreference, themePreference, toast]);
 
   const handlePublishAllRoutes = useCallback(async () => {
     setPublishingAllRoutes(true);
@@ -280,13 +288,18 @@ export function ProfileScreen() {
         }
       }
 
-      Alert.alert('Zveřejnění dokončeno', lines.join('\n'));
+      toast.show({
+        title: 'Zveřejnění dokončeno',
+        message: lines.join('\n'),
+        variant: summary.failed.length > 0 ? 'info' : 'success',
+        durationMs: 5200,
+      });
     } catch (error) {
-      Alert.alert('Hromadné zveřejnění selhalo', String(error));
+      toast.show({ title: 'Hromadné zveřejnění selhalo', message: String(error), variant: 'error', durationMs: 5200 });
     } finally {
       setPublishingAllRoutes(false);
     }
-  }, [loadProfileData]);
+  }, [loadProfileData, toast]);
 
   const handleChangeSyncPassword = useCallback(async () => {
     setChangingPassword(true);
@@ -296,22 +309,27 @@ export function ProfileScreen() {
       setSyncNewPassword('');
       await loadProfileData();
       await reloadAuthState();
-      Alert.alert('Heslo změněné', 'Pro jistotu jste byli odhlášení. Přihlaste se prosím novým heslem.');
+      toast.show({
+        title: 'Heslo změněné',
+        message: 'Pro jistotu jste byli odhlášení. Přihlaste se prosím novým heslem.',
+        variant: 'success',
+        durationMs: 4200,
+      });
     } catch (error) {
-      Alert.alert('Změna hesla selhala', String(error));
+      toast.show({ title: 'Změna hesla selhala', message: String(error), variant: 'error', durationMs: 5200 });
     } finally {
       setChangingPassword(false);
     }
-  }, [loadProfileData, reloadAuthState, syncCurrentPassword, syncNewPassword]);
+  }, [loadProfileData, reloadAuthState, syncCurrentPassword, syncNewPassword, toast]);
 
   const handleMarkAllNotificationsRead = useCallback(async () => {
     try {
       await markAllModerationNotificationsRead();
       await loadProfileData();
     } catch (error) {
-      Alert.alert('Inbox', String(error));
+      toast.show({ title: 'Inbox', message: String(error), variant: 'error' });
     }
-  }, [loadProfileData]);
+  }, [loadProfileData, toast]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
