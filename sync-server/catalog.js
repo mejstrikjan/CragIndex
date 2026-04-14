@@ -8,6 +8,7 @@ const {
   upsertCatalogEntry,
 } = require('./catalog-model');
 const { listCatalogRouteVersions, recordCatalogRouteVersion } = require('./catalog-history');
+const { setCatalogRouteUserRating } = require('./catalog-ratings');
 const { createPendingCatalogSubmission } = require('./pending-submissions');
 const { upsertRoutePublishState } = require('./store');
 
@@ -20,9 +21,15 @@ function cloneValue(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-async function getPublicRouteCatalog(filters = {}) {
+async function getPublicRouteCatalog(filters = {}, options = {}) {
   const normalizedFilters = normalizeCatalogFilters(filters);
+  if (normalizedFilters.scope === 'watchlist') {
+    normalizedFilters.userIdForWatchlist =
+      typeof options.userId === 'string' && options.userId.trim() ? options.userId.trim().toLowerCase() : '';
+  }
   const { whereClause, params } = buildCatalogFilterQuery(normalizedFilters);
+  const userIdParam =
+    typeof options.userId === 'string' && options.userId.trim() ? `$${params.push(options.userId.trim().toLowerCase())}` : null;
   const result = await query(
     `${buildCatalogSelectQuery(`
       ${whereClause}
@@ -31,7 +38,7 @@ async function getPublicRouteCatalog(filters = {}) {
         LOWER(COALESCE(crag.name, '')) ASC,
         LOWER(COALESCE(sector.name, '')) ASC,
         LOWER(COALESCE(route.name, route.id)) ASC
-    `)}`,
+    `, { myRatingParam: userIdParam })}`,
     params
   );
   return cloneValue(result.rows.map(mapCatalogRow));
@@ -50,17 +57,20 @@ async function listCatalogRoutes() {
   return result.rows.map(mapCatalogRow);
 }
 
-async function getCatalogRoute(id) {
+async function getCatalogRoute(id, options = {}) {
   if (typeof id !== 'string' || !id.trim()) {
     throw new ErrorWithStatus('Catalog route id must be a non-empty string.');
   }
 
+  const params = [id.trim()];
+  const userIdParam =
+    typeof options.userId === 'string' && options.userId.trim() ? `$${params.push(options.userId.trim().toLowerCase())}` : null;
   const result = await query(
     buildCatalogSelectQuery(`
       WHERE route.id = $1
       ORDER BY route.updated_at DESC, route.id ASC
-    `),
-    [id.trim()]
+    `, { myRatingParam: userIdParam }),
+    params
   );
 
   return result.rows[0] ? mapCatalogRow(result.rows[0]) : null;
@@ -173,6 +183,13 @@ async function publishCatalogRoute(input) {
       existingItem,
       publishedId
     );
+    if (typeof payload.route?.rating === 'number' && payload.route.rating >= 1 && payload.route.rating <= 5) {
+      await setCatalogRouteUserRating(client, {
+        catalogRouteId: publishedItem.id,
+        userId,
+        rating: payload.route.rating,
+      });
+    }
     await upsertRoutePublishState(client, {
       userId,
       routeId: payload.route.id,
@@ -231,13 +248,27 @@ async function deleteCatalogRoute(id, options = {}) {
   });
 }
 
-async function getCatalogRouteForClient(client, id) {
+async function rateCatalogRoute({ catalogRouteId, userId, rating }) {
+  return withTransaction(async (client) => {
+    await setCatalogRouteUserRating(client, {
+      catalogRouteId,
+      userId,
+      rating,
+    });
+    return getCatalogRouteForClient(client, catalogRouteId, { userId });
+  });
+}
+
+async function getCatalogRouteForClient(client, id, options = {}) {
+  const params = [id];
+  const userIdParam =
+    typeof options.userId === 'string' && options.userId.trim() ? `$${params.push(options.userId.trim().toLowerCase())}` : null;
   const result = await client.query(
     buildCatalogSelectQuery(`
       WHERE route.id = $1
       ORDER BY route.updated_at DESC, route.id ASC
-    `),
-    [id]
+    `, { myRatingParam: userIdParam }),
+    params
   );
 
   return result.rows[0] ? mapCatalogRow(result.rows[0]) : null;
@@ -260,11 +291,16 @@ function normalizeCatalogFilters(input = {}) {
       : typeof input.grade_system === 'string' && GRADE_SYSTEMS.has(input.grade_system.trim())
         ? input.grade_system.trim()
         : null;
+  const scope =
+    typeof input.scope === 'string' && input.scope.trim().toLowerCase() === 'watchlist'
+      ? 'watchlist'
+      : 'all';
 
   return {
     queryText,
     type,
     gradeSystem,
+    scope,
     hasDescription: parseOptionalBoolean(input.hasDescription ?? input.has_description),
     minGradeIndex: parseOptionalInteger(input.minGradeIndex ?? input.min_grade_index),
     maxGradeIndex: parseOptionalInteger(input.maxGradeIndex ?? input.max_grade_index),
@@ -322,6 +358,16 @@ function buildCatalogFilterQuery(filters) {
   if (typeof filters.maxGradeIndex === 'number') {
     const maxGradeParam = nextParam(filters.maxGradeIndex);
     clauses.push(`route.grade_index IS NOT NULL AND route.grade_index <= ${maxGradeParam}`);
+  }
+  if (filters.scope === 'watchlist' && typeof filters.userIdForWatchlist === 'string' && filters.userIdForWatchlist) {
+    const watchlistUserParam = nextParam(filters.userIdForWatchlist);
+    clauses.push(`
+      route.area_id IN (
+        SELECT watched.area_id
+        FROM app_user_watched_areas watched
+        WHERE watched.user_id = ${watchlistUserParam}
+      )
+    `);
   }
 
   return {
@@ -494,5 +540,6 @@ module.exports = {
   getPublicRouteCatalog,
   listCatalogRoutes,
   publishCatalogRoute,
+  rateCatalogRoute,
   upsertCatalogRoute,
 };

@@ -6,6 +6,7 @@ const {
   mapCatalogRow,
   upsertCatalogEntry,
 } = require('./catalog-model');
+const { setCatalogRouteUserRating } = require('./catalog-ratings');
 const { upsertRoutePublishState } = require('./store');
 
 const REVIEW_FIELD_LABELS = {
@@ -387,6 +388,13 @@ async function reviewPendingCatalogSubmissionWithClient(
       existingItem,
       effectiveTargetCatalogId || payload.id || null
     );
+    if (typeof payload.route?.rating === 'number' && payload.route.rating >= 1 && payload.route.rating <= 5) {
+      await setCatalogRouteUserRating(client, {
+        catalogRouteId: approvedItem.id,
+        userId: row.user_id,
+        rating: payload.route.rating,
+      });
+    }
     nextSubmissionStatus = 'approved';
     nextApprovedCatalogId = approvedItem.id;
   } else if (normalizedAction === 'changes_requested') {

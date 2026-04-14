@@ -4,18 +4,43 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { getLocalCatalogRouteIds, getSyncAccount } from '../database/syncRepository';
 import {
+  createPublicRouteComment,
+  createPublicRouteReport,
   downloadPublicRoute,
+  fetchPublicCatalogAreas,
   fetchPublicRouteCatalog,
+  fetchPublicRouteComments,
   fetchPublicRouteHistory,
+  fetchWatchedCatalogAreaIds,
   PublicCatalogFilters,
   PublicRouteVersion,
+  ratePublicRoute,
+  unwatchPublicCatalogArea,
+  watchPublicCatalogArea,
 } from '../services/syncService';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { GradeSystem, PublicRouteBundle, ROUTE_TYPE_OPTIONS, RouteType } from '../types';
+import {
+  GradeSystem,
+  PublicCatalogAreaSummary,
+  PublicRouteBundle,
+  PublicRouteComment,
+  PublicRouteQualityMetadata,
+  PublicRouteReportReasonCode,
+  ROUTE_TYPE_OPTIONS,
+  RouteType,
+} from '../types';
+import { StarRating } from '../components/StarRating';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { useToast } from '../ui/toast';
 
 const GRADE_SYSTEM_OPTIONS: GradeSystem[] = ['French', 'Česká', 'UIAA', 'V-scale'];
+const REPORT_REASON_OPTIONS: Array<{ value: PublicRouteReportReasonCode; label: string }> = [
+  { value: 'incorrect', label: 'Chybné údaje' },
+  { value: 'unsafe', label: 'Nevhodné / nebezpečné' },
+  { value: 'duplicate', label: 'Duplicitní cesta' },
+  { value: 'closed', label: 'Zavřené / retired' },
+  { value: 'other', label: 'Jiný problém' },
+];
 
 interface CatalogUiFilters {
   queryText: string;
@@ -46,19 +71,49 @@ export function RouteCatalogScreen() {
   const [accountConfigured, setAccountConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [downloadingRouteId, setDownloadingRouteId] = useState<string | null>(null);
+  const [ratingRouteId, setRatingRouteId] = useState<string | null>(null);
   const [expandedAreas, setExpandedAreas] = useState<Record<string, boolean>>({});
   const [expandedLocations, setExpandedLocations] = useState<Record<string, boolean>>({});
   const [expandedHistories, setExpandedHistories] = useState<Record<string, boolean>>({});
+  const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [historyByRouteId, setHistoryByRouteId] = useState<Record<string, PublicRouteVersion[]>>({});
   const [historyLoadingByRouteId, setHistoryLoadingByRouteId] = useState<Record<string, boolean>>({});
   const [historyErrorByRouteId, setHistoryErrorByRouteId] = useState<Record<string, string>>({});
+  const [commentsByRouteId, setCommentsByRouteId] = useState<Record<string, PublicRouteComment[]>>({});
+  const [commentLoadingByRouteId, setCommentLoadingByRouteId] = useState<Record<string, boolean>>({});
+  const [commentErrorByRouteId, setCommentErrorByRouteId] = useState<Record<string, string>>({});
+  const [commentDraftByRouteId, setCommentDraftByRouteId] = useState<Record<string, string>>({});
+  const [commentSubmittingRouteId, setCommentSubmittingRouteId] = useState<string | null>(null);
+  const [expandedReports, setExpandedReports] = useState<Record<string, boolean>>({});
+  const [reportReasonByRouteId, setReportReasonByRouteId] = useState<Record<string, PublicRouteReportReasonCode>>({});
+  const [reportDraftByRouteId, setReportDraftByRouteId] = useState<Record<string, string>>({});
+  const [reportSubmittingRouteId, setReportSubmittingRouteId] = useState<string | null>(null);
+  const [catalogScopeMode, setCatalogScopeMode] = useState<'auto' | 'all' | 'watchlist'>('auto');
+  const [availableAreas, setAvailableAreas] = useState<PublicCatalogAreaSummary[]>([]);
+  const [watchedAreaIds, setWatchedAreaIds] = useState<string[]>([]);
+  const [areaSearchQuery, setAreaSearchQuery] = useState('');
+  const [updatingWatchAreaId, setUpdatingWatchAreaId] = useState<string | null>(null);
+
+  const effectiveCatalogScope = useMemo<'all' | 'watchlist'>(() => {
+    if (!accountConfigured) {
+      return 'all';
+    }
+    if (catalogScopeMode === 'all') {
+      return 'all';
+    }
+    if (catalogScopeMode === 'watchlist') {
+      return 'watchlist';
+    }
+    return accountConfigured && watchedAreaIds.length > 0 ? 'watchlist' : 'all';
+  }, [accountConfigured, catalogScopeMode, watchedAreaIds.length]);
 
   const serverFilters = useMemo<PublicCatalogFilters>(() => ({
     queryText: appliedFilters.queryText.trim() || undefined,
     type: appliedFilters.type || null,
     gradeSystem: appliedFilters.gradeSystem || null,
+    scope: effectiveCatalogScope,
     hasDescription: appliedFilters.hasDescription ? true : null,
-  }), [appliedFilters.gradeSystem, appliedFilters.hasDescription, appliedFilters.queryText, appliedFilters.type]);
+  }), [appliedFilters.gradeSystem, appliedFilters.hasDescription, appliedFilters.queryText, appliedFilters.type, effectiveCatalogScope]);
 
   const visibleItems = useMemo(() => (
     appliedFilters.undownloadedOnly
@@ -71,6 +126,17 @@ export function RouteCatalogScreen() {
   const activeFilterLabels = useMemo(() => buildAppliedFilterLabels(appliedFilters), [appliedFilters]);
   const activeFilterCount = activeFilterLabels.length;
   const draftFilterCount = useMemo(() => countActiveFilters(draftFilters), [draftFilters]);
+  const watchedAreaSet = useMemo(() => new Set(watchedAreaIds), [watchedAreaIds]);
+  const watchedAreaOptions = useMemo(() => (
+    availableAreas.filter((area) => watchedAreaSet.has(area.id))
+  ), [availableAreas, watchedAreaSet]);
+  const filteredAvailableAreas = useMemo(() => {
+    const query = areaSearchQuery.trim().toLowerCase();
+    return availableAreas
+      .filter((area) => !watchedAreaSet.has(area.id))
+      .filter((area) => !query || area.name.toLowerCase().includes(query))
+      .slice(0, query ? 24 : 16);
+  }, [areaSearchQuery, availableAreas, watchedAreaSet]);
 
   useEffect(() => {
     setExpandedAreas((current) => {
@@ -97,16 +163,20 @@ export function RouteCatalogScreen() {
   const loadCatalog = useCallback(async () => {
     setLoading(true);
     try {
-      const [catalogItems, routeIds, account] = await Promise.all([
+      const [catalogItems, routeIds, account, catalogAreas] = await Promise.all([
         fetchPublicRouteCatalog(serverFilters),
         getLocalCatalogRouteIds(),
         getSyncAccount(),
+        fetchPublicCatalogAreas(),
       ]);
+      const nextWatchedAreaIds = account.isAuthenticated ? await fetchWatchedCatalogAreaIds() : [];
 
       setItems(catalogItems);
       setLocalCatalogIds(routeIds);
       setServerUrl(account.config.server_url);
       setAccountConfigured(account.isAuthenticated);
+      setAvailableAreas(catalogAreas);
+      setWatchedAreaIds(nextWatchedAreaIds);
     } catch (error) {
       toast.show({ title: 'Katalog není dostupný', message: String(error), variant: 'error', durationMs: 5200 });
     } finally {
@@ -197,6 +267,33 @@ export function RouteCatalogScreen() {
     }
   }, [navigation, toast]);
 
+  const handleRateRoute = useCallback(async (bundle: PublicRouteBundle, rating: number) => {
+    if (!accountConfigured) {
+      toast.show({
+        title: 'Hodnocení je zamčené',
+        message: 'Pro hodnocení veřejných cest se nejdřív přihlaste ke svému sync účtu v profilu.',
+        variant: 'info',
+        durationMs: 4200,
+      });
+      return;
+    }
+
+    setRatingRouteId(bundle.id);
+    try {
+      const updatedItem = await ratePublicRoute(bundle.id, rating);
+      setItems((current) => current.map((item) => item.id === updatedItem.id ? updatedItem : item));
+      toast.show({
+        title: 'Hodnocení uložené',
+        message: `Vaše hodnocení cesty "${updatedItem.route.name}" je ${rating}/5.`,
+        variant: 'success',
+      });
+    } catch (error) {
+      toast.show({ title: 'Hodnocení se nepovedlo uložit', message: String(error), variant: 'error', durationMs: 5200 });
+    } finally {
+      setRatingRouteId(null);
+    }
+  }, [accountConfigured, toast]);
+
   const toggleArea = useCallback((key: string) => {
     setExpandedAreas((current) => ({
       ...current,
@@ -237,6 +334,151 @@ export function RouteCatalogScreen() {
     });
   }, [historyByRouteId, historyLoadingByRouteId, loadRouteHistory]);
 
+  const loadRouteComments = useCallback(async (catalogRouteId: string) => {
+    setCommentLoadingByRouteId((current) => ({ ...current, [catalogRouteId]: true }));
+    setCommentErrorByRouteId((current) => ({ ...current, [catalogRouteId]: '' }));
+    try {
+      const items = await fetchPublicRouteComments(catalogRouteId);
+      setCommentsByRouteId((current) => ({ ...current, [catalogRouteId]: items }));
+    } catch (error) {
+      setCommentErrorByRouteId((current) => ({ ...current, [catalogRouteId]: String(error) }));
+    } finally {
+      setCommentLoadingByRouteId((current) => ({ ...current, [catalogRouteId]: false }));
+    }
+  }, []);
+
+  const toggleComments = useCallback((catalogRouteId: string) => {
+    setExpandedComments((current) => {
+      const nextExpanded = !current[catalogRouteId];
+      if (nextExpanded && !commentsByRouteId[catalogRouteId] && !commentLoadingByRouteId[catalogRouteId]) {
+        void loadRouteComments(catalogRouteId);
+      }
+      return {
+        ...current,
+        [catalogRouteId]: nextExpanded,
+      };
+    });
+  }, [commentLoadingByRouteId, commentsByRouteId, loadRouteComments]);
+
+  const handleCommentDraftChange = useCallback((catalogRouteId: string, value: string) => {
+    setCommentDraftByRouteId((current) => ({ ...current, [catalogRouteId]: value }));
+  }, []);
+
+  const handleSubmitComment = useCallback(async (bundle: PublicRouteBundle) => {
+    const draft = (commentDraftByRouteId[bundle.id] || '').trim();
+    if (!draft) {
+      toast.show({
+        title: 'Komentář je prázdný',
+        message: 'Napište nejdřív text komentáře k veřejné cestě.',
+        variant: 'info',
+      });
+      return;
+    }
+    if (!accountConfigured) {
+      toast.show({
+        title: 'Komentáře jsou zamčené',
+        message: 'Pro přidání komentáře se nejdřív přihlaste ke svému sync účtu v profilu.',
+        variant: 'info',
+        durationMs: 4200,
+      });
+      return;
+    }
+
+    setCommentSubmittingRouteId(bundle.id);
+    try {
+      const created = await createPublicRouteComment(bundle.id, draft);
+      setCommentsByRouteId((current) => ({
+        ...current,
+        [bundle.id]: [created, ...(current[bundle.id] || [])],
+      }));
+      setCommentDraftByRouteId((current) => ({ ...current, [bundle.id]: '' }));
+      setExpandedComments((current) => ({ ...current, [bundle.id]: true }));
+      toast.show({
+        title: 'Komentář uložený',
+        message: `Komentář k cestě "${bundle.route.name}" je zveřejněný.`,
+        variant: 'success',
+      });
+    } catch (error) {
+      toast.show({ title: 'Komentář se nepovedlo uložit', message: String(error), variant: 'error', durationMs: 5200 });
+    } finally {
+      setCommentSubmittingRouteId(null);
+    }
+  }, [accountConfigured, commentDraftByRouteId, toast]);
+
+  const toggleReport = useCallback((catalogRouteId: string) => {
+    setExpandedReports((current) => ({
+      ...current,
+      [catalogRouteId]: !current[catalogRouteId],
+    }));
+  }, []);
+
+  const handleReportReasonChange = useCallback((catalogRouteId: string, reasonCode: PublicRouteReportReasonCode) => {
+    setReportReasonByRouteId((current) => ({ ...current, [catalogRouteId]: reasonCode }));
+  }, []);
+
+  const handleReportDraftChange = useCallback((catalogRouteId: string, value: string) => {
+    setReportDraftByRouteId((current) => ({ ...current, [catalogRouteId]: value }));
+  }, []);
+
+  const handleSubmitReport = useCallback(async (bundle: PublicRouteBundle) => {
+    if (!accountConfigured) {
+      toast.show({
+        title: 'Nahlášení je zamčené',
+        message: 'Pro nahlášení problému se nejdřív přihlaste ke svému sync účtu v profilu.',
+        variant: 'info',
+        durationMs: 4200,
+      });
+      return;
+    }
+
+    const reasonCode = reportReasonByRouteId[bundle.id] || 'incorrect';
+    const comment = reportDraftByRouteId[bundle.id] || '';
+    setReportSubmittingRouteId(bundle.id);
+    try {
+      await createPublicRouteReport(bundle.id, reasonCode, comment);
+      setReportDraftByRouteId((current) => ({ ...current, [bundle.id]: '' }));
+      setExpandedReports((current) => ({ ...current, [bundle.id]: false }));
+      toast.show({
+        title: 'Nahlášení uložené',
+        message: `Problém u cesty "${bundle.route.name}" jsme poslali do review.`,
+        variant: 'success',
+        durationMs: 5200,
+      });
+    } catch (error) {
+      toast.show({ title: 'Nahlášení se nepovedlo uložit', message: String(error), variant: 'error', durationMs: 5200 });
+    } finally {
+      setReportSubmittingRouteId(null);
+    }
+  }, [accountConfigured, reportDraftByRouteId, reportReasonByRouteId, toast]);
+
+  const handleToggleWatchedArea = useCallback(async (area: PublicCatalogAreaSummary) => {
+    if (!accountConfigured) {
+      toast.show({
+        title: 'Sledované oblasti jsou zamčené',
+        message: 'Pro výběr sledovaných oblastí se nejdřív přihlaste ke svému sync účtu v profilu.',
+        variant: 'info',
+        durationMs: 4200,
+      });
+      return;
+    }
+
+    setUpdatingWatchAreaId(area.id);
+    try {
+      if (watchedAreaSet.has(area.id)) {
+        await unwatchPublicCatalogArea(area.id);
+        setWatchedAreaIds((current) => current.filter((item) => item !== area.id));
+      } else {
+        await watchPublicCatalogArea(area.id);
+        setWatchedAreaIds((current) => Array.from(new Set([...current, area.id])));
+      }
+      await loadCatalog();
+    } catch (error) {
+      toast.show({ title: 'Oblasti se nepovedlo uložit', message: String(error), variant: 'error', durationMs: 5200 });
+    } finally {
+      setUpdatingWatchAreaId(null);
+    }
+  }, [accountConfigured, loadCatalog, toast, watchedAreaSet]);
+
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -246,12 +488,16 @@ export function RouteCatalogScreen() {
             Veřejné trasy ze sync serveru můžete nově filtrovat podle typu, systému obtížnosti a kvality
             popisu. Katalog zůstává seskupený podle oblastí a míst, takže se v něm dá rychleji orientovat
             i při větším objemu dat. Nově si z něj můžete rovnou založit pracovní kopii veřejné trasy a
-            poslat později návrh její aktualizace. U jednotlivých tras je navíc vidět historie změn a
-            retired stav, pokud už cesta není dál dostupná.
+            poslat později návrh její aktualizace. U jednotlivých tras je navíc vidět historie změn,
+            retired stav a nové signály kvality, podle kterých rychle poznáte důvěryhodnější nebo naopak
+            dlouho nekontrolované záznamy.
           </Text>
           <Text style={styles.heroMeta}>Server: {serverUrl || 'nenastaven'}</Text>
           <Text style={styles.heroMeta}>
             Sync účet: {accountConfigured ? 'přihlášený' : 'zatím nepřihlášený'}
+          </Text>
+          <Text style={styles.heroMeta}>
+            Režim katalogu: {effectiveCatalogScope === 'watchlist' ? 'moje oblasti' : 'všechny oblasti'}
           </Text>
         </View>
 
@@ -274,9 +520,78 @@ export function RouteCatalogScreen() {
               onSubmitEditing={handleApplyFilters}
             />
             <TouchableOpacity style={styles.searchButton} onPress={handleApplyFilters}>
-              <Text style={styles.searchButtonText}>Použít</Text>
-            </TouchableOpacity>
+            <Text style={styles.searchButtonText}>Použít</Text>
+          </TouchableOpacity>
           </View>
+
+          <Text style={styles.filterGroupLabel}>Rozsah katalogu</Text>
+          <View style={styles.filterChipRow}>
+            <FilterChip
+              label="Moje oblasti"
+              active={effectiveCatalogScope === 'watchlist'}
+              onPress={() => setCatalogScopeMode('watchlist')}
+              styles={styles}
+            />
+            <FilterChip
+              label="Vše"
+              active={effectiveCatalogScope === 'all'}
+              onPress={() => setCatalogScopeMode('all')}
+              styles={styles}
+            />
+            <FilterChip
+              label="Auto"
+              active={catalogScopeMode === 'auto'}
+              onPress={() => setCatalogScopeMode('auto')}
+              styles={styles}
+            />
+          </View>
+          <Text style={styles.watchlistHint}>
+            {accountConfigured
+              ? watchedAreaIds.length > 0
+                ? `Sledujete ${watchedAreaIds.length} ${watchedAreaIds.length === 1 ? 'oblast' : watchedAreaIds.length < 5 ? 'oblasti' : 'oblastí'}.`
+                : 'Zatím nesledujete žádnou oblast. Katalog proto běží přes všechny oblasti.'
+              : 'Sledované oblasti se ukládají k vašemu sync účtu.'}
+          </Text>
+
+          <Text style={styles.filterGroupLabel}>Sledované oblasti</Text>
+          {watchedAreaOptions.length > 0 ? (
+            <View style={styles.filterChipRow}>
+              {watchedAreaOptions.map((area) => (
+                <FilterChip
+                  key={`watched-${area.id}`}
+                  label={updatingWatchAreaId === area.id ? `Ukládám ${area.name}...` : `${area.name} · ${area.routeCount}`}
+                  active
+                  onPress={() => void handleToggleWatchedArea(area)}
+                  styles={styles}
+                />
+              ))}
+            </View>
+          ) : (
+            <Text style={styles.watchlistHint}>Žádná sledovaná oblast. Vyberte si ji níže.</Text>
+          )}
+
+          <TextInput
+            style={styles.searchInput}
+            value={areaSearchQuery}
+            onChangeText={setAreaSearchQuery}
+            placeholder="Přidat oblast do watchlistu..."
+            placeholderTextColor={colors.textMuted}
+          />
+          {filteredAvailableAreas.length > 0 ? (
+            <View style={styles.filterChipRow}>
+              {filteredAvailableAreas.map((area) => (
+                <FilterChip
+                  key={`available-${area.id}`}
+                  label={updatingWatchAreaId === area.id ? `Ukládám ${area.name}...` : `${area.name} · ${area.routeCount}`}
+                  active={false}
+                  onPress={() => void handleToggleWatchedArea(area)}
+                  styles={styles}
+                />
+              ))}
+            </View>
+          ) : areaSearchQuery.trim() ? (
+            <Text style={styles.watchlistHint}>Žádná oblast tomuhle hledání neodpovídá.</Text>
+          ) : null}
 
           <Text style={styles.filterGroupLabel}>Typ cesty</Text>
           <View style={styles.filterChipRow}>
@@ -388,7 +703,11 @@ export function RouteCatalogScreen() {
           </View>
         ) : visibleItems.length === 0 ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyStateText}>V katalogu teď nic neodpovídá hledání nebo aktivním filtrům.</Text>
+            <Text style={styles.emptyStateText}>
+              {effectiveCatalogScope === 'watchlist' && watchedAreaIds.length === 0
+                ? 'Nejdřív si vyberte sledované oblasti. Pak se katalog zúží jen na ně.'
+                : 'V katalogu teď nic neodpovídá hledání nebo aktivním filtrům.'}
+            </Text>
           </View>
         ) : (
           groupedAreas.map((section) => (
@@ -433,6 +752,22 @@ export function RouteCatalogScreen() {
                             const historyItems = historyByRouteId[bundle.id] || [];
                             const historyLoading = historyLoadingByRouteId[bundle.id] === true;
                             const historyError = historyErrorByRouteId[bundle.id] || '';
+                            const averageRating = bundle.rating_summary.average_rating;
+                            const ratingCount = bundle.rating_summary.rating_count;
+                            const myRating = bundle.rating_summary.my_rating;
+                            const ratingBusy = ratingRouteId === bundle.id;
+                            const commentsExpanded = expandedComments[bundle.id] === true;
+                            const comments = commentsByRouteId[bundle.id] || [];
+                            const commentsLoading = commentLoadingByRouteId[bundle.id] === true;
+                            const commentsError = commentErrorByRouteId[bundle.id] || '';
+                            const commentDraft = commentDraftByRouteId[bundle.id] || '';
+                            const commentSubmitting = commentSubmittingRouteId === bundle.id;
+                            const reportExpanded = expandedReports[bundle.id] === true;
+                            const reportReason = reportReasonByRouteId[bundle.id] || 'incorrect';
+                            const reportDraft = reportDraftByRouteId[bundle.id] || '';
+                            const reportSubmitting = reportSubmittingRouteId === bundle.id;
+                            const qualityBadges = buildRouteQualityBadges(bundle.quality);
+                            const qualitySummary = buildRouteQualitySummary(bundle.quality);
                             const contributorChips = [
                               bundle.route.author_name ? `Autor: ${bundle.route.author_name}` : null,
                               bundle.route.uploaded_by_name ? `Nahrál: ${bundle.route.uploaded_by_name}` : null,
@@ -478,11 +813,65 @@ export function RouteCatalogScreen() {
                                       </Text>
                                     </View>
                                   ) : null}
+                                  {qualityBadges.map((badge) => (
+                                    <View
+                                      key={`${bundle.id}-${badge.label}`}
+                                      style={[
+                                        styles.routeInfoBadge,
+                                        badge.tone === 'success'
+                                          ? styles.routeInfoBadgeSuccess
+                                          : badge.tone === 'warning'
+                                            ? styles.routeInfoBadgeWarning
+                                            : styles.routeInfoBadgePrimary,
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.routeInfoBadgeText,
+                                          badge.tone === 'success'
+                                            ? styles.routeInfoBadgeSuccessText
+                                            : badge.tone === 'warning'
+                                              ? styles.routeInfoBadgeWarningText
+                                              : styles.routeInfoBadgePrimaryText,
+                                        ]}
+                                      >
+                                        {badge.label}
+                                      </Text>
+                                    </View>
+                                  ))}
                                 </View>
 
                                 <Text style={styles.cardType}>
                                   {bundle.route.type} · {bundle.route.grade_system || 'bez systému'}
                                 </Text>
+                                <View style={styles.communityRatingBlock}>
+                                  <View style={styles.communityRatingHeader}>
+                                    <Text style={styles.communityRatingTitle}>Hodnocení cesty</Text>
+                                    <Text style={styles.communityRatingMeta}>
+                                      {formatCommunityRatingMeta(averageRating, ratingCount)}
+                                    </Text>
+                                  </View>
+                                  <View style={styles.communityRatingStarsRow}>
+                                    <StarRating
+                                      rating={myRating ?? 0}
+                                      onRate={ratingBusy ? undefined : (nextRating) => void handleRateRoute(bundle, nextRating)}
+                                      size={22}
+                                      readonly={!accountConfigured || ratingBusy}
+                                    />
+                                    <Text style={styles.communityRatingHint}>
+                                      {ratingBusy
+                                        ? 'Ukládám…'
+                                        : myRating
+                                          ? `Vaše hodnocení: ${myRating}/5`
+                                          : accountConfigured
+                                            ? 'Ohodnoťte samotnou cestu'
+                                            : 'Přihlaste se pro hlasování'}
+                                    </Text>
+                                  </View>
+                                </View>
+                                {qualitySummary ? (
+                                  <Text style={styles.qualitySummaryText}>{qualitySummary}</Text>
+                                ) : null}
                                 {retired ? (
                                   <Text style={styles.retiredNotice}>
                                     Tato veřejná cesta je označená jako retired. Může jít o linku, která už na stěně
@@ -510,6 +899,26 @@ export function RouteCatalogScreen() {
                                 >
                                   <Text style={styles.historyButtonText}>
                                     {historyExpanded ? 'Skrýt historii změn' : 'Historie změn'}
+                                  </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                  style={styles.commentsButton}
+                                  onPress={() => toggleComments(bundle.id)}
+                                  activeOpacity={0.85}
+                                >
+                                  <Text style={styles.commentsButtonText}>
+                                    {commentsExpanded ? 'Skrýt komentáře' : 'Komentáře k cestě'}
+                                  </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                  style={styles.reportButton}
+                                  onPress={() => toggleReport(bundle.id)}
+                                  activeOpacity={0.85}
+                                >
+                                  <Text style={styles.reportButtonText}>
+                                    {reportExpanded ? 'Skrýt nahlášení' : 'Nahlásit problém'}
                                   </Text>
                                 </TouchableOpacity>
 
@@ -556,6 +965,128 @@ export function RouteCatalogScreen() {
                                         );
                                       })
                                     )}
+                                  </View>
+                                ) : null}
+
+                                {commentsExpanded ? (
+                                  <View style={styles.commentsPanel}>
+                                    {commentsLoading ? (
+                                      <Text style={styles.commentInfoText}>Načítám komentáře...</Text>
+                                    ) : commentsError ? (
+                                      <Text style={styles.commentErrorText}>{commentsError}</Text>
+                                    ) : comments.length === 0 ? (
+                                      <Text style={styles.commentInfoText}>Zatím tu není žádný komentář.</Text>
+                                    ) : (
+                                      comments.map((comment) => (
+                                        <View key={comment.id} style={styles.commentEntry}>
+                                          <View style={styles.commentHeader}>
+                                            <Text style={styles.commentAuthor}>
+                                              {comment.username}
+                                              {comment.verificationStatus === 'verified' ? ' · ověřený publisher' : ''}
+                                            </Text>
+                                            <Text style={styles.commentMeta}>
+                                              {comment.createdAt ? formatCatalogTimestamp(comment.createdAt) : 'teď'}
+                                            </Text>
+                                          </View>
+                                          <Text style={styles.commentBody}>{comment.comment}</Text>
+                                        </View>
+                                      ))
+                                    )}
+
+                                    <View style={styles.commentComposer}>
+                                      <TextInput
+                                        style={styles.commentInput}
+                                        value={commentDraft}
+                                        onChangeText={(value) => handleCommentDraftChange(bundle.id, value)}
+                                        placeholder={
+                                          accountConfigured
+                                            ? 'Napište komentář k samotné cestě...'
+                                            : 'Pro komentování se přihlaste ke svému sync účtu'
+                                        }
+                                        placeholderTextColor={colors.textMuted}
+                                        multiline
+                                        editable={accountConfigured && !commentSubmitting}
+                                      />
+                                      <TouchableOpacity
+                                        style={[
+                                          styles.commentSubmitButton,
+                                          (!accountConfigured || commentSubmitting) && styles.actionButtonSecondaryDisabled,
+                                        ]}
+                                        disabled={!accountConfigured || commentSubmitting}
+                                        onPress={() => handleSubmitComment(bundle)}
+                                      >
+                                        <Text
+                                          style={[
+                                            styles.commentSubmitButtonText,
+                                            (!accountConfigured || commentSubmitting) && styles.actionButtonTextDisabled,
+                                          ]}
+                                        >
+                                          {commentSubmitting ? 'Ukládám...' : 'Přidat komentář'}
+                                        </Text>
+                                      </TouchableOpacity>
+                                    </View>
+                                  </View>
+                                ) : null}
+
+                                {reportExpanded ? (
+                                  <View style={styles.reportPanel}>
+                                    <Text style={styles.reportTitle}>Nahlášení problému u veřejné cesty</Text>
+                                    <Text style={styles.reportHint}>
+                                      Tenhle tok je určený pro chybné, duplicitní nebo nevhodné veřejné záznamy.
+                                    </Text>
+                                    <View style={styles.reportReasonRow}>
+                                      {REPORT_REASON_OPTIONS.map((option) => (
+                                        <TouchableOpacity
+                                          key={`${bundle.id}-${option.value}`}
+                                          style={[
+                                            styles.reportReasonChip,
+                                            reportReason === option.value && styles.reportReasonChipActive,
+                                          ]}
+                                          onPress={() => handleReportReasonChange(bundle.id, option.value)}
+                                          activeOpacity={0.85}
+                                          disabled={reportSubmitting}
+                                        >
+                                          <Text
+                                            style={[
+                                              styles.reportReasonChipText,
+                                              reportReason === option.value && styles.reportReasonChipTextActive,
+                                            ]}
+                                          >
+                                            {option.label}
+                                          </Text>
+                                        </TouchableOpacity>
+                                      ))}
+                                    </View>
+                                    <TextInput
+                                      style={styles.reportInput}
+                                      value={reportDraft}
+                                      onChangeText={(value) => handleReportDraftChange(bundle.id, value)}
+                                      placeholder={
+                                        accountConfigured
+                                          ? 'Volitelně doplňte detail, co je špatně...'
+                                          : 'Pro nahlášení se přihlaste ke svému sync účtu'
+                                      }
+                                      placeholderTextColor={colors.textMuted}
+                                      multiline
+                                      editable={accountConfigured && !reportSubmitting}
+                                    />
+                                    <TouchableOpacity
+                                      style={[
+                                        styles.reportSubmitButton,
+                                        (!accountConfigured || reportSubmitting) && styles.actionButtonSecondaryDisabled,
+                                      ]}
+                                      disabled={!accountConfigured || reportSubmitting}
+                                      onPress={() => handleSubmitReport(bundle)}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.reportSubmitButtonText,
+                                          (!accountConfigured || reportSubmitting) && styles.actionButtonTextDisabled,
+                                        ]}
+                                      >
+                                        {reportSubmitting ? 'Odesílám...' : 'Odeslat nahlášení'}
+                                      </Text>
+                                    </TouchableOpacity>
                                   </View>
                                 ) : null}
 
@@ -809,6 +1340,84 @@ function formatCatalogTimestamp(value: string): string {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('cs-CZ');
 }
 
+function buildRouteQualityBadges(quality: PublicRouteQualityMetadata): Array<{
+  label: string;
+  tone: 'success' | 'warning' | 'primary';
+}> {
+  const badges: Array<{ label: string; tone: 'success' | 'warning' | 'primary' }> = [];
+  const lastCheckAgeDays = calculateAgeInDays(quality.last_quality_check_at);
+
+  if (quality.community_confirmation_count >= 1) {
+    badges.push({ label: 'Potvrzeno komunitou', tone: 'success' });
+  }
+  if (quality.publisher_verification_status === 'verified') {
+    badges.push({ label: 'Ověřený publisher', tone: 'primary' });
+  }
+  if (lastCheckAgeDays !== null && lastCheckAgeDays <= 120) {
+    badges.push({ label: 'Nedávno upraveno', tone: 'success' });
+  }
+  if (
+    badges.length === 0 ||
+    lastCheckAgeDays === null ||
+    lastCheckAgeDays > 365
+  ) {
+    badges.push({ label: 'Potřebuje kontrolu', tone: 'warning' });
+  }
+
+  return badges;
+}
+
+function buildRouteQualitySummary(quality: PublicRouteQualityMetadata): string {
+  const parts: string[] = [];
+
+  if (quality.community_confirmation_count > 0) {
+    parts.push(
+      quality.community_confirmation_count === 1
+        ? '1 schválená komunitní úprava'
+        : `${quality.community_confirmation_count} schválené komunitní úpravy`
+    );
+  } else if (quality.approved_edit_count > 0) {
+    parts.push(
+      quality.approved_edit_count === 1
+        ? '1 schválená katalogová úprava'
+        : `${quality.approved_edit_count} schválené katalogové úpravy`
+    );
+  }
+
+  if (quality.last_quality_check_at) {
+    parts.push(`poslední kontrola ${formatCatalogDateOnly(quality.last_quality_check_at)}`);
+  }
+
+  return parts.join(' · ');
+}
+
+function formatCommunityRatingMeta(averageRating: number | null, ratingCount: number): string {
+  if (averageRating === null || ratingCount <= 0) {
+    return 'Zatím bez hlasů';
+  }
+
+  const formattedAverage = Number.isInteger(averageRating) ? String(averageRating) : averageRating.toFixed(1);
+  return `${formattedAverage}/5 · ${ratingCount} ${ratingCount === 1 ? 'hlas' : ratingCount < 5 ? 'hlasy' : 'hlasů'}`;
+}
+
+function calculateAgeInDays(value: string | null): number | null {
+  if (!value) {
+    return null;
+  }
+
+  const timestamp = new Date(value).getTime();
+  if (Number.isNaN(timestamp)) {
+    return null;
+  }
+
+  return Math.floor((Date.now() - timestamp) / (24 * 60 * 60 * 1000));
+}
+
+function formatCatalogDateOnly(value: string): string {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString('cs-CZ');
+}
+
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
   container: {
@@ -914,6 +1523,13 @@ function createStyles(colors: AppColors) {
     flexWrap: 'wrap',
     gap: 8,
     marginBottom: 14,
+  },
+  watchlistHint: {
+    marginTop: -2,
+    marginBottom: 12,
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.textMuted,
   },
   filterChip: {
     paddingHorizontal: 14,
@@ -1181,6 +1797,18 @@ function createStyles(colors: AppColors) {
     backgroundColor: colors.surfaceMuted,
     borderColor: colors.danger,
   },
+  routeInfoBadgeSuccess: {
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.success,
+  },
+  routeInfoBadgeWarning: {
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.warning,
+  },
+  routeInfoBadgePrimary: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+  },
   routeInfoBadgeText: {
     fontSize: 11,
     fontWeight: '700',
@@ -1189,11 +1817,64 @@ function createStyles(colors: AppColors) {
   routeInfoBadgeRetiredText: {
     color: colors.danger,
   },
+  routeInfoBadgeSuccessText: {
+    color: colors.success,
+  },
+  routeInfoBadgeWarningText: {
+    color: colors.warning,
+  },
+  routeInfoBadgePrimaryText: {
+    color: colors.primaryDark,
+  },
   cardType: {
     marginTop: 10,
     fontSize: 12,
     color: colors.primaryDark,
     textTransform: 'capitalize',
+  },
+  qualitySummaryText: {
+    marginTop: 6,
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.textMuted,
+  },
+  communityRatingBlock: {
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  communityRatingHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+    alignItems: 'center',
+  },
+  communityRatingTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  communityRatingMeta: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  communityRatingStarsRow: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  communityRatingHint: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 11,
+    color: colors.textMuted,
   },
   retiredNotice: {
     marginTop: 8,
@@ -1227,6 +1908,36 @@ function createStyles(colors: AppColors) {
     fontSize: 12,
     fontWeight: '700',
     color: colors.primaryDark,
+  },
+  commentsButton: {
+    marginTop: 10,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.primary,
+  },
+  commentsButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primaryDark,
+  },
+  reportButton: {
+    marginTop: 10,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.danger,
+  },
+  reportButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.danger,
   },
   historyPanel: {
     marginTop: 12,
@@ -1271,6 +1982,145 @@ function createStyles(colors: AppColors) {
   historyErrorText: {
     fontSize: 12,
     color: colors.warning,
+  },
+  commentsPanel: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 10,
+  },
+  commentEntry: {
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  commentHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  commentAuthor: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  commentMeta: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  commentBody: {
+    marginTop: 6,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.text,
+  },
+  commentInfoText: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  commentErrorText: {
+    fontSize: 12,
+    color: colors.warning,
+  },
+  commentComposer: {
+    marginTop: 4,
+    gap: 8,
+  },
+  commentInput: {
+    minHeight: 82,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: colors.text,
+    textAlignVertical: 'top',
+  },
+  commentSubmitButton: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+  },
+  commentSubmitButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textOnDark,
+  },
+  reportPanel: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    gap: 10,
+  },
+  reportTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  reportHint: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.textMuted,
+  },
+  reportReasonRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  reportReasonChip: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  reportReasonChipActive: {
+    borderColor: colors.danger,
+    backgroundColor: colors.surfaceMuted,
+  },
+  reportReasonChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textMuted,
+  },
+  reportReasonChipTextActive: {
+    color: colors.danger,
+  },
+  reportInput: {
+    minHeight: 82,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: colors.text,
+    textAlignVertical: 'top',
+  },
+  reportSubmitButton: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.danger,
+  },
+  reportSubmitButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textOnDark,
   },
   metaPillRow: {
     flexDirection: 'row',

@@ -231,10 +231,62 @@ export interface ModerationNotification {
   read_at: string | null;
 }
 
+export interface PublicRouteQualityMetadata {
+  approved_edit_count: number;
+  community_confirmation_count: number;
+  last_quality_check_at: string | null;
+  publisher_verification_status: VerificationStatus;
+  publisher_verified_at: string | null;
+}
+
+export interface PublicRouteRatingSummary {
+  average_rating: number | null;
+  rating_count: number;
+  my_rating: number | null;
+}
+
+export interface PublicRouteComment {
+  id: string;
+  catalogRouteId: string;
+  userId: string;
+  username: string;
+  comment: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  verificationStatus: VerificationStatus;
+  verifiedAt: string | null;
+}
+
+export interface PublicCatalogAreaSummary {
+  id: string;
+  name: string;
+  type: RouteType;
+  routeCount: number;
+}
+
+export type PublicRouteReportReasonCode = 'incorrect' | 'unsafe' | 'duplicate' | 'closed' | 'other';
+export type PublicRouteReportStatus = 'open' | 'reviewing' | 'resolved' | 'rejected';
+
+export interface PublicRouteReport {
+  id: string;
+  catalogRouteId: string;
+  reporterUserId: string;
+  reasonCode: PublicRouteReportReasonCode;
+  comment: string | null;
+  status: PublicRouteReportStatus;
+  createdAt: string | null;
+  updatedAt: string | null;
+  resolvedAt: string | null;
+  resolvedByAdminId: string | null;
+  resolutionNote: string | null;
+}
+
 export interface PublicRouteBundle {
   id: string;
   source: string;
   source_url: string | null;
+  rating_summary: PublicRouteRatingSummary;
+  quality: PublicRouteQualityMetadata;
   area: Area | null;
   crag: Crag | null;
   sector: Sector | null;

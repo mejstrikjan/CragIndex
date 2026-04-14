@@ -1,4 +1,13 @@
-import { ClimbingRoute, GradeSystem, PublicRouteBundle, RouteType } from '../types';
+import {
+  ClimbingRoute,
+  GradeSystem,
+  PublicCatalogAreaSummary,
+  PublicRouteBundle,
+  PublicRouteComment,
+  PublicRouteReport,
+  PublicRouteReportReasonCode,
+  RouteType,
+} from '../types';
 import {
   applyPullChanges,
   buildPendingSyncPayload,
@@ -32,6 +41,30 @@ interface CatalogResponse {
   items: PublicRouteBundle[];
 }
 
+interface CatalogAreaResponse {
+  items?: PublicCatalogAreaSummary[];
+}
+
+interface CatalogWatchAreasResponse {
+  areaIds?: string[];
+}
+
+interface CatalogRouteRatingResponse {
+  item: PublicRouteBundle;
+}
+
+interface CatalogRouteCommentsResponse {
+  items: PublicRouteComment[];
+}
+
+interface CatalogRouteCommentResponse {
+  item: PublicRouteComment;
+}
+
+interface CatalogRouteReportResponse {
+  item: PublicRouteReport;
+}
+
 interface CatalogHistoryResponse {
   items: PublicRouteVersion[];
 }
@@ -40,6 +73,7 @@ export interface PublicCatalogFilters {
   queryText?: string;
   type?: RouteType | null;
   gradeSystem?: GradeSystem | null;
+  scope?: 'all' | 'watchlist';
   hasDescription?: boolean | null;
   minGradeIndex?: number | null;
   maxGradeIndex?: number | null;
@@ -199,6 +233,7 @@ export async function fetchPublicRouteCatalog(filters: PublicCatalogFilters = {}
   const account = await getSyncAccount();
   const serverUrl = normalizeServerUrl(account.config.server_url);
   const params = new URLSearchParams();
+  const headers: HeadersInit = {};
 
   if (filters.queryText?.trim()) {
     params.set('q', filters.queryText.trim());
@@ -208,6 +243,9 @@ export async function fetchPublicRouteCatalog(filters: PublicCatalogFilters = {}
   }
   if (filters.gradeSystem) {
     params.set('grade_system', filters.gradeSystem);
+  }
+  if (filters.scope === 'watchlist') {
+    params.set('scope', 'watchlist');
   }
   if (filters.hasDescription === true) {
     params.set('has_description', '1');
@@ -222,8 +260,189 @@ export async function fetchPublicRouteCatalog(filters: PublicCatalogFilters = {}
   }
 
   const url = `${serverUrl}/catalog/routes${params.size > 0 ? `?${params.toString()}` : ''}`;
-  const response = await fetchJson<CatalogResponse>(url);
+  if (account.isAuthenticated && account.config.auth_token) {
+    headers.Authorization = `Bearer ${account.config.auth_token}`;
+  }
+  const response = await fetchJson<CatalogResponse>(url, Object.keys(headers).length > 0 ? { headers } : undefined);
   return response.items ?? [];
+}
+
+export async function fetchPublicCatalogAreas(): Promise<PublicCatalogAreaSummary[]> {
+  const account = await getSyncAccount();
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogAreaResponse>(`${serverUrl}/catalog/areas`);
+  return Array.isArray(response.items) ? response.items : [];
+}
+
+export async function fetchWatchedCatalogAreaIds(): Promise<string[]> {
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    return [];
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogWatchAreasResponse>(
+    `${serverUrl}/catalog/watch-areas`,
+    {
+      headers: {
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+    }
+  );
+  return Array.isArray(response.areaIds) ? response.areaIds : [];
+}
+
+export async function watchPublicCatalogArea(areaId: string): Promise<void> {
+  if (!areaId.trim()) {
+    throw new Error('Chybí ID oblasti.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  await fetchJson(
+    `${serverUrl}/catalog/watch-areas`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+      body: JSON.stringify({ areaId }),
+    }
+  );
+}
+
+export async function unwatchPublicCatalogArea(areaId: string): Promise<void> {
+  if (!areaId.trim()) {
+    throw new Error('Chybí ID oblasti.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  await fetchJson(
+    `${serverUrl}/catalog/watch-areas/${encodeURIComponent(areaId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+    }
+  );
+}
+
+export async function ratePublicRoute(catalogRouteId: string, rating: number): Promise<PublicRouteBundle> {
+  if (!catalogRouteId.trim()) {
+    throw new Error('Chybí ID veřejné cesty.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogRouteRatingResponse>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}/rating`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+      body: JSON.stringify({ rating }),
+    }
+  );
+
+  if (!response.item) {
+    throw new Error('Server nevrátil aktualizovanou veřejnou cestu.');
+  }
+
+  return response.item;
+}
+
+export async function fetchPublicRouteComments(catalogRouteId: string): Promise<PublicRouteComment[]> {
+  if (!catalogRouteId.trim()) {
+    return [];
+  }
+
+  const account = await getSyncAccount();
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogRouteCommentsResponse>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}/comments`
+  );
+  return Array.isArray(response.items) ? response.items : [];
+}
+
+export async function createPublicRouteComment(catalogRouteId: string, comment: string): Promise<PublicRouteComment> {
+  if (!catalogRouteId.trim()) {
+    throw new Error('Chybí ID veřejné cesty.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogRouteCommentResponse>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}/comments`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+      body: JSON.stringify({ comment }),
+    }
+  );
+
+  if (!response.item) {
+    throw new Error('Server nevrátil uložený komentář.');
+  }
+
+  return response.item;
+}
+
+export async function createPublicRouteReport(
+  catalogRouteId: string,
+  reasonCode: PublicRouteReportReasonCode,
+  comment: string
+): Promise<PublicRouteReport> {
+  if (!catalogRouteId.trim()) {
+    throw new Error('Chybí ID veřejné cesty.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogRouteReportResponse>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}/report`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+      body: JSON.stringify({ reasonCode, comment }),
+    }
+  );
+
+  if (!response.item) {
+    throw new Error('Server nevrátil uložené nahlášení.');
+  }
+
+  return response.item;
 }
 
 export async function fetchPublicRouteHistory(catalogRouteId: string, limit = 12): Promise<PublicRouteVersion[]> {
@@ -341,6 +560,8 @@ async function getPublishAccountContext(): Promise<{
   userId: string;
   username: string;
   email: string;
+  verificationStatus: 'unverified' | 'verified';
+  verifiedAt: string | null;
   serverUrl: string;
   authToken: string;
 }> {
@@ -354,6 +575,8 @@ async function getPublishAccountContext(): Promise<{
     userId: account.profile.id,
     username: account.profile.username,
     email: account.profile.email,
+    verificationStatus: account.profile.verification_status,
+    verifiedAt: account.profile.verified_at,
     serverUrl,
     authToken: account.config.auth_token,
   };
@@ -365,6 +588,8 @@ async function publishLoadedRouteToCatalog(
     userId: string;
     username: string;
     email: string;
+    verificationStatus: 'unverified' | 'verified';
+    verifiedAt: string | null;
     serverUrl: string;
     authToken: string;
   },
@@ -400,6 +625,18 @@ async function publishLoadedRouteToCatalog(
           id: `published-${route.id}`,
           source: 'ClimbApp',
           source_url: '',
+          quality: {
+            approved_edit_count: 0,
+            community_confirmation_count: 0,
+            last_quality_check_at: route.updated_at,
+            publisher_verification_status: accountContext.verificationStatus,
+            publisher_verified_at: accountContext.verifiedAt,
+          },
+          rating_summary: {
+            average_rating: route.rating > 0 ? route.rating : null,
+            rating_count: route.rating > 0 ? 1 : 0,
+            my_rating: route.rating > 0 ? route.rating : null,
+          },
           area: {
             ...area,
             favorite: false,
