@@ -68,6 +68,25 @@ const {
   readStoreSnapshot,
   upsertAccount,
 } = require('./store');
+const {
+  NotificationError,
+  deleteAllNotifications,
+  deleteNotification,
+  getNotificationPreferences,
+  getUnreadCount,
+  listNotifications,
+  markAllAsRead,
+  markAsRead,
+  updateNotificationPreferences,
+} = require('./notifications');
+const {
+  WatchlistError,
+  addToWatchlist,
+  getWatchlistFeed,
+  listWatchlistItems,
+  listWatchlistItemsByType,
+  removeFromWatchlist,
+} = require('./watchlist');
 
 const ADMIN_DIR = path.join(__dirname, 'admin');
 const ADMIN_FILES = {
@@ -447,6 +466,122 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 200, {
         account,
       });
+      return;
+    }
+
+    // Notifications API
+    if (request.method === 'GET' && requestUrl.pathname === '/notifications') {
+      const auth = requireUserAuth(userSession);
+      const unreadOnly = requestUrl.searchParams.get('unread_only') === '1';
+      const limit = parseInt(requestUrl.searchParams.get('limit') || '50', 10);
+      const offset = parseInt(requestUrl.searchParams.get('offset') || '0', 10);
+      sendJson(response, 200, {
+        items: await listNotifications(auth.user.userId, { limit, offset, unreadOnly }),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/notifications/unread-count') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, {
+        count: await getUnreadCount(auth.user.userId),
+      });
+      return;
+    }
+
+    if (request.method === 'PATCH' && requestUrl.pathname === '/notifications/read-all') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, await markAllAsRead(auth.user.userId));
+      return;
+    }
+
+    if (request.method === 'PATCH' && requestUrl.pathname.startsWith('/notifications/') && requestUrl.pathname.endsWith('/read')) {
+      const auth = requireUserAuth(userSession);
+      const notificationId = decodeURIComponent(
+        requestUrl.pathname.replace('/notifications/', '').replace('/read', '')
+      );
+      sendJson(response, 200, {
+        item: await markAsRead(auth.user.userId, notificationId),
+      });
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname === '/notifications') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, await deleteAllNotifications(auth.user.userId));
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/notifications/')) {
+      const auth = requireUserAuth(userSession);
+      const notificationId = decodeURIComponent(requestUrl.pathname.replace('/notifications/', ''));
+      sendJson(response, 200, await deleteNotification(auth.user.userId, notificationId));
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/notification-preferences') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, {
+        preferences: await getNotificationPreferences(auth.user.userId),
+      });
+      return;
+    }
+
+    if (request.method === 'PATCH' && requestUrl.pathname === '/notification-preferences') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        preferences: await updateNotificationPreferences(auth.user.userId, body),
+      });
+      return;
+    }
+
+    // Extended Watchlist API
+    if (request.method === 'GET' && requestUrl.pathname === '/watchlist') {
+      const auth = requireUserAuth(userSession);
+      const entityType = requestUrl.searchParams.get('type');
+      const items = entityType
+        ? await listWatchlistItemsByType(auth.user.userId, entityType)
+        : await listWatchlistItems(auth.user.userId);
+      sendJson(response, 200, { items });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/watchlist/feed') {
+      const auth = requireUserAuth(userSession);
+      const limit = parseInt(requestUrl.searchParams.get('limit') || '50', 10);
+      const since = requestUrl.searchParams.get('since') || null;
+      sendJson(response, 200, {
+        items: await getWatchlistFeed(auth.user.userId, { limit, since }),
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/watchlist') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      sendJson(response, 201, {
+        item: await addToWatchlist({
+          userId: auth.user.userId,
+          entityType: body.entityType,
+          entityId: body.entityId,
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/watchlist/')) {
+      const auth = requireUserAuth(userSession);
+      const parts = requestUrl.pathname.replace('/watchlist/', '').split('/');
+      if (parts.length !== 2) {
+        throw new WatchlistError('Neplatná cesta. Použijte /watchlist/:type/:id');
+      }
+      const [entityType, entityId] = parts.map(decodeURIComponent);
+      sendJson(response, 200, await removeFromWatchlist({
+        userId: auth.user.userId,
+        entityType,
+        entityId,
+      }));
       return;
     }
 

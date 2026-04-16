@@ -1,5 +1,6 @@
 const { query } = require('./db');
 const { createId } = require('./auth-crypto');
+const { notifyReportResolved } = require('./notification-events');
 
 const ALLOWED_REASON_CODES = new Set(['incorrect', 'unsafe', 'duplicate', 'closed', 'other']);
 const ALLOWED_STATUS_CODES = new Set(['open', 'reviewing', 'resolved', 'rejected']);
@@ -196,6 +197,28 @@ async function updateCatalogRouteReportStatus({
       actorAdminId,
       createdAt: result.rows[0]?.updated_at || null,
     });
+
+    // Notify reporter when report is resolved or rejected
+    if (normalizedStatus === 'resolved' || normalizedStatus === 'rejected') {
+      const reportRow = result.rows[0];
+      try {
+        const routeResult = await query(
+          `SELECT r.id, r.name FROM catalog_routes r WHERE r.id = $1 LIMIT 1`,
+          [reportRow.catalog_route_id]
+        );
+        const routeName = routeResult.rows[0]?.name || 'Neznámá cesta';
+        await notifyReportResolved({
+          userId: reportRow.reporter_user_id,
+          reportId: normalizedReportId,
+          catalogRouteId: reportRow.catalog_route_id,
+          routeName,
+          status: normalizedStatus,
+          resolutionNote: normalizedResolutionNote,
+        });
+      } catch (notificationError) {
+        console.error('[catalog-reports] failed to send notification:', notificationError.message);
+      }
+    }
   }
 
   const list = await listCatalogRouteReports({ status: 'all' });

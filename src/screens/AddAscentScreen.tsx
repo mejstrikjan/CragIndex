@@ -44,6 +44,9 @@ export function AddAscentScreen() {
       );
       if (!ascentId) {
         setSelectedSessionId(active?.id ?? null);
+        if (active?.date) {
+          setDate(active.date);
+        }
       }
     });
     if (ascentId) {
@@ -60,6 +63,17 @@ export function AddAscentScreen() {
       });
     }
   }, [routeId, ascentId]);
+
+  // When user selects a different session, update the date to match the session's date
+  const handleSessionSelect = (sessionId: string | null) => {
+    setSelectedSessionId(sessionId);
+    if (sessionId) {
+      const session = availableSessions.find((s) => s.id === sessionId);
+      if (session?.date) {
+        setDate(session.date);
+      }
+    }
+  };
 
   const handleSave = async () => {
     if (!date.trim()) {
@@ -152,7 +166,7 @@ export function AddAscentScreen() {
       <View style={styles.categoryRow}>
         <TouchableOpacity
           style={[styles.categoryChip, selectedSessionId === null && styles.categoryChipActive]}
-          onPress={() => setSelectedSessionId(null)}
+          onPress={() => handleSessionSelect(null)}
         >
           <Text style={[styles.categoryChipText, selectedSessionId === null && styles.categoryChipTextActive]}>
             Bez session
@@ -164,7 +178,7 @@ export function AddAscentScreen() {
             <TouchableOpacity
               key={session.id}
               style={[styles.categoryChip, active && styles.categoryChipActive]}
-              onPress={() => setSelectedSessionId(session.id)}
+              onPress={() => handleSessionSelect(session.id)}
             >
               <Text style={[styles.categoryChipText, active && styles.categoryChipTextActive]}>
                 {session.name}

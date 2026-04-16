@@ -11,6 +11,7 @@ const { listCatalogRouteVersions, recordCatalogRouteVersion } = require('./catal
 const { setCatalogRouteUserRating } = require('./catalog-ratings');
 const { createPendingCatalogSubmission } = require('./pending-submissions');
 const { upsertRoutePublishState } = require('./store');
+const { notifyNewRouteInWatchedArea } = require('./notification-events');
 
 const CATALOG_FILE_PATH =
   process.env.SYNC_SERVER_LEGACY_CATALOG_PATH || path.join(__dirname, 'public-route-library.json');
@@ -207,6 +208,21 @@ async function publishCatalogRoute(input) {
       publishSubmissionUpdatedAt: null,
       publishRejectedReason: null,
     });
+
+    // Notify watchers of the area about new route (only for new routes, not updates)
+    if (!existingItem && publishedItem.area?.id) {
+      try {
+        await notifyNewRouteInWatchedArea({
+          areaId: publishedItem.area.id,
+          areaName: publishedItem.area.name || 'Neznámá oblast',
+          catalogRouteId: publishedItem.id,
+          routeName: publishedItem.route?.name || 'Neznámá cesta',
+        });
+      } catch (notificationError) {
+        console.error('[catalog] failed to send new route notification:', notificationError.message);
+      }
+    }
+
     return {
       mode: 'published',
       item: publishedItem,

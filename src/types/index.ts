@@ -356,3 +356,81 @@ export interface SortState {
   field: SortField;
   direction: SortDirection;
 }
+
+// Notification types
+export type NotificationType =
+  | 'submission_approved'
+  | 'submission_rejected'
+  | 'submission_changes_requested'
+  | 'new_route_in_watched_area'
+  | 'route_updated'
+  | 'report_resolved'
+  | 'mention'
+  | 'new_submission_pending'
+  | 'new_report';
+
+export interface Notification {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  title: string;
+  body: string | null;
+  payload: NotificationPayload | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationPayload {
+  submissionId?: string;
+  catalogRouteId?: string;
+  routeName?: string;
+  reason?: string;
+  comment?: string;
+  areaId?: string;
+  areaName?: string;
+  changeDescription?: string;
+  reportId?: string;
+  status?: string;
+  resolutionNote?: string;
+  mentionedBy?: string;
+  commentId?: string;
+  submitterName?: string;
+  reasonCode?: string;
+}
+
+export interface NotificationPreferences {
+  userId: string;
+  submissionApproved: boolean;
+  submissionRejected: boolean;
+  submissionChangesRequested: boolean;
+  newRouteInWatchedArea: boolean;
+  routeUpdated: boolean;
+  reportResolved: boolean;
+  mention: boolean;
+  pushEnabled: boolean;
+  emailEnabled: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+// Watchlist types
+export type WatchlistEntityType = 'area' | 'crag' | 'sector' | 'route';
+
+export interface WatchlistItem {
+  id: string;
+  userId: string;
+  entityType: WatchlistEntityType;
+  entityId: string;
+  createdAt: string;
+}
+
+export interface WatchlistFeedItem {
+  id: string;
+  catalogRouteId: string;
+  versionNumber: number;
+  action: 'created' | 'updated' | 'retired' | 'reactivated' | 'deleted';
+  routeName: string;
+  areaName: string;
+  areaId: string;
+  createdAt: string;
+}

@@ -16,6 +16,9 @@ import { AddAscentScreen } from '../screens/AddAscentScreen';
 import { AddAreaScreen } from '../screens/AddAreaScreen';
 import { RouteCatalogScreen } from '../screens/RouteCatalogScreen';
 import { AuthScreen } from '../screens/AuthScreen';
+import { NotificationsScreen } from '../screens/NotificationsScreen';
+import { NotificationPreferencesScreen } from '../screens/NotificationPreferencesScreen';
+import { WatchlistScreen } from '../screens/WatchlistScreen';
 
 export type RootStackParamList = {
   Auth: undefined;
@@ -24,6 +27,9 @@ export type RootStackParamList = {
   AddArea: { areaId?: string } | undefined;
   RouteDetail: { routeId: string };
   AddAscent: { routeId: string; ascentId?: string };
+  Notifications: undefined;
+  NotificationPreferences: undefined;
+  Watchlist: undefined;
 };
 
 export type TabParamList = {
@@ -120,6 +126,21 @@ export function AppNavigator() {
               options={({ route }) => ({
                 title: route.params?.ascentId ? 'Upravit výstup' : 'Zaznamenat výstup',
               })}
+            />
+            <Stack.Screen
+              name="Notifications"
+              component={NotificationsScreen}
+              options={{ title: 'Notifikace' }}
+            />
+            <Stack.Screen
+              name="NotificationPreferences"
+              component={NotificationPreferencesScreen}
+              options={{ title: 'Nastavení notifikací' }}
+            />
+            <Stack.Screen
+              name="Watchlist"
+              component={WatchlistScreen}
+              options={{ title: 'Sledované' }}
             />
           </>
         ) : (
