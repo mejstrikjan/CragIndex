@@ -231,10 +231,62 @@ export interface ModerationNotification {
   read_at: string | null;
 }
 
+export interface PublicRouteQualityMetadata {
+  approved_edit_count: number;
+  community_confirmation_count: number;
+  last_quality_check_at: string | null;
+  publisher_verification_status: VerificationStatus;
+  publisher_verified_at: string | null;
+}
+
+export interface PublicRouteRatingSummary {
+  average_rating: number | null;
+  rating_count: number;
+  my_rating: number | null;
+}
+
+export interface PublicRouteComment {
+  id: string;
+  catalogRouteId: string;
+  userId: string;
+  username: string;
+  comment: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  verificationStatus: VerificationStatus;
+  verifiedAt: string | null;
+}
+
+export interface PublicCatalogAreaSummary {
+  id: string;
+  name: string;
+  type: RouteType;
+  routeCount: number;
+}
+
+export type PublicRouteReportReasonCode = 'incorrect' | 'unsafe' | 'duplicate' | 'closed' | 'other';
+export type PublicRouteReportStatus = 'open' | 'reviewing' | 'resolved' | 'rejected';
+
+export interface PublicRouteReport {
+  id: string;
+  catalogRouteId: string;
+  reporterUserId: string;
+  reasonCode: PublicRouteReportReasonCode;
+  comment: string | null;
+  status: PublicRouteReportStatus;
+  createdAt: string | null;
+  updatedAt: string | null;
+  resolvedAt: string | null;
+  resolvedByAdminId: string | null;
+  resolutionNote: string | null;
+}
+
 export interface PublicRouteBundle {
   id: string;
   source: string;
   source_url: string | null;
+  rating_summary: PublicRouteRatingSummary;
+  quality: PublicRouteQualityMetadata;
   area: Area | null;
   crag: Crag | null;
   sector: Sector | null;
@@ -303,4 +355,82 @@ export type SortDirection = 'asc' | 'desc';
 export interface SortState {
   field: SortField;
   direction: SortDirection;
+}
+
+// Notification types
+export type NotificationType =
+  | 'submission_approved'
+  | 'submission_rejected'
+  | 'submission_changes_requested'
+  | 'new_route_in_watched_area'
+  | 'route_updated'
+  | 'report_resolved'
+  | 'mention'
+  | 'new_submission_pending'
+  | 'new_report';
+
+export interface Notification {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  title: string;
+  body: string | null;
+  payload: NotificationPayload | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationPayload {
+  submissionId?: string;
+  catalogRouteId?: string;
+  routeName?: string;
+  reason?: string;
+  comment?: string;
+  areaId?: string;
+  areaName?: string;
+  changeDescription?: string;
+  reportId?: string;
+  status?: string;
+  resolutionNote?: string;
+  mentionedBy?: string;
+  commentId?: string;
+  submitterName?: string;
+  reasonCode?: string;
+}
+
+export interface NotificationPreferences {
+  userId: string;
+  submissionApproved: boolean;
+  submissionRejected: boolean;
+  submissionChangesRequested: boolean;
+  newRouteInWatchedArea: boolean;
+  routeUpdated: boolean;
+  reportResolved: boolean;
+  mention: boolean;
+  pushEnabled: boolean;
+  emailEnabled: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+// Watchlist types
+export type WatchlistEntityType = 'area' | 'crag' | 'sector' | 'route';
+
+export interface WatchlistItem {
+  id: string;
+  userId: string;
+  entityType: WatchlistEntityType;
+  entityId: string;
+  createdAt: string;
+}
+
+export interface WatchlistFeedItem {
+  id: string;
+  catalogRouteId: string;
+  versionNumber: number;
+  action: 'created' | 'updated' | 'retired' | 'reactivated' | 'deleted';
+  routeName: string;
+  areaName: string;
+  areaId: string;
+  createdAt: string;
 }

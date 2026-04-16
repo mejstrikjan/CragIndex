@@ -6,7 +6,17 @@ const {
   mapCatalogRow,
   upsertCatalogEntry,
 } = require('./catalog-model');
+const { setCatalogRouteUserRating } = require('./catalog-ratings');
 const { upsertRoutePublishState } = require('./store');
+const {
+  notifySubmissionApproved,
+  notifySubmissionRejected,
+  notifySubmissionChangesRequested,
+} = require('./notification-events');
+
+function cloneValue(value) {
+  return JSON.parse(JSON.stringify(value));
+}
 
 const REVIEW_FIELD_LABELS = {
   route_name: 'Nazev cesty',
@@ -387,6 +397,13 @@ async function reviewPendingCatalogSubmissionWithClient(
       existingItem,
       effectiveTargetCatalogId || payload.id || null
     );
+    if (typeof payload.route?.rating === 'number' && payload.route.rating >= 1 && payload.route.rating <= 5) {
+      await setCatalogRouteUserRating(client, {
+        catalogRouteId: approvedItem.id,
+        userId: row.user_id,
+        rating: payload.route.rating,
+      });
+    }
     nextSubmissionStatus = 'approved';
     nextApprovedCatalogId = approvedItem.id;
   } else if (normalizedAction === 'changes_requested') {
@@ -479,6 +496,35 @@ async function reviewPendingCatalogSubmissionWithClient(
       publishReviewedAt: toIsoString(reviewedRow.reviewed_at),
       publishSubmissionRevision: Number(reviewedRow.revision_number || 1),
     });
+  }
+
+  // Send notification to user about review result
+  const routeName = payload.route?.name || 'Neznámá cesta';
+  try {
+    if (normalizedAction === 'approve') {
+      await notifySubmissionApproved({
+        userId: row.user_id,
+        submissionId: reviewedRow.id,
+        routeName,
+        catalogRouteId: approvedItem?.id || null,
+      });
+    } else if (normalizedAction === 'changes_requested') {
+      await notifySubmissionChangesRequested({
+        userId: row.user_id,
+        submissionId: reviewedRow.id,
+        routeName,
+        comment: normalizedComment,
+      });
+    } else if (normalizedAction === 'reject') {
+      await notifySubmissionRejected({
+        userId: row.user_id,
+        submissionId: reviewedRow.id,
+        routeName,
+        reason: normalizedComment,
+      });
+    }
+  } catch (notificationError) {
+    console.error('[pending-submissions] failed to send notification:', notificationError.message);
   }
 
   return mapSubmissionRowWithLookups(reviewedRow, {

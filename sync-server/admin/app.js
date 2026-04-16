@@ -20,10 +20,15 @@ const state = {
   accounts: [],
   catalogItems: [],
   catalogHistoryItems: [],
+  catalogRouteReports: [],
+  catalogRouteReportHistoryItems: [],
   adminUsers: [],
   pendingSubmissions: [],
   accountQuery: '',
   catalogQuery: '',
+  catalogQualityFilter: 'all',
+  catalogRouteReportQuery: '',
+  catalogRouteReportStatusFilter: 'open',
   adminUserQuery: '',
   pendingSubmissionQuery: '',
   pendingSubmissionStatusFilter: 'pending',
@@ -31,6 +36,9 @@ const state = {
   selectedCatalogId: null,
   selectedCatalogHistoryVersionId: null,
   selectedCatalogHistoryBaseId: null,
+  selectedCatalogRouteReportId: null,
+  selectedCatalogRouteReport: null,
+  catalogRouteReportHistoryRequestId: 0,
   selectedAdminUserId: null,
   selectedPendingSubmissionId: null,
   selectedPendingSubmission: null,
@@ -50,6 +58,7 @@ document.addEventListener('DOMContentLoaded', () => {
   createNewCatalogEntry();
   createNewAccount();
   createNewAdminUser();
+  clearCatalogRouteReportSelection();
   clearPendingSubmissionSelection();
   hydrateSession();
 });
@@ -70,6 +79,7 @@ function cacheElements() {
   elements.tabButtons = Array.from(document.querySelectorAll('.tab-button'));
   elements.tabPanels = {
     catalog: document.getElementById('catalog-panel'),
+    'catalog-route-reports': document.getElementById('catalog-route-reports-panel'),
     'pending-submissions': document.getElementById('pending-submissions-panel'),
     accounts: document.getElementById('accounts-panel'),
     'admin-users': document.getElementById('admin-users-panel'),
@@ -79,9 +89,11 @@ function cacheElements() {
   elements.summaryMutations = document.getElementById('summary-mutations');
   elements.summaryRoutes = document.getElementById('summary-routes');
   elements.summaryPendingSubmissions = document.getElementById('summary-pending-submissions');
+  elements.summaryCatalogRouteReports = document.getElementById('summary-catalog-route-reports');
   elements.summaryAdminUsers = document.getElementById('summary-admin-users');
   elements.summaryAdminUsersCard = document.getElementById('summary-admin-users-card');
   elements.catalogSearch = document.getElementById('catalog-search');
+  elements.catalogQualityFilter = document.getElementById('catalog-quality-filter');
   elements.catalogTableBody = document.getElementById('catalog-table-body');
   elements.catalogNewButton = document.getElementById('catalog-new-button');
   elements.catalogEditorTitle = document.getElementById('catalog-editor-title');
@@ -92,6 +104,15 @@ function cacheElements() {
   elements.catalogHistoryVersionId = document.getElementById('catalog-history-version-id');
   elements.catalogHistoryBaseId = document.getElementById('catalog-history-base-id');
   elements.catalogHistoryDiffList = document.getElementById('catalog-history-diff-list');
+  elements.catalogRouteReportSearch = document.getElementById('catalog-route-report-search');
+  elements.catalogRouteReportStatusFilter = document.getElementById('catalog-route-report-status-filter');
+  elements.catalogRouteReportTableBody = document.getElementById('catalog-route-report-table-body');
+  elements.catalogRouteReportEditorTitle = document.getElementById('catalog-route-report-editor-title');
+  elements.catalogRouteReportForm = document.getElementById('catalog-route-report-form');
+  elements.catalogRouteReportReviewingButton = document.getElementById('catalog-route-report-reviewing-button');
+  elements.catalogRouteReportResolveButton = document.getElementById('catalog-route-report-resolve-button');
+  elements.catalogRouteReportRejectButton = document.getElementById('catalog-route-report-reject-button');
+  elements.catalogRouteReportHistory = document.getElementById('catalog-route-report-history');
   elements.pendingSubmissionSearch = document.getElementById('pending-submission-search');
   elements.pendingSubmissionStatusFilter = document.getElementById('pending-submission-status-filter');
   elements.pendingSubmissionTableBody = document.getElementById('pending-submission-table-body');
@@ -156,6 +177,19 @@ function cacheElements() {
     routeLatitude: document.getElementById('route-latitude'),
     routeLongitude: document.getElementById('route-longitude'),
     routeAscentCount: document.getElementById('route-ascent-count'),
+  };
+  elements.catalogRouteReportFields = {
+    id: document.getElementById('catalog-route-report-id'),
+    status: document.getElementById('catalog-route-report-status'),
+    reporter: document.getElementById('catalog-route-report-reporter'),
+    reason: document.getElementById('catalog-route-report-reason'),
+    createdAt: document.getElementById('catalog-route-report-created-at'),
+    updatedAt: document.getElementById('catalog-route-report-updated-at'),
+    routeName: document.getElementById('catalog-route-report-route-name'),
+    routeGrade: document.getElementById('catalog-route-report-route-grade'),
+    location: document.getElementById('catalog-route-report-location'),
+    comment: document.getElementById('catalog-route-report-comment'),
+    resolutionNote: document.getElementById('catalog-route-report-resolution-note'),
   };
   elements.pendingSubmissionFields = {
     id: document.getElementById('pending-submission-id'),
@@ -250,6 +284,22 @@ function bindEvents() {
     state.catalogQuery = event.target.value;
     renderCatalogTable();
   });
+  elements.catalogQualityFilter.addEventListener('change', (event) => {
+    state.catalogQualityFilter = event.target.value || 'all';
+    renderCatalogTable();
+  });
+  elements.catalogRouteReportSearch.addEventListener('input', (event) => {
+    state.catalogRouteReportQuery = event.target.value;
+    renderCatalogRouteReportTable();
+  });
+  elements.catalogRouteReportStatusFilter.addEventListener('change', async (event) => {
+    state.catalogRouteReportStatusFilter = event.target.value || 'open';
+    clearCatalogRouteReportSelection();
+    await refreshAll();
+  });
+  elements.catalogRouteReportReviewingButton.addEventListener('click', () => handleCatalogRouteReportStatusChange('reviewing'));
+  elements.catalogRouteReportResolveButton.addEventListener('click', () => handleCatalogRouteReportStatusChange('resolved'));
+  elements.catalogRouteReportRejectButton.addEventListener('click', () => handleCatalogRouteReportStatusChange('rejected'));
   elements.accountSearch.addEventListener('input', (event) => {
     state.accountQuery = event.target.value;
     renderAccountTable();
@@ -290,6 +340,16 @@ function bindEvents() {
     const item = state.catalogItems.find((entry) => entry.id === button.dataset.catalogId);
     if (item) {
       loadCatalogEntry(item);
+    }
+  });
+  elements.catalogRouteReportTableBody.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-catalog-route-report-id]');
+    if (!button) {
+      return;
+    }
+    const item = state.catalogRouteReports.find((entry) => entry.id === button.dataset.catalogRouteReportId);
+    if (item) {
+      loadCatalogRouteReport(item);
     }
   });
   elements.accountTableBody.addEventListener('click', (event) => {
@@ -405,6 +465,7 @@ async function refreshAll() {
     const role = state.session?.user?.role || '';
     const isAdmin = role === 'admin';
     const canReviewSubmissions = role === 'admin' || role === 'moderator';
+    const canReviewReports = role === 'admin' || role === 'moderator';
     const requestMap = {
       summary: fetchJson('/admin/api/summary'),
       catalog: fetchJson('/admin/api/catalog/routes'),
@@ -415,6 +476,14 @@ async function refreshAll() {
         `/admin/api/pending-submissions?status=${encodeURIComponent(state.pendingSubmissionStatusFilter)}`
       );
     }
+    if (canReviewReports) {
+      requestMap.catalogRouteReports = fetchJson(
+        `/admin/api/catalog-route-reports?${new URLSearchParams({
+          status: state.catalogRouteReportStatusFilter,
+          q: state.catalogRouteReportQuery || '',
+        })}`
+      );
+    }
     if (isAdmin) {
       requestMap.accounts = fetchJson('/admin/api/accounts');
       requestMap.adminUsers = fetchJson('/admin/api/admin-users');
@@ -423,6 +492,8 @@ async function refreshAll() {
     const responses = await resolveRequestMap(requestMap);
     state.summary = responses.summary || null;
     state.catalogItems = Array.isArray(responses.catalog?.items) ? responses.catalog.items : [];
+    state.catalogRouteReports =
+      canReviewReports && Array.isArray(responses.catalogRouteReports?.items) ? responses.catalogRouteReports.items : [];
     state.pendingSubmissions =
       canReviewSubmissions && Array.isArray(responses.pendingSubmissions?.items) ? responses.pendingSubmissions.items : [];
     state.accounts = isAdmin && Array.isArray(responses.accounts?.items) ? responses.accounts.items : [];
@@ -436,6 +507,7 @@ async function refreshAll() {
     renderSummary();
     applyRoleVisibility();
     renderCatalogTable();
+    renderCatalogRouteReportTable();
     renderPendingSubmissionTable();
     renderAccountTable();
     renderAdminUserTable();
@@ -454,6 +526,15 @@ function restoreSelectionAfterRefresh() {
       loadCatalogEntry(item, { silent: true });
     } else {
       createNewCatalogEntry();
+    }
+  }
+
+  if (state.selectedCatalogRouteReportId) {
+    const item = state.catalogRouteReports.find((entry) => entry.id === state.selectedCatalogRouteReportId);
+    if (item) {
+      loadCatalogRouteReport(item, { silent: true });
+    } else {
+      clearCatalogRouteReportSelection();
     }
   }
 
@@ -510,11 +591,14 @@ function renderSummary() {
   elements.summaryMutations.textContent = String(summary.lastMutationId || 0);
   elements.summaryRoutes.textContent = String(summary.totals?.routes || 0);
   elements.summaryPendingSubmissions.textContent = String(summary.pendingSubmissionCount || 0);
+  elements.summaryCatalogRouteReports.textContent = String(summary.openCatalogRouteReportCount || 0);
   elements.summaryAdminUsers.textContent = String(summary.adminUserCount || 0);
 }
 
 function renderCatalogTable() {
-  const items = state.catalogItems.filter((item) => matchesCatalogQuery(item, state.catalogQuery));
+  const items = state.catalogItems.filter(
+    (item) => matchesCatalogQuery(item, state.catalogQuery) && matchesCatalogQualityFilter(item, state.catalogQualityFilter)
+  );
   if (items.length === 0) {
     elements.catalogTableBody.innerHTML = emptyStateRow(6, 'Žádná katalogová položka neodpovídá filtru.');
     return;
@@ -530,27 +614,46 @@ function renderCatalogTable() {
         </div>
       </td>
     </tr>
-    ${group.items.map((item) => `
-      <tr>
-        <td>
-          <span class="row-title">${escapeHtml(item.route?.name || item.id)}</span>
-          <span class="row-subtitle">${escapeHtml(item.id)}</span>
-          ${item.route?.author_name || item.route?.uploaded_by_name ? `<span class="row-subtitle">${escapeHtml(buildCatalogAuthorMeta(item))}</span>` : ''}
-        </td>
-        <td>
-          <span class="row-title">${escapeHtml(item.sector?.name || item.crag?.name || 'Bez bližší lokace')}</span>
-          <span class="row-subtitle">${escapeHtml(buildCatalogLocationMeta(item))}</span>
-        </td>
-        <td>${escapeHtml(item.route?.type || item.area?.type || '')}</td>
-        <td>${escapeHtml(item.route?.grade || '—')}</td>
-        <td>${escapeHtml(formatTimestamp(item.route?.updated_at || item.area?.updated_at || ''))}</td>
-        <td>
-          <div class="row-actions">
-            <button class="button button-ghost" type="button" data-catalog-id="${escapeHtml(item.id)}">Upravit</button>
-          </div>
-        </td>
-      </tr>
-    `).join('')}
+    ${group.items.map((item) => renderCatalogRow(item)).join('')}
+  `).join('');
+}
+
+function renderCatalogRouteReportTable() {
+  if (!canCurrentUserReviewCatalogRouteReports()) {
+    elements.catalogRouteReportTableBody.innerHTML = emptyStateRow(6, 'Pro reporty je potřeba role admin nebo moderator.');
+    return;
+  }
+
+  const items = state.catalogRouteReports.filter((item) =>
+    matchesCatalogRouteReportQuery(item, state.catalogRouteReportQuery)
+  );
+  if (items.length === 0) {
+    elements.catalogRouteReportTableBody.innerHTML = emptyStateRow(6, 'Žádný report neodpovídá filtru.');
+    return;
+  }
+
+  elements.catalogRouteReportTableBody.innerHTML = items.map((item) => `
+    <tr>
+      <td>
+        <span class="row-title">${escapeHtml(item.routeName || item.catalogRouteId)}</span>
+        <span class="row-subtitle">${escapeHtml(item.locationLabel || 'Bez bližší lokace')}</span>
+      </td>
+      <td>
+        <span class="row-title">${escapeHtml(item.reporterUsername || item.reporterUserId)}</span>
+        <span class="row-subtitle">${escapeHtml(item.reporterEmail || item.reporterUserId)}</span>
+      </td>
+      <td>
+        <span class="row-title">${escapeHtml(formatCatalogRouteReportReason(item.reasonCode))}</span>
+        <span class="row-subtitle">${escapeHtml(item.comment || 'Bez detailu')}</span>
+      </td>
+      <td>${escapeHtml(formatCatalogRouteReportStatus(item.status))}</td>
+      <td>${escapeHtml(formatTimestamp(item.updatedAt || item.createdAt || ''))}</td>
+      <td>
+        <div class="row-actions">
+          <button class="button button-ghost" type="button" data-catalog-route-report-id="${escapeHtml(item.id)}">Detail</button>
+        </div>
+      </td>
+    </tr>
   `).join('');
 }
 
@@ -901,6 +1004,62 @@ function renderCatalogHistory() {
   );
 }
 
+function clearCatalogRouteReportSelection() {
+  state.selectedCatalogRouteReportId = null;
+  state.selectedCatalogRouteReport = null;
+  state.catalogRouteReportHistoryItems = [];
+  elements.catalogRouteReportEditorTitle.textContent = 'Vyber report';
+  elements.catalogRouteReportFields.id.value = '';
+  elements.catalogRouteReportFields.status.value = '';
+  elements.catalogRouteReportFields.reporter.value = '';
+  elements.catalogRouteReportFields.reason.value = '';
+  elements.catalogRouteReportFields.createdAt.value = '';
+  elements.catalogRouteReportFields.updatedAt.value = '';
+  elements.catalogRouteReportFields.routeName.value = '';
+  elements.catalogRouteReportFields.routeGrade.value = '';
+  elements.catalogRouteReportFields.location.value = '';
+  elements.catalogRouteReportFields.comment.value = '';
+  elements.catalogRouteReportFields.resolutionNote.value = '';
+  renderCatalogRouteReportHistory([]);
+  elements.catalogRouteReportReviewingButton.disabled = true;
+  elements.catalogRouteReportResolveButton.disabled = true;
+  elements.catalogRouteReportRejectButton.disabled = true;
+}
+
+function loadCatalogRouteReport(report, options = {}) {
+  state.selectedCatalogRouteReportId = report.id;
+  state.selectedCatalogRouteReport = report;
+  state.catalogRouteReportHistoryItems = [];
+  elements.catalogRouteReportEditorTitle.textContent = `Report: ${report.routeName || report.catalogRouteId}`;
+  elements.catalogRouteReportFields.id.value = report.id || '';
+  elements.catalogRouteReportFields.status.value = formatCatalogRouteReportStatus(report.status);
+  elements.catalogRouteReportFields.reporter.value =
+    [report.reporterUsername, report.reporterEmail ? `<${report.reporterEmail}>` : ''].filter(Boolean).join(' ') ||
+    report.reporterUserId ||
+    '—';
+  elements.catalogRouteReportFields.reason.value = formatCatalogRouteReportReason(report.reasonCode);
+  elements.catalogRouteReportFields.createdAt.value = formatTimestamp(report.createdAt || '');
+  elements.catalogRouteReportFields.updatedAt.value = formatTimestamp(report.updatedAt || '');
+  elements.catalogRouteReportFields.routeName.value = report.routeName || '';
+  elements.catalogRouteReportFields.routeGrade.value = report.routeGrade || '';
+  elements.catalogRouteReportFields.location.value = report.locationLabel || 'Bez bližší lokace';
+  elements.catalogRouteReportFields.comment.value = report.comment || '';
+  elements.catalogRouteReportFields.resolutionNote.value = report.resolutionNote || '';
+  renderCatalogRouteReportHistory([], { loading: true });
+
+  const canReview = canCurrentUserReviewCatalogRouteReports();
+  const isTerminal = report.status === 'resolved' || report.status === 'rejected';
+  elements.catalogRouteReportReviewingButton.disabled = !canReview || report.status === 'reviewing';
+  elements.catalogRouteReportResolveButton.disabled = !canReview || isTerminal;
+  elements.catalogRouteReportRejectButton.disabled = !canReview || isTerminal;
+
+  if (!options.silent) {
+    switchTab('catalog-route-reports');
+  }
+
+  loadCatalogRouteReportHistory(report.id);
+}
+
 function clearPendingSubmissionSelection() {
   state.selectedPendingSubmissionId = null;
   state.selectedPendingSubmission = null;
@@ -1197,6 +1356,33 @@ function renderPendingSubmissionReviewHistory(items) {
       <p class="stack-line"><span>Reviewer:</span> ${escapeHtml(item.reviewerName || item.reviewerId || '—')}</p>
       <p class="stack-line"><span>Pole:</span> ${escapeHtml(formatReviewFieldList(item.fieldCodes || []))}</p>
       <p class="stack-line"><span>Komentář:</span> ${escapeHtml(item.comment || '—')}</p>
+    </article>
+  `).join('');
+}
+
+function renderCatalogRouteReportHistory(items, options = {}) {
+  if (options.loading) {
+    elements.catalogRouteReportHistory.innerHTML = '<div class="empty-state">Načítám audit historii…</div>';
+    return;
+  }
+  if (options.error) {
+    elements.catalogRouteReportHistory.innerHTML = `<div class="empty-state">${escapeHtml(options.error)}</div>`;
+    return;
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    elements.catalogRouteReportHistory.innerHTML = '<div class="empty-state">Zatím bez audit historie.</div>';
+    return;
+  }
+
+  elements.catalogRouteReportHistory.innerHTML = items.map((item) => `
+    <article class="stack-card">
+      <div class="stack-card-header">
+        <strong>${escapeHtml(formatCatalogRouteReportHistoryAction(item))}</strong>
+        <span class="row-subtitle">${escapeHtml(formatTimestamp(item.createdAt || ''))}</span>
+      </div>
+      <p class="stack-line"><span>Stav:</span> ${escapeHtml(formatCatalogRouteReportHistoryTransition(item))}</p>
+      <p class="stack-line"><span>Actor:</span> ${escapeHtml(formatCatalogRouteReportHistoryActor(item))}</p>
+      <p class="stack-line"><span>Poznámka:</span> ${escapeHtml(item.note || '—')}</p>
     </article>
   `).join('');
 }
@@ -1868,6 +2054,75 @@ async function handlePendingSubmissionBulkApply() {
   }
 }
 
+async function handleCatalogRouteReportStatusChange(nextStatus) {
+  if (!state.selectedCatalogRouteReportId || !state.selectedCatalogRouteReport) {
+    showFlash('error', 'Nejdřív vyber report v levé tabulce.', 'app');
+    return;
+  }
+
+  const reportId = state.selectedCatalogRouteReportId;
+  const resolutionNote = readText(elements.catalogRouteReportFields.resolutionNote) || null;
+  const button =
+    nextStatus === 'reviewing'
+      ? elements.catalogRouteReportReviewingButton
+      : nextStatus === 'resolved'
+        ? elements.catalogRouteReportResolveButton
+        : elements.catalogRouteReportRejectButton;
+  const busyLabel =
+    nextStatus === 'reviewing' ? 'Beru do review…' : nextStatus === 'resolved' ? 'Uzavírám…' : 'Zamítám…';
+
+  setButtonBusy(button, true, busyLabel);
+
+  try {
+    const response = await fetchJson(`/admin/api/catalog-route-reports/${encodeURIComponent(reportId)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status: nextStatus,
+        resolutionNote,
+      }),
+    });
+
+    state.selectedCatalogRouteReport = response.item || null;
+    state.selectedCatalogRouteReportId = response.item?.id || reportId;
+    await refreshAll();
+    showFlash('success', `Report "${response.item?.id || reportId}" byl aktualizovaný.`, 'app');
+  } catch (error) {
+    showFlash('error', String(error), 'app');
+  } finally {
+    setButtonBusy(button, false, button.dataset.defaultLabel);
+  }
+}
+
+async function loadCatalogRouteReportHistory(reportId) {
+  const normalizedReportId = typeof reportId === 'string' ? reportId.trim() : '';
+  if (!normalizedReportId) {
+    state.catalogRouteReportHistoryItems = [];
+    renderCatalogRouteReportHistory([]);
+    return;
+  }
+
+  const requestId = state.catalogRouteReportHistoryRequestId + 1;
+  state.catalogRouteReportHistoryRequestId = requestId;
+
+  try {
+    const response = await fetchJson(
+      `/admin/api/catalog-route-reports/${encodeURIComponent(normalizedReportId)}/history`
+    );
+    if (state.catalogRouteReportHistoryRequestId !== requestId || state.selectedCatalogRouteReportId !== normalizedReportId) {
+      return;
+    }
+    state.catalogRouteReportHistoryItems = Array.isArray(response.items) ? response.items : [];
+    renderCatalogRouteReportHistory(state.catalogRouteReportHistoryItems);
+  } catch (error) {
+    if (state.catalogRouteReportHistoryRequestId !== requestId || state.selectedCatalogRouteReportId !== normalizedReportId) {
+      return;
+    }
+    state.catalogRouteReportHistoryItems = [];
+    renderCatalogRouteReportHistory([], { error: `Audit historii se nepodařilo načíst. ${error.message}` });
+  }
+}
+
 async function handleAccountSave() {
   setButtonBusy(elements.accountSaveButton, true, 'Ukládám…');
 
@@ -2140,6 +2395,126 @@ function matchesCatalogQuery(item, query) {
   return haystack.includes(needle);
 }
 
+function matchesCatalogQualityFilter(item, filterValue) {
+  const qualityFlags = getCatalogQualityFlags(item);
+
+  switch (filterValue) {
+    case 'problematic':
+      return qualityFlags.isProblematic;
+    case 'unclear':
+      return qualityFlags.isUnclear;
+    case 'needs_review':
+      return qualityFlags.needsReview;
+    case 'trusted':
+      return qualityFlags.isTrusted;
+    case 'all':
+    default:
+      return true;
+  }
+}
+
+function renderCatalogRow(item) {
+  const qualityMeta = buildCatalogQualityMeta(item);
+  return `
+    <tr>
+      <td>
+        <span class="row-title">${escapeHtml(item.route?.name || item.id)}</span>
+        <span class="row-subtitle">${escapeHtml(item.id)}</span>
+        ${item.route?.author_name || item.route?.uploaded_by_name ? `<span class="row-subtitle">${escapeHtml(buildCatalogAuthorMeta(item))}</span>` : ''}
+        ${qualityMeta.length > 0 ? `<span class="row-subtitle">${escapeHtml(qualityMeta.join(' · '))}</span>` : ''}
+      </td>
+      <td>
+        <span class="row-title">${escapeHtml(item.sector?.name || item.crag?.name || 'Bez bližší lokace')}</span>
+        <span class="row-subtitle">${escapeHtml(buildCatalogLocationMeta(item))}</span>
+      </td>
+      <td>${escapeHtml(item.route?.type || item.area?.type || '')}</td>
+      <td>${escapeHtml(item.route?.grade || '—')}</td>
+      <td>${escapeHtml(formatTimestamp(item.route?.updated_at || item.area?.updated_at || ''))}</td>
+      <td>
+        <div class="row-actions">
+          <button class="button button-ghost" type="button" data-catalog-id="${escapeHtml(item.id)}">Upravit</button>
+        </div>
+      </td>
+    </tr>
+  `;
+}
+
+function getCatalogQualityFlags(item) {
+  const quality = item.quality || {};
+  const hasDescription = Boolean(item.route?.description && item.route.description.trim());
+  const hasAuthor = Boolean(item.route?.author_name && item.route.author_name.trim());
+  const hasUploader = Boolean(item.route?.uploaded_by_name && item.route.uploaded_by_name.trim());
+  const hasCommunityConfirmation = Number(quality.community_confirmation_count || 0) > 0;
+  const hasApprovedEdits = Number(quality.approved_edit_count || 0) > 0;
+  const verifiedPublisher = quality.publisher_verification_status === 'verified';
+  const lastCheckAgeDays = calculateAgeInDays(quality.last_quality_check_at || item.route?.updated_at || '');
+  const needsReview = lastCheckAgeDays === null || lastCheckAgeDays > 365;
+  const missingContext = !hasDescription || (!hasAuthor && !hasUploader);
+  const weakTrustSignals = !verifiedPublisher && !hasCommunityConfirmation && !hasApprovedEdits;
+  const isProblematic = needsReview || missingContext;
+  const isUnclear = weakTrustSignals || missingContext;
+  const isTrusted = !needsReview && verifiedPublisher && (hasCommunityConfirmation || hasApprovedEdits) && hasDescription;
+
+  return {
+    hasDescription,
+    hasAuthor,
+    hasUploader,
+    hasCommunityConfirmation,
+    hasApprovedEdits,
+    verifiedPublisher,
+    needsReview,
+    isProblematic,
+    isUnclear,
+    isTrusted,
+    lastCheckAgeDays,
+  };
+}
+
+function buildCatalogQualityMeta(item) {
+  const quality = item.quality || {};
+  const flags = getCatalogQualityFlags(item);
+  const labels = [];
+
+  if (flags.verifiedPublisher) {
+    labels.push('ověřený publisher');
+  }
+  if (flags.hasCommunityConfirmation) {
+    labels.push(
+      Number(quality.community_confirmation_count || 0) === 1
+        ? '1 komunitní potvrzení'
+        : `${Number(quality.community_confirmation_count || 0)} komunitní potvrzení`
+    );
+  } else if (flags.hasApprovedEdits) {
+    labels.push(
+      Number(quality.approved_edit_count || 0) === 1
+        ? '1 schválená úprava'
+        : `${Number(quality.approved_edit_count || 0)} schválené úpravy`
+    );
+  }
+  if (!flags.hasDescription) {
+    labels.push('bez popisu');
+  }
+  if (!flags.hasAuthor && !flags.hasUploader) {
+    labels.push('chybí autor/publisher');
+  }
+  if (flags.needsReview) {
+    labels.push('potřebuje kontrolu');
+  }
+
+  return labels;
+}
+
+function calculateAgeInDays(value) {
+  if (!value) {
+    return null;
+  }
+  const timestamp = new Date(value).getTime();
+  if (Number.isNaN(timestamp)) {
+    return null;
+  }
+  return Math.floor((Date.now() - timestamp) / (24 * 60 * 60 * 1000));
+}
+
 function matchesPendingSubmissionQuery(item, query) {
   if (!query.trim()) {
     return true;
@@ -2159,6 +2534,33 @@ function matchesPendingSubmissionQuery(item, query) {
     item.duplicateCatalogId,
     item.approvedCatalogId,
     item.rejectedReason,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return haystack.includes(needle);
+}
+
+function matchesCatalogRouteReportQuery(item, query) {
+  if (!query.trim()) {
+    return true;
+  }
+  const needle = query.trim().toLowerCase();
+  const haystack = [
+    item.id,
+    item.catalogRouteId,
+    item.reporterUserId,
+    item.reporterUsername,
+    item.reporterEmail,
+    item.routeName,
+    item.routeGrade,
+    item.routeType,
+    item.locationLabel,
+    item.reasonCode,
+    item.comment,
+    item.status,
+    item.resolutionNote,
+    item.resolvedByAdminName,
   ]
     .filter(Boolean)
     .join(' ')
@@ -2240,11 +2642,80 @@ function matchesAdminUserQuery(item, query) {
   return [item.name, item.email, item.role].filter(Boolean).join(' ').toLowerCase().includes(needle);
 }
 
+function formatCatalogRouteReportReason(value) {
+  if (value === 'incorrect') {
+    return 'Chybné údaje';
+  }
+  if (value === 'unsafe') {
+    return 'Nevhodné / nebezpečné';
+  }
+  if (value === 'duplicate') {
+    return 'Duplicitní cesta';
+  }
+  if (value === 'closed') {
+    return 'Zavřené / retired';
+  }
+  if (value === 'other') {
+    return 'Jiný problém';
+  }
+  return value || 'Neznámý důvod';
+}
+
+function formatCatalogRouteReportStatus(value) {
+  if (value === 'reviewing') {
+    return 'V review';
+  }
+  if (value === 'resolved') {
+    return 'Vyřešeno';
+  }
+  if (value === 'rejected') {
+    return 'Zamítnuto';
+  }
+  return 'Open';
+}
+
+function formatCatalogRouteReportHistoryAction(item) {
+  if (item?.action === 'created') {
+    return 'Report vytvořen';
+  }
+  if (item?.action === 'status_changed') {
+    return 'Změna statusu';
+  }
+  return item?.action || 'Audit událost';
+}
+
+function formatCatalogRouteReportHistoryTransition(item) {
+  if (item?.action === 'created') {
+    return `nový report -> ${formatCatalogRouteReportStatus(item?.toStatus)}`;
+  }
+  const fromStatus = formatCatalogRouteReportStatus(item?.fromStatus);
+  const toStatus = formatCatalogRouteReportStatus(item?.toStatus);
+  return item?.fromStatus ? `${fromStatus} -> ${toStatus}` : toStatus;
+}
+
+function formatCatalogRouteReportHistoryActor(item) {
+  if (item?.actorAdminName) {
+    return `${item.actorAdminName} (admin)`;
+  }
+  if (item?.actorUsername && item?.actorEmail) {
+    return `${item.actorUsername} <${item.actorEmail}>`;
+  }
+  if (item?.actorUsername) {
+    return item.actorUsername;
+  }
+  if (item?.actorUserId) {
+    return item.actorUserId;
+  }
+  return '—';
+}
+
 function showLoggedOutState() {
   state.session = null;
   state.summary = null;
   state.accounts = [];
   state.catalogItems = [];
+  state.catalogRouteReports = [];
+  state.catalogRouteReportHistoryItems = [];
   state.adminUsers = [];
   state.pendingSubmissions = [];
   state.activeTab = 'catalog';
@@ -2614,6 +3085,11 @@ function getVisibleTabNames() {
 }
 
 function canCurrentUserReviewSubmissions() {
+  const role = state.session?.user?.role || '';
+  return role === 'admin' || role === 'moderator';
+}
+
+function canCurrentUserReviewCatalogRouteReports() {
   const role = state.session?.user?.role || '';
   return role === 'admin' || role === 'moderator';
 }

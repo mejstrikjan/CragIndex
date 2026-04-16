@@ -18,7 +18,18 @@ function cloneValue(value) {
 const DUPLICATE_SUGGESTION_MIN_SCORE = 45;
 const DUPLICATE_CONFLICT_MIN_SCORE = 65;
 
-function buildCatalogSelectQuery(whereClause = '') {
+function buildCatalogSelectQuery(whereClause = '', options = {}) {
+  const myRatingSelect =
+    options.myRatingParam
+      ? `my_rating.rating AS my_user_rating`
+      : `NULL::INTEGER AS my_user_rating`;
+  const myRatingJoin =
+    options.myRatingParam
+      ? `
+    LEFT JOIN catalog_route_ratings my_rating
+      ON my_rating.catalog_route_id = route.id
+     AND my_rating.user_id = ${options.myRatingParam}`
+      : '';
   return `
     SELECT
       route.id,
@@ -40,6 +51,8 @@ function buildCatalogSelectQuery(whereClause = '') {
       route.author_name,
       route.uploaded_by_name,
       route.owner_user_id,
+      owner_user.verification_status AS owner_verification_status,
+      owner_user.verified_at AS owner_verified_at,
       route.route_date,
       route.route_status,
       route.favorite AS route_favorite,
@@ -48,6 +61,12 @@ function buildCatalogSelectQuery(whereClause = '') {
       route.created_at AS route_created_at,
       route.updated_at AS route_updated_at,
       route.synced AS route_synced,
+      rating_stats.average_rating,
+      rating_stats.rating_count,
+      ${myRatingSelect},
+      quality_versions.approved_edit_count,
+      quality_versions.last_quality_check_at,
+      quality_submissions.community_confirmation_count,
       area.id AS area_id,
       area.name AS area_name,
       area.type AS area_type,
@@ -73,6 +92,32 @@ function buildCatalogSelectQuery(whereClause = '') {
       sector.updated_at AS sector_updated_at,
       sector.synced AS sector_synced
     FROM catalog_routes route
+    LEFT JOIN app_users owner_user ON owner_user.user_id = route.owner_user_id
+    LEFT JOIN (
+      SELECT
+        catalog_route_id,
+        ROUND(AVG(rating)::numeric, 2) AS average_rating,
+        COUNT(*)::INTEGER AS rating_count
+      FROM catalog_route_ratings
+      GROUP BY catalog_route_id
+    ) rating_stats ON rating_stats.catalog_route_id = route.id
+    ${myRatingJoin}
+    LEFT JOIN (
+      SELECT
+        catalog_route_id,
+        COUNT(*) FILTER (WHERE action <> 'created' AND action <> 'deleted')::INTEGER AS approved_edit_count,
+        MAX(created_at) AS last_quality_check_at
+      FROM catalog_route_versions
+      GROUP BY catalog_route_id
+    ) quality_versions ON quality_versions.catalog_route_id = route.id
+    LEFT JOIN (
+      SELECT
+        approved_catalog_id AS catalog_route_id,
+        COUNT(*) FILTER (WHERE submission_status = 'approved')::INTEGER AS community_confirmation_count
+      FROM pending_catalog_submissions
+      WHERE approved_catalog_id IS NOT NULL
+      GROUP BY approved_catalog_id
+    ) quality_submissions ON quality_submissions.catalog_route_id = route.id
     INNER JOIN catalog_areas area ON area.id = route.area_id
     LEFT JOIN catalog_crags crag ON crag.id = route.crag_id
     LEFT JOIN catalog_sectors sector ON sector.id = route.sector_id
@@ -81,6 +126,9 @@ function buildCatalogSelectQuery(whereClause = '') {
 }
 
 function mapCatalogRow(row) {
+  const ratingAverage = toNullableNumber(row.average_rating);
+  const ratingCount = toNonNegativeInteger(row.rating_count) || (row.rating !== null && row.rating !== undefined ? 1 : 0);
+  const myRating = toNullableInteger(row.my_user_rating);
   const area = {
     id: row.area_id,
     name: row.area_name,
@@ -125,6 +173,18 @@ function mapCatalogRow(row) {
     id: row.id,
     source: row.source,
     source_url: row.source_url,
+    rating_summary: {
+      average_rating: ratingAverage ?? toNullableInteger(row.rating),
+      rating_count: ratingCount,
+      my_rating: myRating,
+    },
+    quality: {
+      approved_edit_count: toNonNegativeInteger(row.approved_edit_count),
+      community_confirmation_count: toNonNegativeInteger(row.community_confirmation_count),
+      last_quality_check_at: toIsoString(row.last_quality_check_at) || toIsoString(row.route_updated_at),
+      publisher_verification_status: row.owner_verification_status === 'verified' ? 'verified' : 'unverified',
+      publisher_verified_at: toIsoString(row.owner_verified_at),
+    },
     area,
     crag,
     sector,
@@ -136,7 +196,10 @@ function mapCatalogRow(row) {
       grade_index: toNullableInteger(row.grade_index),
       type: row.route_type,
       description: row.description || '',
-      rating: toNullableInteger(row.rating),
+      rating:
+        ratingAverage !== null
+          ? Math.max(1, Math.min(5, Math.round(ratingAverage)))
+          : toNullableInteger(row.rating),
       latitude: toNullableNumber(row.route_latitude),
       longitude: toNullableNumber(row.route_longitude),
       area_id: row.area_id,

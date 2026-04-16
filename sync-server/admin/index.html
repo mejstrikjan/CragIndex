@@ -69,6 +69,10 @@
           <p class="summary-label">Pending review</p>
           <p id="summary-pending-submissions" class="summary-value">0</p>
         </article>
+        <article class="summary-card">
+          <p class="summary-label">Open reporty</p>
+          <p id="summary-catalog-route-reports" class="summary-value">0</p>
+        </article>
         <article id="summary-admin-users-card" class="summary-card">
           <p class="summary-label">Admin uživatelé</p>
           <p id="summary-admin-users" class="summary-value">0</p>
@@ -78,6 +82,7 @@
       <nav class="tabs">
         <button class="tab-button is-active" data-tab="catalog" type="button">Otevřená databáze</button>
         <button class="tab-button" data-tab="pending-submissions" data-roles="admin,moderator" type="button">Review fronta</button>
+        <button class="tab-button" data-tab="catalog-route-reports" data-roles="admin,moderator" type="button">Reporty</button>
         <button class="tab-button" data-tab="accounts" data-roles="admin" type="button">Uživatelské účty</button>
         <button class="tab-button" data-tab="admin-users" data-roles="admin" type="button">Admin uživatelé</button>
       </nav>
@@ -96,6 +101,13 @@
             </div>
             <div class="toolbar">
               <input id="catalog-search" class="search-input" type="search" placeholder="Hledat podle názvu, oblasti nebo typu" />
+              <select id="catalog-quality-filter" class="search-input">
+                <option value="all">Všechny záznamy</option>
+                <option value="problematic">Problematické</option>
+                <option value="unclear">Nejasné</option>
+                <option value="needs_review">Potřebují kontrolu</option>
+                <option value="trusted">Důvěryhodné</option>
+              </select>
             </div>
             <div class="table-wrap">
               <table class="data-table">
@@ -557,6 +569,135 @@
                 <button id="pending-submission-approve-button" class="button button-primary" type="button" disabled>Schválit</button>
                 <button id="pending-submission-changes-requested-button" class="button button-secondary" type="button" disabled>Vrátit k úpravě</button>
                 <button id="pending-submission-reject-button" class="button button-danger" type="button" disabled>Zamítnout</button>
+              </div>
+            </form>
+          </article>
+        </div>
+      </section>
+
+      <section id="catalog-route-reports-panel" class="tab-panel">
+        <div class="workspace">
+          <article class="card list-card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Moderace reportů</p>
+                <h2>Nahlášené problémy veřejných tras</h2>
+              </div>
+            </div>
+            <div class="toolbar toolbar-stack">
+              <input id="catalog-route-report-search" class="search-input" type="search" placeholder="Hledat podle cesty, místa, důvodu nebo uživatele" />
+              <div class="toolbar-inline">
+                <label class="field compact-field">
+                  <span>Stav</span>
+                  <select id="catalog-route-report-status-filter">
+                    <option value="open">Open</option>
+                    <option value="reviewing">Reviewing</option>
+                    <option value="all">Vše</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Cesta</th>
+                    <th>Reporter</th>
+                    <th>Důvod</th>
+                    <th>Stav</th>
+                    <th>Aktualizováno</th>
+                    <th>Akce</th>
+                  </tr>
+                </thead>
+                <tbody id="catalog-route-report-table-body"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card editor-card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Detail reportu</p>
+                <h2 id="catalog-route-report-editor-title">Vyber report</h2>
+              </div>
+            </div>
+
+            <form id="catalog-route-report-form" class="form-layout">
+              <section class="form-section">
+                <h3>Meta</h3>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>ID reportu</span>
+                    <input id="catalog-route-report-id" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Stav</span>
+                    <input id="catalog-route-report-status" type="text" readonly />
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Reporter</span>
+                    <input id="catalog-route-report-reporter" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Důvod</span>
+                    <input id="catalog-route-report-reason" type="text" readonly />
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Vytvořeno</span>
+                    <input id="catalog-route-report-created-at" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Naposledy změněno</span>
+                    <input id="catalog-route-report-updated-at" type="text" readonly />
+                  </label>
+                </div>
+              </section>
+
+              <section class="form-section">
+                <h3>Nahlášená trasa</h3>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Název cesty</span>
+                    <input id="catalog-route-report-route-name" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Obtížnost</span>
+                    <input id="catalog-route-report-route-grade" type="text" readonly />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Místo</span>
+                  <input id="catalog-route-report-location" type="text" readonly />
+                </label>
+                <label class="field">
+                  <span>Detail od uživatele</span>
+                  <textarea id="catalog-route-report-comment" rows="5" readonly></textarea>
+                </label>
+              </section>
+
+              <section class="form-section">
+                <h3>Vyřízení</h3>
+                <label class="field">
+                  <span>Poznámka moderátora</span>
+                  <textarea id="catalog-route-report-resolution-note" rows="4" placeholder="volitelné, hlavně při resolve/reject"></textarea>
+                </label>
+              </section>
+
+              <section class="form-section">
+                <h3>Audit historie</h3>
+                <div id="catalog-route-report-history" class="stack-list"></div>
+              </section>
+
+              <div class="form-actions">
+                <button id="catalog-route-report-reviewing-button" class="button button-secondary" type="button" disabled>Přesunout do reviewing</button>
+                <button id="catalog-route-report-resolve-button" class="button button-primary" type="button" disabled>Označit jako resolved</button>
+                <button id="catalog-route-report-reject-button" class="button button-danger" type="button" disabled>Označit jako rejected</button>
               </div>
             </form>
           </article>

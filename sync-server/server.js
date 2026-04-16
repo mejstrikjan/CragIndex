@@ -31,8 +31,25 @@ const {
   getPublicRouteCatalog,
   listCatalogRoutes,
   publishCatalogRoute,
+  rateCatalogRoute,
   upsertCatalogRoute,
 } = require('./catalog');
+const {
+  createCatalogRouteComment,
+  listCatalogRouteComments,
+} = require('./catalog-comments');
+const {
+  listCatalogAreas,
+  listUserWatchedAreaIds,
+  watchCatalogArea,
+  unwatchCatalogArea,
+} = require('./catalog-watchlist');
+const {
+  createCatalogRouteReport,
+  listCatalogRouteReportHistory,
+  listCatalogRouteReports,
+  updateCatalogRouteReportStatus,
+} = require('./catalog-reports');
 const {
   approvePendingCatalogSubmission,
   bulkReviewPendingCatalogSubmissions,
@@ -51,6 +68,25 @@ const {
   readStoreSnapshot,
   upsertAccount,
 } = require('./store');
+const {
+  NotificationError,
+  deleteAllNotifications,
+  deleteNotification,
+  getNotificationPreferences,
+  getUnreadCount,
+  listNotifications,
+  markAllAsRead,
+  markAsRead,
+  updateNotificationPreferences,
+} = require('./notifications');
+const {
+  WatchlistError,
+  addToWatchlist,
+  getWatchlistFeed,
+  listWatchlistItems,
+  listWatchlistItemsByType,
+  removeFromWatchlist,
+} = require('./watchlist');
 
 const ADMIN_DIR = path.join(__dirname, 'admin');
 const ADMIN_FILES = {
@@ -88,7 +124,7 @@ const server = http.createServer(async (request, response) => {
     const adminSession = requestUrl.pathname.startsWith('/admin/api/')
       ? await resolveAdminSession(request)
       : null;
-    const userSession = requiresUserAuth(request.method, requestUrl.pathname)
+    const userSession = shouldResolveUserSession(request, request.method, requestUrl.pathname)
       ? await resolveUserSession(request)
       : null;
 
@@ -235,9 +271,135 @@ const server = http.createServer(async (request, response) => {
           queryText: requestUrl.searchParams.get('q') || '',
           type: requestUrl.searchParams.get('type') || '',
           gradeSystem: requestUrl.searchParams.get('grade_system') || '',
+          scope: requestUrl.searchParams.get('scope') || '',
           hasDescription: requestUrl.searchParams.get('has_description') || '',
           minGradeIndex: requestUrl.searchParams.get('min_grade_index') || '',
           maxGradeIndex: requestUrl.searchParams.get('max_grade_index') || '',
+        }, {
+          userId: userSession?.user?.userId || null,
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/catalog/areas') {
+      sendJson(response, 200, {
+        items: await listCatalogAreas(),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/catalog/watch-areas') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, {
+        areaIds: await listUserWatchedAreaIds(auth.user.userId),
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/catalog/watch-areas') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      sendJson(response, 201, {
+        item: await watchCatalogArea({
+          userId: auth.user.userId,
+          areaId: body.areaId,
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/catalog/watch-areas/')) {
+      const auth = requireUserAuth(userSession);
+      const areaId = decodeURIComponent(requestUrl.pathname.replace('/catalog/watch-areas/', ''));
+      sendJson(response, 200, {
+        item: await unwatchCatalogArea({
+          userId: auth.user.userId,
+          areaId,
+        }),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'POST' &&
+      requestUrl.pathname.endsWith('/rating') &&
+      requestUrl.pathname.startsWith('/catalog/routes/')
+    ) {
+      const auth = requireUserAuth(userSession);
+      const routeId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/catalog/routes/', '')
+          .replace('/rating', '')
+      );
+      const body = await readJsonBody(request);
+      const item = await rateCatalogRoute({
+        catalogRouteId: routeId,
+        userId: auth.user.userId,
+        rating: body.rating,
+      });
+      sendJson(response, 200, {
+        item,
+      });
+      return;
+    }
+
+    if (
+      request.method === 'GET' &&
+      requestUrl.pathname.endsWith('/comments') &&
+      requestUrl.pathname.startsWith('/catalog/routes/')
+    ) {
+      const routeId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/catalog/routes/', '')
+          .replace('/comments', '')
+      );
+      sendJson(response, 200, {
+        items: await listCatalogRouteComments(routeId),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'POST' &&
+      requestUrl.pathname.endsWith('/comments') &&
+      requestUrl.pathname.startsWith('/catalog/routes/')
+    ) {
+      const auth = requireUserAuth(userSession);
+      const routeId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/catalog/routes/', '')
+          .replace('/comments', '')
+      );
+      const body = await readJsonBody(request);
+      sendJson(response, 201, {
+        item: await createCatalogRouteComment({
+          catalogRouteId: routeId,
+          userId: auth.user.userId,
+          comment: body.comment,
+        }),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'POST' &&
+      requestUrl.pathname.endsWith('/report') &&
+      requestUrl.pathname.startsWith('/catalog/routes/')
+    ) {
+      const auth = requireUserAuth(userSession);
+      const routeId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/catalog/routes/', '')
+          .replace('/report', '')
+      );
+      const body = await readJsonBody(request);
+      sendJson(response, 201, {
+        item: await createCatalogRouteReport({
+          catalogRouteId: routeId,
+          reporterUserId: auth.user.userId,
+          reasonCode: body.reasonCode,
+          comment: body.comment ?? null,
         }),
       });
       return;
@@ -307,6 +469,122 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    // Notifications API
+    if (request.method === 'GET' && requestUrl.pathname === '/notifications') {
+      const auth = requireUserAuth(userSession);
+      const unreadOnly = requestUrl.searchParams.get('unread_only') === '1';
+      const limit = parseInt(requestUrl.searchParams.get('limit') || '50', 10);
+      const offset = parseInt(requestUrl.searchParams.get('offset') || '0', 10);
+      sendJson(response, 200, {
+        items: await listNotifications(auth.user.userId, { limit, offset, unreadOnly }),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/notifications/unread-count') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, {
+        count: await getUnreadCount(auth.user.userId),
+      });
+      return;
+    }
+
+    if (request.method === 'PATCH' && requestUrl.pathname === '/notifications/read-all') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, await markAllAsRead(auth.user.userId));
+      return;
+    }
+
+    if (request.method === 'PATCH' && requestUrl.pathname.startsWith('/notifications/') && requestUrl.pathname.endsWith('/read')) {
+      const auth = requireUserAuth(userSession);
+      const notificationId = decodeURIComponent(
+        requestUrl.pathname.replace('/notifications/', '').replace('/read', '')
+      );
+      sendJson(response, 200, {
+        item: await markAsRead(auth.user.userId, notificationId),
+      });
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname === '/notifications') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, await deleteAllNotifications(auth.user.userId));
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/notifications/')) {
+      const auth = requireUserAuth(userSession);
+      const notificationId = decodeURIComponent(requestUrl.pathname.replace('/notifications/', ''));
+      sendJson(response, 200, await deleteNotification(auth.user.userId, notificationId));
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/notification-preferences') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, {
+        preferences: await getNotificationPreferences(auth.user.userId),
+      });
+      return;
+    }
+
+    if (request.method === 'PATCH' && requestUrl.pathname === '/notification-preferences') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        preferences: await updateNotificationPreferences(auth.user.userId, body),
+      });
+      return;
+    }
+
+    // Extended Watchlist API
+    if (request.method === 'GET' && requestUrl.pathname === '/watchlist') {
+      const auth = requireUserAuth(userSession);
+      const entityType = requestUrl.searchParams.get('type');
+      const items = entityType
+        ? await listWatchlistItemsByType(auth.user.userId, entityType)
+        : await listWatchlistItems(auth.user.userId);
+      sendJson(response, 200, { items });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/watchlist/feed') {
+      const auth = requireUserAuth(userSession);
+      const limit = parseInt(requestUrl.searchParams.get('limit') || '50', 10);
+      const since = requestUrl.searchParams.get('since') || null;
+      sendJson(response, 200, {
+        items: await getWatchlistFeed(auth.user.userId, { limit, since }),
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/watchlist') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      sendJson(response, 201, {
+        item: await addToWatchlist({
+          userId: auth.user.userId,
+          entityType: body.entityType,
+          entityId: body.entityId,
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/watchlist/')) {
+      const auth = requireUserAuth(userSession);
+      const parts = requestUrl.pathname.replace('/watchlist/', '').split('/');
+      if (parts.length !== 2) {
+        throw new WatchlistError('Neplatná cesta. Použijte /watchlist/:type/:id');
+      }
+      const [entityType, entityId] = parts.map(decodeURIComponent);
+      sendJson(response, 200, await removeFromWatchlist({
+        userId: auth.user.userId,
+        entityType,
+        entityId,
+      }));
+      return;
+    }
+
     if (request.method === 'GET' && requestUrl.pathname === '/admin/api/summary') {
       const auth = requireAdminAuth(adminSession);
       assertAdminRole(auth, ['admin', 'editor', 'moderator']);
@@ -315,11 +593,13 @@ const server = http.createServer(async (request, response) => {
       const catalogItems = await listCatalogRoutes();
       const adminUsers = auth.user.role === 'admin' ? await listAdminUsers() : [];
       const pendingSubmissions = await listPendingCatalogSubmissions({ status: 'pending' });
+      const openCatalogRouteReports = await listCatalogRouteReports({ status: 'open' });
       sendJson(response, 200, {
         accountCount: accounts.length,
         adminUserCount: adminUsers.length,
         activeRouteCount: catalogItems.length,
         pendingSubmissionCount: pendingSubmissions.length,
+        openCatalogRouteReportCount: openCatalogRouteReports.length,
         lastMutationId: store.lastMutationId,
         schemaVersion: store.schemaVersion,
         totals: buildEntityTotals(store),
@@ -391,6 +671,60 @@ const server = http.createServer(async (request, response) => {
       assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       sendJson(response, 200, {
         items: await listCatalogRoutes(),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/admin/api/catalog-route-reports') {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      sendJson(response, 200, {
+        items: await listCatalogRouteReports({
+          status: requestUrl.searchParams.get('status') || 'open',
+          queryText: requestUrl.searchParams.get('q') || '',
+        }),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'GET' &&
+      requestUrl.pathname.endsWith('/history') &&
+      requestUrl.pathname.startsWith('/admin/api/catalog-route-reports/')
+    ) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const reportId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/catalog-route-reports/', '')
+          .replace('/history', '')
+      );
+      sendJson(response, 200, {
+        items: await listCatalogRouteReportHistory(reportId),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'POST' &&
+      requestUrl.pathname.endsWith('/status') &&
+      requestUrl.pathname.startsWith('/admin/api/catalog-route-reports/')
+    ) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const reportId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/catalog-route-reports/', '')
+          .replace('/status', '')
+      );
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        item: await updateCatalogRouteReportStatus({
+          reportId,
+          status: body.status,
+          resolutionNote: body.resolutionNote ?? null,
+          actorAdminId: auth.user.id,
+        }),
       });
       return;
     }
@@ -836,6 +1170,13 @@ function requiresUserAuth(method, pathname) {
   }
 
   return false;
+}
+
+function shouldResolveUserSession(request, method, pathname) {
+  if (requiresUserAuth(method, pathname)) {
+    return true;
+  }
+  return Boolean(extractBearerToken(request));
 }
 
 function enforceRateLimit(request, requestUrl) {
