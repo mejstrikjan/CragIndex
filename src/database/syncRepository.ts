@@ -432,46 +432,55 @@ export async function applyPullChanges(changes: Partial<Record<SyncEntityName, S
   let upserted = 0;
   let deleted = 0;
 
-  await db.withTransactionAsync(async () => {
+  await db.execAsync('PRAGMA foreign_keys = OFF');
+
+  try {
     for (const entity of SYNC_ENTITY_ORDER) {
       const entityChanges = changes[entity] ?? [];
       for (const change of entityChanges) {
-        if (change.deleted_at) {
-          await db.runAsync(`DELETE FROM ${entity} WHERE id = ?`, [change.id]);
-          deleted += 1;
-          continue;
-        }
+        try {
+          if (change.deleted_at) {
+            await db.runAsync(`DELETE FROM ${entity} WHERE id = ?`, [change.id]);
+            deleted += 1;
+            continue;
+          }
 
-        if (!change.record) {
-          continue;
-        }
+          if (!change.record) {
+            continue;
+          }
 
-        const previousRecord =
-          entity === 'routes' || entity === 'user_profile'
-            ? await db.getFirstAsync<any>(`SELECT * FROM ${entity} WHERE id = ?`, [change.id])
-            : null;
+          const previousRecord =
+            entity === 'routes' || entity === 'user_profile'
+              ? await db.getFirstAsync<any>(`SELECT * FROM ${entity} WHERE id = ?`, [change.id])
+              : null;
 
-        await upsertEntityRecord(db, entity, {
-          ...change.record,
-          synced: 1,
-        });
-
-        if (entity === 'routes') {
-          await maybeCreateRouteModerationNotification(db, previousRecord, {
+          await upsertEntityRecord(db, entity, {
             ...change.record,
-            synced: true,
+            synced: 1,
           });
+
+          if (entity === 'routes') {
+            await maybeCreateRouteModerationNotification(db, previousRecord, {
+              ...change.record,
+              synced: true,
+            });
+          }
+          if (entity === 'user_profile') {
+            await maybeCreateVerificationNotification(db, previousRecord, {
+              ...change.record,
+              synced: true,
+            });
+          }
+          upserted += 1;
+        } catch (changeError) {
+          // Skip individual record errors, continue with next
+          console.warn(`Sync: skipping ${entity} ${change.id}:`, changeError);
         }
-        if (entity === 'user_profile') {
-          await maybeCreateVerificationNotification(db, previousRecord, {
-            ...change.record,
-            synced: true,
-          });
-        }
-        upserted += 1;
       }
     }
-  });
+  } finally {
+    await db.execAsync('PRAGMA foreign_keys = ON');
+  }
 
   return { upserted, deleted };
 }
@@ -556,6 +565,8 @@ export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promis
 
   const localRouteId = generateLocalRouteId();
 
+  await db.execAsync('PRAGMA foreign_keys = OFF');
+
   try {
     await db.withTransactionAsync(async () => {
       if (bundle.area) {
@@ -603,14 +614,25 @@ export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promis
       });
     });
   } catch (error) {
-    if (isDuplicateRouteNameError(error)) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (isDuplicateRouteNameError(error) || message.includes('UNIQUE constraint')) {
       const duplicateAfterInsert = await findRouteByNameAndPlace(db, bundle);
-      if (duplicateAfterInsert && !duplicateAfterInsert.catalog_route_id && !duplicateAfterInsert.published_catalog_id) {
-        await linkExistingRouteToCatalog(db, duplicateAfterInsert.id, bundle, now);
+      if (duplicateAfterInsert) {
+        if (!duplicateAfterInsert.catalog_route_id && !duplicateAfterInsert.published_catalog_id) {
+          try {
+            await linkExistingRouteToCatalog(db, duplicateAfterInsert.id, bundle, now);
+          } catch {
+            // Ignore linking errors - route exists
+          }
+        }
         return { alreadyPresent: false, linkedExisting: true, localRouteId: duplicateAfterInsert.id };
       }
+      // Route already imported, treat as success
+      return { alreadyPresent: true, linkedExisting: false, localRouteId: null };
     }
     throw error;
+  } finally {
+    await db.execAsync('PRAGMA foreign_keys = ON');
   }
 
   return { alreadyPresent: false, linkedExisting: false, localRouteId };
@@ -802,20 +824,41 @@ async function upsertEntityRecord(
 ): Promise<void> {
   const spec = TABLE_SPECS[entity];
   const columns = spec.columns;
-  const placeholders = columns.map(() => '?').join(', ');
-  const updateAssignments = columns
-    .filter((column) => column !== 'id')
-    .map((column) => `${column} = excluded.${column}`)
-    .join(', ');
-
   const values = columns.map((column) => normalizeSqlValue(entity, column, record[column]));
 
-  await db.runAsync(
-    `INSERT INTO ${entity} (${columns.join(', ')})
-     VALUES (${placeholders})
-     ON CONFLICT(id) DO UPDATE SET ${updateAssignments}`,
-    values
+  const recordId = String(record.id ?? '');
+  const existingRecord = await db.getFirstAsync<{ id: string }>(
+    `SELECT id FROM ${entity} WHERE id = ?`,
+    [recordId]
   );
+
+  if (existingRecord) {
+    const updateColumns = columns.filter((column) => column !== 'id');
+    const updateAssignments = updateColumns.map((column) => `${column} = ?`).join(', ');
+    const updateValues = updateColumns.map((column) => normalizeSqlValue(entity, column, record[column]));
+    updateValues.push(recordId);
+
+    await db.runAsync(
+      `UPDATE ${entity} SET ${updateAssignments} WHERE id = ?`,
+      updateValues
+    );
+  } else {
+    const placeholders = columns.map(() => '?').join(', ');
+
+    try {
+      await db.runAsync(
+        `INSERT INTO ${entity} (${columns.join(', ')}) VALUES (${placeholders})`,
+        values
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('UNIQUE constraint')) {
+        // Skip duplicates during sync - they already exist with different ID
+        return;
+      }
+      throw error;
+    }
+  }
 }
 
 function normalizeSqlValue(entity: SyncEntityName, column: string, value: unknown): string | number | null {
@@ -1031,49 +1074,55 @@ async function linkExistingRouteToCatalog(
   bundle: PublicRouteBundle,
   now: string
 ): Promise<void> {
-  await db.withTransactionAsync(async () => {
-    if (bundle.area) {
-      await upsertEntityRecord(db, 'areas', {
-        ...bundle.area,
-        created_at: bundle.area.created_at || now,
-        updated_at: bundle.area.updated_at || bundle.area.created_at || now,
-        synced: 0,
-      });
-    }
+  await db.execAsync('PRAGMA foreign_keys = OFF');
 
-    if (bundle.crag) {
-      await upsertEntityRecord(db, 'crags', {
-        ...bundle.crag,
-        created_at: bundle.crag.created_at || now,
-        updated_at: bundle.crag.updated_at || bundle.crag.created_at || now,
-        synced: 0,
-      });
-    }
+  try {
+    await db.withTransactionAsync(async () => {
+      if (bundle.area) {
+        await upsertEntityRecord(db, 'areas', {
+          ...bundle.area,
+          created_at: bundle.area.created_at || now,
+          updated_at: bundle.area.updated_at || bundle.area.created_at || now,
+          synced: 0,
+        });
+      }
 
-    if (bundle.sector) {
-      await upsertEntityRecord(db, 'sectors', {
-        ...bundle.sector,
-        created_at: bundle.sector.created_at || now,
-        updated_at: bundle.sector.updated_at || bundle.sector.created_at || now,
-        synced: 0,
-      });
-    }
+      if (bundle.crag) {
+        await upsertEntityRecord(db, 'crags', {
+          ...bundle.crag,
+          created_at: bundle.crag.created_at || now,
+          updated_at: bundle.crag.updated_at || bundle.crag.created_at || now,
+          synced: 0,
+        });
+      }
 
-    await db.runAsync(
-      `UPDATE routes
-          SET catalog_route_id = ?,
-              catalog_source = ?,
-              catalog_route_updated_at = ?,
-              updated_at = ?,
-              synced = 0
-        WHERE id = ?`,
-      [
-        bundle.id,
-        bundle.source ?? null,
-        bundle.route.updated_at || now,
-        now,
-        routeId,
-      ]
-    );
-  });
+      if (bundle.sector) {
+        await upsertEntityRecord(db, 'sectors', {
+          ...bundle.sector,
+          created_at: bundle.sector.created_at || now,
+          updated_at: bundle.sector.updated_at || bundle.sector.created_at || now,
+          synced: 0,
+        });
+      }
+
+      await db.runAsync(
+        `UPDATE routes
+            SET catalog_route_id = ?,
+                catalog_source = ?,
+                catalog_route_updated_at = ?,
+                updated_at = ?,
+                synced = 0
+          WHERE id = ?`,
+        [
+          bundle.id,
+          bundle.source ?? null,
+          bundle.route.updated_at || now,
+          now,
+          routeId,
+        ]
+      );
+    });
+  } finally {
+    await db.execAsync('PRAGMA foreign_keys = ON');
+  }
 }

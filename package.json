@@ -1,11 +1,12 @@
 {
   "name": "climbing-app",
-  "version": "2.0.4",
+  "version": "2.0.7",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
+    "postinstall": "node scripts/apply-react-native-devtools-patch.js",
     "web": "expo start --web",
     "sync:server": "node sync-server/server.js",
     "sync:server:reset": "node sync-server/reset-store.js",

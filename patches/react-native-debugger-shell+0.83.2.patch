@@ -1,0 +1,115 @@
+diff --git a/node_modules/@react-native/debugger-shell/dist/node/index.js b/node_modules/@react-native/debugger-shell/dist/node/index.js
+--- a/node_modules/@react-native/debugger-shell/dist/node/index.js
++++ b/node_modules/@react-native/debugger-shell/dist/node/index.js
+@@ -8,6 +8,8 @@ exports.unstable_prepareDebuggerShell = unstable_prepareDebuggerShell;
+ exports.unstable_spawnDebuggerShellWithArgs =
+   unstable_spawnDebuggerShellWithArgs;
+ var _LaunchUtils = require("./private/LaunchUtils");
+ const { spawn } = require("cross-spawn");
++const fs = require("fs");
++const os = require("os");
+ const path = require("path");
+ const DEVTOOLS_BINARY_DOTSLASH_FILE = path.join(
+   __dirname,
+@@ -17,7 +19,7 @@ async function unstable_spawnDebuggerShellWithArgs(
+   args,
+   { mode = "detached", flavor = "prebuilt", prebuiltBinaryPath } = {},
+ ) {
+-  const [binaryPath, baseArgs] = getShellBinaryAndArgs(
++  const [binaryPath, baseArgs] = await getShellBinaryAndArgs(
+     flavor,
+     prebuiltBinaryPath,
+   );
+@@ -81,7 +83,7 @@ async function unstable_prepareDebuggerShell(
+       default:
+         throw new Error(`Unknown flavor: ${flavor}`);
+     }
+-    const [binaryPath, baseArgs] = getShellBinaryAndArgs(
++    const [binaryPath, baseArgs] = await getShellBinaryAndArgs(
+       flavor,
+       prebuiltBinaryPath,
+     );
+@@ -105,9 +107,12 @@ async function unstable_prepareDebuggerShell(
+     };
+   }
+ }
+-function getShellBinaryAndArgs(flavor, prebuiltBinaryPath) {
++async function getShellBinaryAndArgs(flavor, prebuiltBinaryPath) {
+   switch (flavor) {
+     case "prebuilt":
++      if (process.platform === "linux") {
++        return await prepareLinuxDebuggerShell(prebuiltBinaryPath);
++      }
+       return [
+         require("fb-dotslash"),
+         [prebuiltBinaryPath ?? DEVTOOLS_BINARY_DOTSLASH_FILE],
+@@ -118,3 +123,69 @@ function getShellBinaryAndArgs(flavor, prebuiltBinaryPath) {
+       throw new Error(`Unknown flavor: ${flavor}`);
+   }
+ }
++async function prepareLinuxDebuggerShell(prebuiltBinaryPath) {
++  const relativeBinaryPath = getLinuxPrebuiltRelativeBinaryPath();
++  if (relativeBinaryPath == null) {
++    return [
++      require("fb-dotslash"),
++      [prebuiltBinaryPath ?? DEVTOOLS_BINARY_DOTSLASH_FILE],
++    ];
++  }
++  const cachedBinaryPath = findCachedDotSlashBinary(
++    path.join(os.homedir(), ".cache", "dotslash"),
++    relativeBinaryPath,
++  );
++  if (cachedBinaryPath == null) {
++    return [
++      require("fb-dotslash"),
++      [prebuiltBinaryPath ?? DEVTOOLS_BINARY_DOTSLASH_FILE],
++    ];
++  }
++  const sourceDir = path.dirname(cachedBinaryPath);
++  const targetDir = path.join(
++    os.tmpdir(),
++    `react-native-devtools-${process.arch}`,
++  );
++  fs.rmSync(targetDir, { recursive: true, force: true });
++  fs.cpSync(sourceDir, targetDir, { recursive: true });
++  fs.renameSync(
++    path.join(targetDir, "React Native DevTools"),
++    path.join(targetDir, "ReactNativeDevTools"),
++  );
++  return [path.join(targetDir, "ReactNativeDevTools"), ["--no-sandbox"]];
++}
++function getLinuxPrebuiltRelativeBinaryPath() {
++  switch (process.arch) {
++    case "x64":
++      return path.join(
++        "React Native DevTools-linux-x64",
++        "React Native DevTools",
++      );
++    case "arm64":
++      return path.join(
++        "React Native DevTools-linux-arm64",
++        "React Native DevTools",
++      );
++    default:
++      return null;
++  }
++}
++function findCachedDotSlashBinary(cacheRoot, relativeBinaryPath) {
++  if (!fs.existsSync(cacheRoot)) {
++    return null;
++  }
++  const stack = [cacheRoot];
++  while (stack.length > 0) {
++    const currentDir = stack.pop();
++    const candidatePath = path.join(currentDir, relativeBinaryPath);
++    if (fs.existsSync(candidatePath)) {
++      return candidatePath;
++    }
++    for (const dirent of fs.readdirSync(currentDir, { withFileTypes: true })) {
++      if (dirent.isDirectory()) {
++        stack.push(path.join(currentDir, dirent.name));
++      }
++    }
++  }
++  return null;
++}
