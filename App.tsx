@@ -1,10 +1,25 @@
+import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
+import * as Notifications from 'expo-notifications';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
-import { SyncAuthProvider } from './src/auth/SyncAuthContext';
+import { SyncAuthProvider, useSyncAuth } from './src/auth/SyncAuthContext';
 import { AppThemeProvider, useAppTheme } from './src/theme';
 import { ToastProvider } from './src/ui/toast';
+import {
+  syncPushNotificationsForCurrentUser,
+  unregisterStoredPushNotifications,
+} from './src/services/notificationService';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
 
 export default function App() {
   return (
@@ -36,11 +51,37 @@ function AppShell() {
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <SyncAuthProvider>
         <ToastProvider>
+          <PushNotificationBridge />
           <AppNavigator />
         </ToastProvider>
       </SyncAuthProvider>
     </View>
   );
+}
+
+function PushNotificationBridge() {
+  const { isAuthenticated } = useSyncAuth();
+
+  useEffect(() => {
+    const sync = async () => {
+      try {
+        if (isAuthenticated) {
+          await syncPushNotificationsForCurrentUser();
+        } else {
+          await unregisterStoredPushNotifications();
+        }
+      } catch (error) {
+        console.warn(
+          '[push] auth sync failed:',
+          error instanceof Error ? error.message : 'unknown error'
+        );
+      }
+    };
+
+    sync();
+  }, [isAuthenticated]);
+
+  return null;
 }
 
 const styles = StyleSheet.create({

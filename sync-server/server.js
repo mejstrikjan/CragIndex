@@ -80,6 +80,10 @@ const {
   updateNotificationPreferences,
 } = require('./notifications');
 const {
+  registerNotificationDevice,
+  unregisterNotificationDevice,
+} = require('./push-devices');
+const {
   WatchlistError,
   addToWatchlist,
   getWatchlistFeed,
@@ -533,6 +537,31 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 200, {
         preferences: await updateNotificationPreferences(auth.user.userId, body),
       });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/notification-devices') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      sendJson(response, 201, {
+        item: await registerNotificationDevice({
+          userId: auth.user.userId,
+          expoPushToken: body.expoPushToken,
+          platform: body.platform,
+          deviceName: body.deviceName,
+          appVersion: body.appVersion,
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname === '/notification-devices') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      sendJson(response, 200, await unregisterNotificationDevice({
+        userId: auth.user.userId,
+        expoPushToken: body.expoPushToken,
+      }));
       return;
     }
 

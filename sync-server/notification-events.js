@@ -43,8 +43,8 @@ async function notifySubmissionChangesRequested({ userId, submissionId, routeNam
   });
 }
 
-async function notifyNewRouteInWatchedArea({ areaId, areaName, catalogRouteId, routeName }) {
-  const watchers = await getAreaWatchers(areaId);
+async function notifyNewRouteInWatchedArea({ areaId, areaName, cragId = null, sectorId = null, catalogRouteId, routeName }) {
+  const watchers = await getNewRouteWatchers({ areaId, cragId, sectorId });
   if (watchers.length === 0) {
     return [];
   }
@@ -171,6 +171,29 @@ async function getAreaWatchers(areaId) {
     `,
     [areaId]
   );
+  return result.rows.map((row) => ({ userId: row.user_id }));
+}
+
+async function getNewRouteWatchers({ areaId, cragId = null, sectorId = null }) {
+  const result = await query(
+    `
+      WITH watched_users AS (
+        SELECT DISTINCT user_id
+        FROM watchlist_items
+        WHERE (entity_type = 'area' AND entity_id = $1)
+           OR ($2::TEXT IS NOT NULL AND entity_type = 'crag' AND entity_id = $2)
+           OR ($3::TEXT IS NOT NULL AND entity_type = 'sector' AND entity_id = $3)
+        UNION
+        SELECT DISTINCT user_id
+        FROM app_user_watched_areas
+        WHERE area_id = $1
+      )
+      SELECT DISTINCT user_id
+      FROM watched_users
+    `,
+    [areaId, cragId, sectorId]
+  );
+
   return result.rows.map((row) => ({ userId: row.user_id }));
 }
 

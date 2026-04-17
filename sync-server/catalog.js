@@ -215,6 +215,8 @@ async function publishCatalogRoute(input) {
         await notifyNewRouteInWatchedArea({
           areaId: publishedItem.area.id,
           areaName: publishedItem.area.name || 'Neznámá oblast',
+          cragId: publishedItem.crag?.id || null,
+          sectorId: publishedItem.sector?.id || null,
           catalogRouteId: publishedItem.id,
           routeName: publishedItem.route?.name || 'Neznámá cesta',
         });

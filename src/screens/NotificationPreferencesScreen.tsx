@@ -13,6 +13,8 @@ import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { useToast } from '../ui/toast';
 import {
   fetchNotificationPreferences,
+  registerPushNotifications,
+  unregisterStoredPushNotifications,
   updateNotificationPreferences,
 } from '../services/notificationService';
 
@@ -21,6 +23,7 @@ interface PreferenceItem {
   label: string;
   description: string;
   category: 'notifications' | 'channels';
+  disabled?: boolean;
 }
 
 const PREFERENCE_ITEMS: PreferenceItem[] = [
@@ -77,6 +80,7 @@ const PREFERENCE_ITEMS: PreferenceItem[] = [
     label: 'E-mailové notifikace',
     description: 'Dostávat důležité notifikace také e-mailem',
     category: 'channels',
+    disabled: true,
   },
 ];
 
@@ -120,13 +124,21 @@ export function NotificationPreferencesScreen() {
       setPreferences((prev) => (prev ? { ...prev, [key]: value } : prev));
 
       try {
+        if (key === 'pushEnabled') {
+          if (value) {
+            await registerPushNotifications();
+          } else {
+            await unregisterStoredPushNotifications();
+          }
+        }
+
         const updated = await updateNotificationPreferences({ [key]: value });
         setPreferences(updated);
       } catch (error) {
         setPreferences((prev) => (prev ? { ...prev, [key]: previousValue } : prev));
         toast.show({
           title: 'Chyba',
-          message: 'Nepodařilo se uložit nastavení',
+          message: error instanceof Error ? error.message : 'Nepodařilo se uložit nastavení',
           variant: 'error',
         });
       } finally {
@@ -177,12 +189,15 @@ export function NotificationPreferencesScreen() {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Kanály doručení</Text>
         <Text style={styles.sectionSubtitle}>
-          Push a e-mailové notifikace budou dostupné v budoucí verzi.
+          Push notifikace můžete zapnout hned. E-mailové notifikace zatím připravujeme.
         </Text>
         {channelItems.map((item) => (
-          <View key={item.key} style={[styles.preferenceRow, styles.preferenceRowDisabled]}>
+          <View
+            key={item.key}
+            style={[styles.preferenceRow, item.disabled && styles.preferenceRowDisabled]}
+          >
             <View style={styles.preferenceText}>
-              <Text style={[styles.preferenceLabel, styles.preferenceLabelDisabled]}>
+              <Text style={[styles.preferenceLabel, item.disabled && styles.preferenceLabelDisabled]}>
                 {item.label}
               </Text>
               <Text style={styles.preferenceDescription}>{item.description}</Text>
@@ -190,7 +205,7 @@ export function NotificationPreferencesScreen() {
             <Switch
               value={preferences?.[item.key] as boolean ?? false}
               onValueChange={(value) => handleToggle(item.key, value)}
-              disabled={true}
+              disabled={Boolean(item.disabled) || updating === item.key}
               trackColor={{ false: colors.surfaceMuted, true: colors.primary }}
               thumbColor={colors.surface}
             />
@@ -199,7 +214,7 @@ export function NotificationPreferencesScreen() {
       </View>
 
       <Text style={styles.footer}>
-        In-app notifikace jsou vždy aktivní. Změny se ukládají automaticky.
+        In-app notifikace jsou vždy aktivní. Push vyžadují povolení v systému a fyzické zařízení.
       </Text>
     </ScrollView>
   );

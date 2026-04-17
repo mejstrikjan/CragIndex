@@ -1,5 +1,6 @@
 const { query, withTransaction } = require('./db');
 const { createId } = require('./auth-crypto');
+const { sendPushNotificationToUser } = require('./push-devices');
 
 const NOTIFICATION_TYPES = [
   'submission_approved',
@@ -88,7 +89,8 @@ async function createNotification({ userId, type, title, body, payload }) {
   }
 
   const preferences = await getNotificationPreferences(normalizedUserId);
-  if (preferences && preferences[type] === false) {
+  const preferenceKey = getPreferenceKeyForNotificationType(type);
+  if (preferenceKey && preferences && preferences[preferenceKey] === false) {
     return null;
   }
 
@@ -102,7 +104,21 @@ async function createNotification({ userId, type, title, body, payload }) {
     [id, normalizedUserId, type, title, body || null, payload ? JSON.stringify(payload) : null]
   );
 
-  return mapNotificationRow(result.rows[0]);
+  const notification = mapNotificationRow(result.rows[0]);
+
+  if (preferences?.pushEnabled) {
+    try {
+      await sendPushNotificationToUser(normalizedUserId, {
+        title: notification.title,
+        body: notification.body || notification.title,
+        data: buildPushPayload(notification),
+      });
+    } catch (error) {
+      console.error('[notifications] failed to send push notification:', error.message);
+    }
+  }
+
+  return notification;
 }
 
 async function createNotificationBatch(notifications) {
@@ -252,6 +268,27 @@ function getDefaultPreferences(userId) {
     createdAt: null,
     updatedAt: null,
   };
+}
+
+function buildPushPayload(notification) {
+  return {
+    notificationId: notification.id,
+    type: notification.type,
+    ...notification.payload,
+  };
+}
+
+function getPreferenceKeyForNotificationType(type) {
+  const map = {
+    submission_approved: 'submissionApproved',
+    submission_rejected: 'submissionRejected',
+    submission_changes_requested: 'submissionChangesRequested',
+    new_route_in_watched_area: 'newRouteInWatchedArea',
+    route_updated: 'routeUpdated',
+    report_resolved: 'reportResolved',
+    mention: 'mention',
+  };
+  return map[type] || null;
 }
 
 function normalizeUserId(value) {

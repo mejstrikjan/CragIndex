@@ -1,3 +1,5 @@
+import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
 import {
   Notification,
   NotificationPreferences,
@@ -6,6 +8,11 @@ import {
   WatchlistFeedItem,
 } from '../types';
 import { getSyncAccount } from '../database/syncRepository';
+import {
+  clearStoredPushToken,
+  getStoredPushToken,
+  saveStoredPushToken,
+} from '../database/preferencesRepository';
 import { normalizeServerUrl } from '../config/sync';
 
 interface NotificationsResponse {
@@ -22,6 +29,13 @@ interface NotificationResponse {
 
 interface PreferencesResponse {
   preferences: NotificationPreferences;
+}
+
+interface NotificationDeviceResponse {
+  item: {
+    id: string;
+    expoPushToken: string;
+  };
 }
 
 interface WatchlistResponse {
@@ -163,11 +177,12 @@ export async function updateNotificationPreferences(
 ): Promise<NotificationPreferences> {
   const serverUrl = await getServerUrl();
   const headers = await getAuthHeaders();
+  const normalizedUpdates = mapPreferenceUpdatesToApi(updates);
 
   const response = await fetch(`${serverUrl}/notification-preferences`, {
     method: 'PATCH',
     headers,
-    body: JSON.stringify(updates),
+    body: JSON.stringify(normalizedUpdates),
   });
   if (!response.ok) {
     throw new Error(`Nepodařilo se uložit nastavení: ${response.status}`);
@@ -175,6 +190,70 @@ export async function updateNotificationPreferences(
 
   const data: PreferencesResponse = await response.json();
   return data.preferences;
+}
+
+export async function registerPushNotifications(): Promise<string> {
+  if (Platform.OS === 'web') {
+    throw new Error('Push notifikace jsou dostupné jen v mobilní aplikaci.');
+  }
+
+  const currentPermissions = await Notifications.getPermissionsAsync();
+  let status = currentPermissions.status;
+
+  if (status !== 'granted') {
+    const requestedPermissions = await Notifications.requestPermissionsAsync();
+    status = requestedPermissions.status;
+  }
+
+  if (status !== 'granted') {
+    throw new Error('Push notifikace nejsou v zařízení povolené.');
+  }
+
+  const tokenResponse = await Notifications.getExpoPushTokenAsync();
+  const expoPushToken = tokenResponse.data;
+
+  if (!expoPushToken) {
+    throw new Error('Nepodařilo se získat push token zařízení.');
+  }
+
+  await registerNotificationDevice(expoPushToken);
+  await saveStoredPushToken(expoPushToken);
+  return expoPushToken;
+}
+
+export async function unregisterStoredPushNotifications(): Promise<void> {
+  const storedToken = await getStoredPushToken();
+  if (!storedToken) {
+    return;
+  }
+
+  try {
+    await unregisterNotificationDevice(storedToken);
+  } finally {
+    await clearStoredPushToken();
+  }
+}
+
+export async function syncPushNotificationsForCurrentUser(): Promise<void> {
+  const preferences = await fetchNotificationPreferences();
+  if (!preferences.pushEnabled) {
+    await unregisterStoredPushNotifications();
+    return;
+  }
+
+  const storedToken = await getStoredPushToken();
+
+  try {
+    const nextToken = await registerPushNotifications();
+    if (storedToken && storedToken !== nextToken) {
+      await saveStoredPushToken(nextToken);
+    }
+  } catch (error) {
+    console.warn(
+      '[push] registration failed:',
+      error instanceof Error ? error.message : 'unknown error'
+    );
+  }
 }
 
 // Watchlist functions
@@ -251,6 +330,69 @@ export async function fetchWatchlistFeed(options: {
 
   const data: WatchlistFeedResponse = await response.json();
   return data.items || [];
+}
+
+async function registerNotificationDevice(expoPushToken: string): Promise<void> {
+  const serverUrl = await getServerUrl();
+  const headers = await getAuthHeaders();
+
+  const response = await fetch(`${serverUrl}/notification-devices`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      expoPushToken,
+      platform: Platform.OS,
+    }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || `Nepodařilo se zaregistrovat zařízení: ${response.status}`);
+  }
+
+  await response.json().catch(() => ({} as NotificationDeviceResponse));
+}
+
+async function unregisterNotificationDevice(expoPushToken: string): Promise<void> {
+  const serverUrl = await getServerUrl();
+  const headers = await getAuthHeaders();
+
+  const response = await fetch(`${serverUrl}/notification-devices`, {
+    method: 'DELETE',
+    headers,
+    body: JSON.stringify({
+      expoPushToken,
+    }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || `Nepodařilo se odregistrovat zařízení: ${response.status}`);
+  }
+}
+
+function mapPreferenceUpdatesToApi(
+  updates: Partial<Omit<NotificationPreferences, 'userId' | 'createdAt' | 'updatedAt'>>
+) {
+  const map: Record<string, string> = {
+    submissionApproved: 'submission_approved',
+    submissionRejected: 'submission_rejected',
+    submissionChangesRequested: 'submission_changes_requested',
+    newRouteInWatchedArea: 'new_route_in_watched_area',
+    routeUpdated: 'route_updated',
+    reportResolved: 'report_resolved',
+    mention: 'mention',
+    pushEnabled: 'push_enabled',
+    emailEnabled: 'email_enabled',
+  };
+
+  return Object.entries(updates).reduce<Record<string, boolean>>((result, [key, value]) => {
+    const apiKey = map[key];
+    if (apiKey && typeof value === 'boolean') {
+      result[apiKey] = value;
+    }
+    return result;
+  }, {});
 }
 
 export function getNotificationIcon(type: Notification['type']): string {
