@@ -2,22 +2,22 @@
   "expo": {
     "name": "CragIndex",
     "slug": "cragindex",
-    "version": "2.0.8",
+    "version": "2.0.9",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#F4EFEA"
+      "backgroundColor": "#FAF9F7"
     },
     "ios": {
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 20,
+      "versionCode": 21,
       "adaptiveIcon": {
-        "backgroundColor": "#F4EFEA",
+        "backgroundColor": "#FAF9F7",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
