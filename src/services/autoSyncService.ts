@@ -1,0 +1,163 @@
+import { AppState, AppStateStatus } from 'react-native';
+import { getSyncMode, SyncMode } from '../database/preferencesRepository';
+import { getSyncAccount } from '../database/syncRepository';
+import { syncNow, SyncRunSummary } from './syncService';
+
+type SyncListener = (summary: SyncRunSummary | null, error: Error | null) => void;
+
+const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000; // 5 minut
+const MIN_SYNC_INTERVAL_MS = 30 * 1000; // Min 30 sekund mezi syncy
+const DEBOUNCE_MS = 2000; // 2 sekundy debounce pro změny
+
+let syncMode: SyncMode = 'auto';
+let intervalId: ReturnType<typeof setInterval> | null = null;
+let lastSyncTimestamp = 0;
+let pendingSyncTimeout: ReturnType<typeof setTimeout> | null = null;
+let isSyncing = false;
+let listeners: SyncListener[] = [];
+let isInitialized = false;
+
+export function addSyncListener(listener: SyncListener): () => void {
+  listeners.push(listener);
+  return () => {
+    listeners = listeners.filter((l) => l !== listener);
+  };
+}
+
+function notifyListeners(summary: SyncRunSummary | null, error: Error | null) {
+  listeners.forEach((listener) => {
+    try {
+      listener(summary, error);
+    } catch (e) {
+      console.warn('Sync listener error:', e);
+    }
+  });
+}
+
+export async function initAutoSync(): Promise<void> {
+  if (isInitialized) {
+    return;
+  }
+  isInitialized = true;
+
+  syncMode = await getSyncMode();
+
+  AppState.addEventListener('change', handleAppStateChange);
+
+  if (syncMode === 'auto') {
+    startAutoSyncInterval();
+    triggerSync();
+  }
+}
+
+export async function setSyncModeAndRestart(mode: SyncMode): Promise<void> {
+  syncMode = mode;
+
+  stopAutoSyncInterval();
+
+  if (mode === 'auto') {
+    startAutoSyncInterval();
+    triggerSync();
+  }
+}
+
+export function getCurrentSyncMode(): SyncMode {
+  return syncMode;
+}
+
+export function triggerSync(): void {
+  if (syncMode !== 'auto') {
+    return;
+  }
+
+  if (pendingSyncTimeout) {
+    clearTimeout(pendingSyncTimeout);
+  }
+
+  pendingSyncTimeout = setTimeout(() => {
+    pendingSyncTimeout = null;
+    void performSyncIfNeeded();
+  }, DEBOUNCE_MS);
+}
+
+export async function performManualPush(): Promise<SyncRunSummary> {
+  return performSyncNow();
+}
+
+export async function performManualPull(): Promise<SyncRunSummary> {
+  return performSyncNow();
+}
+
+async function performSyncIfNeeded(): Promise<void> {
+  const now = Date.now();
+  if (now - lastSyncTimestamp < MIN_SYNC_INTERVAL_MS) {
+    return;
+  }
+
+  await performSyncNow();
+}
+
+async function performSyncNow(): Promise<SyncRunSummary> {
+  if (isSyncing) {
+    throw new Error('Synchronizace už probíhá.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated) {
+    throw new Error('Pro synchronizaci se nejdřív přihlaste.');
+  }
+
+  isSyncing = true;
+  lastSyncTimestamp = Date.now();
+
+  try {
+    const summary = await syncNow();
+    notifyListeners(summary, null);
+    return summary;
+  } catch (error) {
+    notifyListeners(null, error instanceof Error ? error : new Error(String(error)));
+    throw error;
+  } finally {
+    isSyncing = false;
+  }
+}
+
+function startAutoSyncInterval(): void {
+  if (intervalId) {
+    return;
+  }
+
+  intervalId = setInterval(() => {
+    void performSyncIfNeeded();
+  }, AUTO_SYNC_INTERVAL_MS);
+}
+
+function stopAutoSyncInterval(): void {
+  if (intervalId) {
+    clearInterval(intervalId);
+    intervalId = null;
+  }
+
+  if (pendingSyncTimeout) {
+    clearTimeout(pendingSyncTimeout);
+    pendingSyncTimeout = null;
+  }
+}
+
+function handleAppStateChange(nextState: AppStateStatus): void {
+  if (syncMode !== 'auto') {
+    return;
+  }
+
+  if (nextState === 'active') {
+    triggerSync();
+  }
+}
+
+export function getIsSyncing(): boolean {
+  return isSyncing;
+}
+
+export function getLastSyncTimestamp(): number {
+  return lastSyncTimestamp;
+}

@@ -39,6 +39,8 @@ interface PullResponse {
 
 interface CatalogResponse {
   items: PublicRouteBundle[];
+  deleted_ids?: string[];
+  server_timestamp?: string;
 }
 
 interface CatalogAreaResponse {
@@ -229,7 +231,22 @@ export async function syncNow(): Promise<SyncRunSummary> {
   };
 }
 
+export interface CatalogFetchResult {
+  items: PublicRouteBundle[];
+  deletedIds: string[];
+  serverTimestamp: string | null;
+  isIncremental: boolean;
+}
+
 export async function fetchPublicRouteCatalog(filters: PublicCatalogFilters = {}): Promise<PublicRouteBundle[]> {
+  const result = await fetchPublicRouteCatalogWithMeta(filters);
+  return result.items;
+}
+
+export async function fetchPublicRouteCatalogWithMeta(
+  filters: PublicCatalogFilters = {},
+  updatedSince?: string | null
+): Promise<CatalogFetchResult> {
   const account = await getSyncAccount();
   const serverUrl = normalizeServerUrl(account.config.server_url);
   const params = new URLSearchParams();
@@ -258,13 +275,22 @@ export async function fetchPublicRouteCatalog(filters: PublicCatalogFilters = {}
   if (typeof filters.maxGradeIndex === 'number') {
     params.set('max_grade_index', String(filters.maxGradeIndex));
   }
+  if (updatedSince) {
+    params.set('updated_since', updatedSince);
+  }
 
   const url = `${serverUrl}/catalog/routes${params.size > 0 ? `?${params.toString()}` : ''}`;
   if (account.isAuthenticated && account.config.auth_token) {
     headers.Authorization = `Bearer ${account.config.auth_token}`;
   }
   const response = await fetchJson<CatalogResponse>(url, Object.keys(headers).length > 0 ? { headers } : undefined);
-  return response.items ?? [];
+  
+  return {
+    items: response.items ?? [],
+    deletedIds: response.deleted_ids ?? [],
+    serverTimestamp: response.server_timestamp ?? null,
+    isIncremental: !!updatedSince,
+  };
 }
 
 export async function fetchPublicCatalogAreas(): Promise<PublicCatalogAreaSummary[]> {

@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, View, StyleSheet, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSyncAuth } from '../auth/SyncAuthContext';
 import { useAppTheme } from '../theme';
+import { TabBarIcon } from '../components/TabBarIcon';
+import { countUnreadModerationNotifications } from '../database/moderationNotificationRepository';
 
 import { HomeScreen } from '../screens/HomeScreen';
 import { AddRouteScreen } from '../screens/AddRouteScreen';
@@ -19,6 +22,7 @@ import { AuthScreen } from '../screens/AuthScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { NotificationPreferencesScreen } from '../screens/NotificationPreferencesScreen';
 import { WatchlistScreen } from '../screens/WatchlistScreen';
+import { SettingsScreen } from '../screens/SettingsScreen';
 
 export type RootStackParamList = {
   Auth: undefined;
@@ -30,6 +34,7 @@ export type RootStackParamList = {
   Notifications: undefined;
   NotificationPreferences: undefined;
   Watchlist: undefined;
+  Settings: undefined;
 };
 
 export type TabParamList = {
@@ -43,33 +48,70 @@ export type TabParamList = {
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<TabParamList>();
 
-function TabIcon({ label, focused }: { label: string; focused: boolean }) {
-  const icons: Record<string, string> = {
-    Home: '🏠',
-    Logbook: '📖',
-    Map: '🗺️',
-    Catalog: '🗂️',
-    Profile: '👤',
-  };
-  return (
-    <Text style={{ fontSize: 22, opacity: focused ? 1 : 0.5 }}>
-      {icons[label] || '?'}
-    </Text>
-  );
-}
-
 function MainTabs() {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+
+  const loadNotificationBadge = useCallback(async () => {
+    try {
+      const count = await countUnreadModerationNotifications();
+      setUnreadNotifications(count);
+    } catch {
+      setUnreadNotifications(0);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadNotificationBadge();
+    const interval = setInterval(loadNotificationBadge, 30000);
+    return () => clearInterval(interval);
+  }, [loadNotificationBadge]);
+
+  const androidMinPadding = Platform.OS === 'android' ? 20 : 0;
+  const bottomPadding = Math.max(insets.bottom, androidMinPadding);
+  const tabBarHeight = 60 + bottomPadding;
+
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
-        tabBarIcon: ({ focused }) => <TabIcon label={route.name} focused={focused} />,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
+        tabBarIcon: ({ focused }) => (
+          <TabBarIcon
+            name={route.name}
+            focused={focused}
+            badge={route.name === 'Profile' ? unreadNotifications : undefined}
+          />
+        ),
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          borderTopWidth: 1,
+          height: tabBarHeight,
+          paddingTop: 8,
+          paddingBottom: bottomPadding,
+          shadowColor: colors.cardShadow,
+          shadowOffset: { width: 0, height: -4 },
+          shadowOpacity: 0.1,
+          shadowRadius: 12,
+          elevation: 8,
+        },
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
-        headerStyle: { backgroundColor: colors.surfaceDark },
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '600',
+          marginTop: 2,
+        },
+        headerStyle: {
+          backgroundColor: colors.surfaceDark,
+          shadowColor: colors.cardShadow,
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: 0.15,
+          shadowRadius: 8,
+          elevation: 4,
+        },
         headerTintColor: colors.textOnDark,
-        headerTitleStyle: { fontWeight: '700' },
+        headerTitleStyle: { fontWeight: '700', fontSize: 17 },
       })}
     >
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Cesty' }} />
@@ -141,6 +183,11 @@ export function AppNavigator() {
               name="Watchlist"
               component={WatchlistScreen}
               options={{ title: 'Sledované' }}
+            />
+            <Stack.Screen
+              name="Settings"
+              component={SettingsScreen}
+              options={{ title: 'Nastavení' }}
             />
           </>
         ) : (

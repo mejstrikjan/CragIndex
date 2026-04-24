@@ -1,23 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, RefreshControl, Animated } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { getLocalCatalogRouteIds, getSyncAccount } from '../database/syncRepository';
+import { getLocalCatalogRouteIds } from '../database/syncRepository';
 import {
   createPublicRouteComment,
   createPublicRouteReport,
   downloadPublicRoute,
-  fetchPublicCatalogAreas,
-  fetchPublicRouteCatalog,
   fetchPublicRouteComments,
   fetchPublicRouteHistory,
-  fetchWatchedCatalogAreaIds,
   PublicCatalogFilters,
   PublicRouteVersion,
   ratePublicRoute,
   unwatchPublicCatalogArea,
   watchPublicCatalogArea,
 } from '../services/syncService';
+import {
+  loadCatalogWithCache,
+  loadCatalogMetadata,
+  refreshCatalog,
+  addCatalogRefreshListener,
+  getIsRefreshing,
+} from '../services/catalogService';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import {
   GradeSystem,
@@ -30,6 +34,7 @@ import {
   RouteType,
 } from '../types';
 import { StarRating } from '../components/StarRating';
+import { SkeletonCard, SkeletonCatalogList } from '../components/Skeleton';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { useToast } from '../ui/toast';
 
@@ -93,6 +98,9 @@ export function RouteCatalogScreen() {
   const [watchedAreaIds, setWatchedAreaIds] = useState<string[]>([]);
   const [areaSearchQuery, setAreaSearchQuery] = useState('');
   const [updatingWatchAreaId, setUpdatingWatchAreaId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [backgroundRefreshing, setBackgroundRefreshing] = useState(false);
+  const [cacheInfo, setCacheInfo] = useState<{ count: number; lastFullSync: string | null } | null>(null);
 
   const effectiveCatalogScope = useMemo<'all' | 'watchlist'>(() => {
     if (!accountConfigured) {
@@ -160,23 +168,36 @@ export function RouteCatalogScreen() {
     });
   }, [groupedAreas]);
 
-  const loadCatalog = useCallback(async () => {
+  const loadCatalog = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     try {
-      const [catalogItems, routeIds, account, catalogAreas] = await Promise.all([
-        fetchPublicRouteCatalog(serverFilters),
+      const [metadata, routeIds] = await Promise.all([
+        loadCatalogMetadata(),
         getLocalCatalogRouteIds(),
-        getSyncAccount(),
-        fetchPublicCatalogAreas(),
       ]);
-      const nextWatchedAreaIds = account.isAuthenticated ? await fetchWatchedCatalogAreaIds() : [];
 
-      setItems(catalogItems);
+      setServerUrl(metadata.serverUrl);
+      setAccountConfigured(metadata.isAuthenticated);
+      setAvailableAreas(metadata.areas);
+      setWatchedAreaIds(metadata.watchedAreaIds);
       setLocalCatalogIds(routeIds);
-      setServerUrl(account.config.server_url);
-      setAccountConfigured(account.isAuthenticated);
-      setAvailableAreas(catalogAreas);
-      setWatchedAreaIds(nextWatchedAreaIds);
+
+      if (forceRefresh) {
+        const refreshResult = await refreshCatalog(serverFilters, true);
+        setItems(refreshResult.items);
+        setCacheInfo({
+          count: refreshResult.items.length,
+          lastFullSync: new Date().toISOString(),
+        });
+      } else {
+        const catalogResult = await loadCatalogWithCache(serverFilters, metadata.watchedAreaIds);
+        setItems(catalogResult.items);
+        setBackgroundRefreshing(catalogResult.isRefreshing);
+        setCacheInfo({
+          count: catalogResult.cacheStats.count,
+          lastFullSync: catalogResult.cacheStats.lastFullSync,
+        });
+      }
     } catch (error) {
       toast.show({ title: 'Katalog není dostupný', message: String(error), variant: 'error', durationMs: 5200 });
     } finally {
@@ -184,11 +205,42 @@ export function RouteCatalogScreen() {
     }
   }, [serverFilters, toast]);
 
+  useEffect(() => {
+    const unsubscribe = addCatalogRefreshListener((result) => {
+      setItems(result.items);
+      setBackgroundRefreshing(false);
+      setCacheInfo({
+        count: result.items.length,
+        lastFullSync: new Date().toISOString(),
+      });
+
+      if (result.wasIncremental && (result.added > 0 || result.updated > 0 || result.deleted > 0)) {
+        toast.show({
+          title: 'Katalog aktualizován',
+          message: `Přidáno: ${result.added}, upraveno: ${result.updated}, odstraněno: ${result.deleted}`,
+          variant: 'info',
+          durationMs: 3000,
+        });
+      }
+    });
+
+    return unsubscribe;
+  }, [toast]);
+
   useFocusEffect(
     useCallback(() => {
       loadCatalog();
     }, [loadCatalog])
   );
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadCatalog(true);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadCatalog]);
 
   const handleApplyFilters = useCallback(() => {
     setAppliedFilters({ ...draftFilters });
@@ -481,7 +533,18 @@ export function RouteCatalogScreen() {
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+            progressBackgroundColor={colors.surface}
+          />
+        }
+      >
         <View style={styles.heroCard}>
           <Text style={styles.heroTitle}>Otevřená databáze cest</Text>
           <Text style={styles.heroText}>
@@ -499,6 +562,16 @@ export function RouteCatalogScreen() {
           <Text style={styles.heroMeta}>
             Režim katalogu: {effectiveCatalogScope === 'watchlist' ? 'moje oblasti' : 'všechny oblasti'}
           </Text>
+          {cacheInfo && (
+            <Text style={styles.heroMeta}>
+              Cache: {cacheInfo.count} cest{cacheInfo.lastFullSync ? ` · aktualizováno ${formatCatalogTimestamp(cacheInfo.lastFullSync)}` : ''}
+            </Text>
+          )}
+          {backgroundRefreshing && (
+            <Text style={styles.heroMetaRefreshing}>
+              Aktualizuji katalog na pozadí...
+            </Text>
+          )}
         </View>
 
         <View style={styles.filterPanel}>
@@ -698,8 +771,10 @@ export function RouteCatalogScreen() {
         ) : null}
 
         {loading ? (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyStateText}>Načítám veřejný katalog...</Text>
+          <View style={styles.loadingState}>
+            <Text style={styles.loadingStateTitle}>Načítám katalog</Text>
+            <Text style={styles.loadingStateText}>Stahuji veřejné cesty ze serveru...</Text>
+            <SkeletonCatalogList />
           </View>
         ) : visibleItems.length === 0 ? (
           <View style={styles.emptyState}>
@@ -1430,16 +1505,16 @@ function createStyles(colors: AppColors) {
   },
   heroCard: {
     backgroundColor: colors.surface,
-    borderRadius: 18,
-    padding: 18,
+    borderRadius: 24,
+    padding: 20,
     borderWidth: 1,
     borderColor: colors.border,
     marginBottom: 16,
     shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 5,
   },
   heroTitle: {
     fontSize: 20,
@@ -1459,13 +1534,24 @@ function createStyles(colors: AppColors) {
     color: colors.primary,
     fontWeight: '600',
   },
+  heroMetaRefreshing: {
+    marginTop: 8,
+    fontSize: 12,
+    color: colors.textMuted,
+    fontStyle: 'italic',
+  },
   filterPanel: {
     backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 20,
+    padding: 18,
     borderWidth: 1,
     borderColor: colors.border,
-    marginBottom: 14,
+    marginBottom: 16,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 3,
   },
   filterPanelHeader: {
     flexDirection: 'row',
@@ -1563,10 +1649,15 @@ function createStyles(colors: AppColors) {
   },
   filterApplyButton: {
     flex: 1,
-    borderRadius: 12,
+    borderRadius: 14,
     backgroundColor: colors.primary,
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 14,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 3,
   },
   filterApplyButtonText: {
     color: colors.textOnDark,
@@ -1596,15 +1687,15 @@ function createStyles(colors: AppColors) {
   summaryCard: {
     width: '48%',
     backgroundColor: colors.surface,
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: 18,
+    padding: 18,
     borderWidth: 1,
     borderColor: colors.border,
     shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 3,
   },
   summaryValue: {
     fontSize: 28,
@@ -1651,14 +1742,32 @@ function createStyles(colors: AppColors) {
   },
   emptyState: {
     backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 18,
+    borderRadius: 20,
+    padding: 24,
     borderWidth: 1,
     borderColor: colors.border,
+    alignItems: 'center',
   },
   emptyStateText: {
     fontSize: 14,
     color: colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  loadingState: {
+    gap: 16,
+  },
+  loadingStateTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.text,
+    textAlign: 'center',
+  },
+  loadingStateText: {
+    fontSize: 14,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginBottom: 8,
   },
   areaSection: {
     marginBottom: 14,
@@ -1707,16 +1816,16 @@ function createStyles(colors: AppColors) {
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: 20,
+    padding: 18,
     borderWidth: 1,
     borderColor: colors.border,
     marginBottom: 14,
     shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 4,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -2142,16 +2251,16 @@ function createStyles(colors: AppColors) {
     color: colors.primaryDark,
   },
   editButton: {
-    marginTop: 14,
-    paddingVertical: 14,
-    borderRadius: 14,
+    marginTop: 16,
+    paddingVertical: 16,
+    borderRadius: 16,
     backgroundColor: colors.primary,
     alignItems: 'center',
     shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
   },
   editButtonText: {
     fontSize: 14,

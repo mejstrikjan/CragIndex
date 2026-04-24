@@ -6,7 +6,7 @@ import {
 } from './routeNameUniqueness';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 23;
+const SCHEMA_VERSION = 24;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -413,6 +413,28 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
         message TEXT NOT NULL,
         created_at TEXT NOT NULL,
         read_at TEXT
+      );
+    `);
+  }
+
+  if (currentVersion < 24) {
+    await database.execAsync(`
+      CREATE TABLE IF NOT EXISTS catalog_cache (
+        id TEXT PRIMARY KEY,
+        bundle_json TEXT NOT NULL,
+        area_id TEXT,
+        area_name TEXT,
+        route_name TEXT NOT NULL,
+        route_updated_at TEXT,
+        cached_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_catalog_cache_area ON catalog_cache(area_id);
+      CREATE INDEX IF NOT EXISTS idx_catalog_cache_updated ON catalog_cache(route_updated_at);
+
+      CREATE TABLE IF NOT EXISTS catalog_cache_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       );
     `);
   }

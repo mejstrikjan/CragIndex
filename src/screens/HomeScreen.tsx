@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { Alert, View, Text, SectionList, TextInput, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { Alert, View, Text, SectionList, TextInput, StyleSheet, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ClimbingRoute, FilterState, SortState } from '../types';
@@ -7,6 +7,7 @@ import { getFilteredRoutes, updateRoute } from '../database/routeRepository';
 import { getAllAreas } from '../database/areaRepository';
 import { RouteCard } from '../components/RouteCard';
 import { FilterSortBar } from '../components/FilterSortBar';
+import { EmptyState } from '../components/EmptyState';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { formatStoredDate } from '../utils/date';
@@ -42,6 +43,7 @@ export function HomeScreen() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterState>(DEFAULT_FILTER);
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
+  const [refreshing, setRefreshing] = useState(false);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const loadRoutes = useCallback(async () => {
@@ -99,6 +101,15 @@ export function HomeScreen() {
     }, [loadRoutes])
   );
 
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadRoutes();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadRoutes]);
+
   return (
     <View style={styles.container}>
       <View style={styles.searchContainer}>
@@ -118,41 +129,6 @@ export function HomeScreen() {
         onFilterChange={(f) => setFilter(f)}
         onSortChange={(s) => setSort(s)}
       />
-      {recentRoutes.length > 0 ? (
-        <View style={styles.recentPanel}>
-          <View style={styles.recentHeader}>
-            <Text style={styles.recentTitle}>Naposledy lezené</Text>
-            <Text style={styles.recentMeta}>{recentRoutes.length} rychlých návratů</Text>
-          </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.recentList}
-          >
-            {recentRoutes.map((route) => (
-              <TouchableOpacity
-                key={route.id}
-                style={styles.recentCard}
-                onPress={() => navigation.navigate('RouteDetail', { routeId: route.id })}
-              >
-                <View style={styles.recentCardHeader}>
-                  <Text style={styles.recentCardName} numberOfLines={1}>
-                    {route.favorite ? '★ ' : ''}
-                    {route.name}
-                  </Text>
-                  <Text style={styles.recentCardGrade}>{route.grade || '?'}</Text>
-                </View>
-                <Text style={styles.recentCardArea} numberOfLines={1}>
-                  {route.area_id ? areaNames[route.area_id] ?? 'Neznámá oblast' : 'Bez oblasti'}
-                </Text>
-                <Text style={styles.recentCardDate}>
-                  Naposledy {route.last_ascent_date ? formatStoredDate(route.last_ascent_date) : 'nedávno'}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      ) : null}
       <SectionList
         sections={sectionSource}
         keyExtractor={(item) => item.id}
@@ -178,12 +154,60 @@ export function HomeScreen() {
             onToggleFavorite={() => handleToggleFavorite(item)}
           />
         )}
+        ListHeaderComponent={
+          recentRoutes.length > 0 ? (
+            <View style={styles.recentPanel}>
+              <View style={styles.recentHeader}>
+                <Text style={styles.recentTitle}>Naposledy lezené</Text>
+                <Text style={styles.recentMeta}>{recentRoutes.length} rychlých návratů</Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.recentList}
+              >
+                {recentRoutes.map((route) => (
+                  <TouchableOpacity
+                    key={route.id}
+                    style={styles.recentCard}
+                    onPress={() => navigation.navigate('RouteDetail', { routeId: route.id })}
+                  >
+                    <View style={styles.recentCardHeader}>
+                      <Text style={styles.recentCardName} numberOfLines={1}>
+                        {route.favorite ? '★ ' : ''}
+                        {route.name}
+                      </Text>
+                      <Text style={styles.recentCardGrade}>{route.grade || '?'}</Text>
+                    </View>
+                    <Text style={styles.recentCardArea} numberOfLines={1}>
+                      {route.area_id ? areaNames[route.area_id] ?? 'Neznámá oblast' : 'Bez oblasti'}
+                    </Text>
+                    <Text style={styles.recentCardDate}>
+                      Naposledy {route.last_ascent_date ? formatStoredDate(route.last_ascent_date) : 'nedávno'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyIcon}>🧗</Text>
-            <Text style={styles.emptyText}>Žádné cesty</Text>
-            <Text style={styles.emptySubtext}>Přidejte cestu tlačítkem + nebo změňte filtr</Text>
-          </View>
+          <EmptyState
+            icon="🧗"
+            title="Žádné cesty"
+            description="Přidejte svou první cestu a začněte zaznamenávat výstupy"
+            actionTitle="Přidat cestu"
+            onAction={() => navigation.navigate('AddRoute')}
+          />
+        }
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+            progressBackgroundColor={colors.surface}
+          />
         }
         stickySectionHeadersEnabled={false}
         contentContainerStyle={routes.length === 0 ? styles.emptyList : styles.list}
@@ -203,21 +227,27 @@ function createStyles(colors: AppColors) {
   container: { flex: 1, backgroundColor: colors.background },
   searchContainer: { padding: 16, paddingBottom: 8 },
   searchInput: {
-    backgroundColor: colors.surface, borderRadius: 12, paddingHorizontal: 16,
-    paddingVertical: 12, fontSize: 16, shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1,
-    shadowRadius: 2, elevation: 2,
+    backgroundColor: colors.surface, borderRadius: 16, paddingHorizontal: 18,
+    paddingVertical: 14, fontSize: 16, shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.12,
+    shadowRadius: 8, elevation: 3,
     borderWidth: 1, borderColor: colors.border, color: colors.text,
   },
   list: { paddingBottom: 80 },
   recentPanel: {
     marginHorizontal: 16,
+    marginTop: 8,
     marginBottom: 8,
-    padding: 14,
-    borderRadius: 14,
+    padding: 16,
+    borderRadius: 20,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 3,
   },
   recentHeader: {
     flexDirection: 'row',
@@ -240,11 +270,16 @@ function createStyles(colors: AppColors) {
   },
   recentCard: {
     width: 220,
-    padding: 12,
-    borderRadius: 12,
+    padding: 14,
+    borderRadius: 16,
     backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
     borderColor: colors.border,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2,
   },
   recentCardHeader: {
     flexDirection: 'row',
@@ -277,13 +312,18 @@ function createStyles(colors: AppColors) {
   sectionHeader: {
     marginHorizontal: 16,
     marginTop: 10,
-    marginBottom: 2,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    marginBottom: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     backgroundColor: colors.surfaceMuted,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 1,
   },
   sectionTitle: {
     fontSize: 16,
@@ -302,13 +342,13 @@ function createStyles(colors: AppColors) {
   emptySubtext: { fontSize: 14, color: colors.textMuted, marginTop: 4 },
   fab: {
     position: 'absolute', bottom: 24, right: 24,
-    width: 56, height: 56, borderRadius: 28,
+    width: 60, height: 60, borderRadius: 30,
     backgroundColor: colors.primary, justifyContent: 'center',
-    alignItems: 'center', elevation: 6,
-    shadowColor: colors.cardShadow, shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3, shadowRadius: 4,
+    alignItems: 'center', elevation: 8,
+    shadowColor: colors.primary, shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35, shadowRadius: 8,
   },
-  fabText: { color: colors.textOnDark, fontSize: 28, fontWeight: '300', marginTop: -2 },
+  fabText: { color: colors.textOnDark, fontSize: 32, fontWeight: '300', marginTop: -2 },
   });
 }
 

@@ -1,7 +1,9 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, TextInput, Keyboard, Platform, ScrollView } from 'react-native';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, TextInput, Keyboard, Platform, ScrollView, RefreshControl, Share } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { captureRef } from 'react-native-view-shot';
+import * as Sharing from 'expo-sharing';
 import { Ascent, ClimbingRoute } from '../types';
 import { getAllAscents } from '../database/ascentRepository';
 import { getAllRoutes, getRouteById } from '../database/routeRepository';
@@ -36,6 +38,10 @@ export function LogbookScreen() {
   const [sessionSummaryVisible, setSessionSummaryVisible] = useState(false);
   const [sessionModalKeyboardHeight, setSessionModalKeyboardHeight] = useState(0);
   const [quickAddRoutes, setQuickAddRoutes] = useState<ClimbingRoute[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [sessionDuration, setSessionDuration] = useState<string>('00:00:00');
+  const [isExporting, setIsExporting] = useState(false);
+  const summaryCardRef = useRef<View>(null);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   useFocusEffect(
@@ -44,9 +50,44 @@ export function LogbookScreen() {
     }, [])
   );
 
+  useEffect(() => {
+    if (!activeSession?.started_at) {
+      setSessionDuration('00:00:00');
+      return;
+    }
+
+    const updateDuration = () => {
+      const startTime = new Date(activeSession.started_at).getTime();
+      const now = Date.now();
+      const diffMs = now - startTime;
+
+      const hours = Math.floor(diffMs / (1000 * 60 * 60));
+      const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+      const seconds = Math.floor((diffMs % (1000 * 60)) / 1000);
+
+      setSessionDuration(
+        `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
+      );
+    };
+
+    updateDuration();
+    const interval = setInterval(updateDuration, 1000);
+
+    return () => clearInterval(interval);
+  }, [activeSession?.started_at]);
+
   const loadData = async () => {
     await Promise.all([loadAscents(), loadSession(), loadQuickAddRoutes()]);
   };
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadData();
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
 
   const loadAscents = async () => {
     const all = await getAllAscents();
@@ -160,6 +201,44 @@ export function LogbookScreen() {
     setSessionModalVisible(false);
   }, []);
 
+  const handleExportSession = useCallback(async () => {
+    if (!summaryCardRef.current || !endedSessionSummary) {
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const uri = await captureRef(summaryCardRef, {
+        format: 'png',
+        quality: 1,
+        result: 'tmpfile',
+      });
+
+      const isAvailable = await Sharing.isAvailableAsync();
+      if (isAvailable) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'image/png',
+          dialogTitle: 'Sdílet session',
+        });
+      } else {
+        await Share.share({
+          message: `🧗 ${endedSessionSummary.session.name}\n\n` +
+            `Výstupů: ${endedSessionSummary.session.ascentCount}\n` +
+            `Slezeno: ${endedSessionSummary.successfulAscents}\n` +
+            `Cest: ${endedSessionSummary.uniqueRoutes}\n` +
+            (endedSessionSummary.averageGradeLabel
+              ? `Průměrná obtížnost: ${endedSessionSummary.averageGradeLabel}\n`
+              : '') +
+            `\n#OpenClimb #climbing`,
+        });
+      }
+    } catch (error) {
+      Alert.alert('Export selhal', String(error));
+    } finally {
+      setIsExporting(false);
+    }
+  }, [endedSessionSummary]);
+
   const sessionModalBottomInset = sessionModalKeyboardHeight > 0 ? sessionModalKeyboardHeight + 12 : 0;
 
   const sections: LogbookSection[] = ascents.reduce<LogbookSection[]>((grouped, ascent) => {
@@ -183,7 +262,7 @@ export function LogbookScreen() {
         ListHeaderComponent={
           <View>
             <View style={styles.sessionPanel}>
-              <View>
+              <View style={styles.sessionPanelContent}>
                 <Text style={styles.sessionPanelTitle}>
                   {activeSession ? 'Aktivní session' : 'Žádná aktivní session'}
                 </Text>
@@ -192,6 +271,12 @@ export function LogbookScreen() {
                     ? `${activeSession.name} · ${activeSession.ascentCount} záznamů`
                     : 'Spusťte session a nové výstupy se do ní budou řadit automaticky.'}
                 </Text>
+                {activeSession ? (
+                  <View style={styles.sessionTimerContainer}>
+                    <Text style={styles.sessionTimerLabel}>Doba lezení</Text>
+                    <Text style={styles.sessionTimer}>{sessionDuration}</Text>
+                  </View>
+                ) : null}
                 {activeSession?.notes ? <Text style={styles.sessionPanelNote}>{activeSession.notes}</Text> : null}
               </View>
               <View style={styles.sessionActions}>
@@ -268,6 +353,15 @@ export function LogbookScreen() {
         }
         contentContainerStyle={ascents.length === 0 ? styles.emptyList : styles.list}
         stickySectionHeadersEnabled={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+            progressBackgroundColor={colors.surface}
+          />
+        }
       />
       <Modal
         visible={sessionModalVisible}
@@ -315,9 +409,22 @@ export function LogbookScreen() {
         onRequestClose={() => setSessionSummaryVisible(false)}
       >
         <View style={styles.summaryOverlay}>
-          <View style={styles.summaryCard}>
-            <Text style={styles.summaryTitle}>Session dokončena</Text>
+          <View ref={summaryCardRef} style={styles.summaryCard} collapsable={false}>
+            <View style={styles.summaryHeader}>
+              <Text style={styles.summaryAppName}>OpenClimb</Text>
+              <Text style={styles.summaryTitle}>Session dokončena</Text>
+            </View>
             <Text style={styles.summaryName}>{endedSessionSummary?.session.name}</Text>
+            
+            {endedSessionSummary?.session.started_at && endedSessionSummary?.session.ended_at && (
+              <View style={styles.summaryDurationContainer}>
+                <Text style={styles.summaryDurationLabel}>Doba lezení</Text>
+                <Text style={styles.summaryDurationValue}>
+                  {formatSessionDuration(endedSessionSummary.session.started_at, endedSessionSummary.session.ended_at)}
+                </Text>
+              </View>
+            )}
+            
             <View style={styles.summaryStatsRow}>
               <View style={styles.summaryStat}>
                 <Text style={styles.summaryStatValue}>{endedSessionSummary?.session.ascentCount ?? 0}</Text>
@@ -349,11 +456,25 @@ export function LogbookScreen() {
                     ))
                 : null}
             </View>
+            <View style={styles.summaryFooter}>
+              <Text style={styles.summaryHashtags}>#OpenClimb #climbing</Text>
+            </View>
+          </View>
+          <View style={styles.summaryActions}>
             <TouchableOpacity
-              style={styles.modalPrimaryButton}
+              style={[styles.exportButton, isExporting && styles.buttonDisabled]}
+              onPress={handleExportSession}
+              disabled={isExporting}
+            >
+              <Text style={styles.exportButtonText}>
+                {isExporting ? 'Exportuji...' : 'Sdílet na sociální síti'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.closeButton}
               onPress={() => setSessionSummaryVisible(false)}
             >
-              <Text style={styles.modalPrimaryButtonText}>Zavřít</Text>
+              <Text style={styles.closeButtonText}>Zavřít</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -371,6 +492,22 @@ function formatSectionDate(date: string): string {
   });
 }
 
+function formatSessionDuration(startedAt: string, endedAt: string): string {
+  const start = new Date(startedAt).getTime();
+  const end = new Date(endedAt).getTime();
+  const diffMs = end - start;
+
+  if (diffMs < 0) {
+    return '00:00:00';
+  }
+
+  const hours = Math.floor(diffMs / (1000 * 60 * 60));
+  const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+  const seconds = Math.floor((diffMs % (1000 * 60)) / 1000);
+
+  return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+}
+
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
@@ -380,14 +517,22 @@ function createStyles(colors: AppColors) {
     marginTop: 16,
     marginBottom: 4,
     backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 20,
+    padding: 18,
     borderWidth: 1,
     borderColor: colors.border,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 12,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 3,
+  },
+  sessionPanelContent: {
+    flex: 1,
   },
   sessionPanelTitle: {
     fontSize: 15,
@@ -399,6 +544,27 @@ function createStyles(colors: AppColors) {
     fontSize: 12,
     color: colors.textMuted,
     maxWidth: 220,
+  },
+  sessionTimerContainer: {
+    marginTop: 10,
+    backgroundColor: colors.primarySoft,
+    borderRadius: 12,
+    padding: 10,
+    alignSelf: 'flex-start',
+  },
+  sessionTimerLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.primaryDark,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  sessionTimer: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: colors.primary,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 1,
   },
   sessionPanelNote: {
     marginTop: 6,
@@ -423,9 +589,14 @@ function createStyles(colors: AppColors) {
   },
   sessionButton: {
     backgroundColor: colors.primary,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 2,
   },
   sessionButtonText: {
     color: colors.textOnDark,
@@ -437,10 +608,15 @@ function createStyles(colors: AppColors) {
     marginTop: 8,
     marginBottom: 4,
     backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 20,
+    padding: 18,
     borderWidth: 1,
     borderColor: colors.border,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 3,
   },
   quickAddHeader: {
     marginBottom: 10,
@@ -461,11 +637,16 @@ function createStyles(colors: AppColors) {
   },
   quickAddCard: {
     width: 180,
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 16,
+    padding: 14,
     backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
     borderColor: colors.border,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2,
   },
   quickAddCardName: {
     fontSize: 14,
@@ -492,10 +673,10 @@ function createStyles(colors: AppColors) {
   },
   modalContent: {
     backgroundColor: colors.surface,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    padding: 20,
-    gap: 10,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    gap: 12,
   },
   modalTitle: {
     fontSize: 18,
@@ -534,9 +715,14 @@ function createStyles(colors: AppColors) {
   modalPrimaryButton: {
     flex: 1,
     backgroundColor: colors.primary,
-    borderRadius: 10,
-    paddingVertical: 12,
+    borderRadius: 14,
+    paddingVertical: 14,
     alignItems: 'center',
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 3,
   },
   modalPrimaryButtonText: {
     color: colors.textOnDark,
@@ -550,14 +736,51 @@ function createStyles(colors: AppColors) {
   },
   summaryCard: {
     backgroundColor: colors.surface,
-    borderRadius: 18,
-    padding: 20,
+    borderRadius: 24,
+    padding: 24,
     borderWidth: 1,
     borderColor: colors.border,
-    gap: 10,
+    gap: 12,
+    shadowColor: colors.cardShadow,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  summaryHeader: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  summaryAppName: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.primary,
+    textTransform: 'uppercase',
+    letterSpacing: 2,
   },
   summaryTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
-  summaryName: { fontSize: 16, fontWeight: '700', color: colors.primaryDark },
+  summaryName: { fontSize: 16, fontWeight: '700', color: colors.primaryDark, textAlign: 'center' },
+  summaryDurationContainer: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: 16,
+    padding: 16,
+    alignItems: 'center',
+  },
+  summaryDurationLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primaryDark,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  summaryDurationValue: {
+    fontSize: 32,
+    fontWeight: '800',
+    color: colors.primary,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 2,
+  },
   summaryStatsRow: { flexDirection: 'row', gap: 10 },
   summaryStat: {
     flex: 1,
@@ -568,8 +791,8 @@ function createStyles(colors: AppColors) {
   },
   summaryStatValue: { fontSize: 22, fontWeight: '800', color: colors.text },
   summaryStatLabel: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
-  summaryMeta: { fontSize: 13, color: colors.textMuted },
-  summaryStyles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  summaryMeta: { fontSize: 13, color: colors.textMuted, textAlign: 'center' },
+  summaryStyles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
   summaryStyleChip: {
     backgroundColor: colors.primarySoft,
     borderRadius: 999,
@@ -577,6 +800,51 @@ function createStyles(colors: AppColors) {
     paddingVertical: 6,
   },
   summaryStyleChipText: { fontSize: 12, fontWeight: '700', color: colors.primaryDark },
+  summaryFooter: {
+    alignItems: 'center',
+    paddingTop: 8,
+  },
+  summaryHashtags: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  summaryActions: {
+    marginTop: 16,
+    gap: 10,
+  },
+  exportButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 16,
+    paddingVertical: 16,
+    alignItems: 'center',
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  exportButtonText: {
+    color: colors.textOnDark,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
+  closeButton: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  closeButtonText: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
   sectionHeader: {
     marginTop: 12,
     marginBottom: 4,
