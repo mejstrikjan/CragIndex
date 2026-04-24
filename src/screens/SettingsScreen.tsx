@@ -1,9 +1,9 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { ScrollView, View, Text, StyleSheet, TouchableOpacity, TextInput, RefreshControl } from 'react-native';
+import { ScrollView, View, Text, StyleSheet, TouchableOpacity, TextInput, RefreshControl, Linking } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Constants from 'expo-constants';
 import { useSyncAuth } from '../auth/SyncAuthContext';
-import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
+import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../config/sync';
 import {
   changeSyncPassword,
   refreshSyncSession,
@@ -228,6 +228,15 @@ export function SettingsScreen() {
       setPullingNow(false);
     }
   }, [toast]);
+
+  const handleOpenDeleteAccountPage = useCallback(async () => {
+    try {
+      const baseUrl = normalizeServerUrl(syncServerUrl || DEFAULT_SYNC_SERVER_URL);
+      await Linking.openURL(`${baseUrl}/delete-account`);
+    } catch (error) {
+      toast.show({ title: 'Odkaz', message: `Nepodařilo se otevřít stránku: ${String(error)}`, variant: 'error' });
+    }
+  }, [syncServerUrl, toast]);
 
   return (
     <ScrollView
@@ -492,6 +501,19 @@ export function SettingsScreen() {
           <Text style={styles.cardSubtitle}>
             Otevřená aplikace pro lezce. Zaznamenávejte výstupy, sdílejte cesty a objevujte nová místa.
           </Text>
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Účet</Text>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Odstranit účet</Text>
+          <Text style={styles.cardSubtitle}>
+            Otevře veřejnou stránku, kde můžete nevratně odstranit svůj sync účet a serverová data.
+          </Text>
+          <TouchableOpacity style={styles.dangerButton} onPress={handleOpenDeleteAccountPage} activeOpacity={0.86}>
+            <Text style={styles.dangerButtonText}>Odstranit účet</Text>
+          </TouchableOpacity>
         </View>
       </View>
     </ScrollView>
@@ -846,6 +868,22 @@ function createStyles(colors: AppColors) {
       fontSize: 14,
       fontWeight: '700',
       color: colors.text,
+    },
+    dangerButton: {
+      borderRadius: 14,
+      paddingVertical: 14,
+      backgroundColor: colors.danger,
+      alignItems: 'center',
+      shadowColor: colors.danger,
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.22,
+      shadowRadius: 6,
+      elevation: 3,
+    },
+    dangerButtonText: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.textOnDark,
     },
   });
 }

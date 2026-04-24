@@ -93,11 +93,18 @@ const {
 } = require('./watchlist');
 
 const ADMIN_DIR = path.join(__dirname, 'admin');
+const PUBLIC_DIR = path.join(__dirname, 'public');
 const ADMIN_FILES = {
   '/admin': { filePath: path.join(ADMIN_DIR, 'index.html'), contentType: 'text/html; charset=utf-8' },
   '/admin/': { filePath: path.join(ADMIN_DIR, 'index.html'), contentType: 'text/html; charset=utf-8' },
   '/admin/app.js': { filePath: path.join(ADMIN_DIR, 'app.js'), contentType: 'application/javascript; charset=utf-8' },
   '/admin/styles.css': { filePath: path.join(ADMIN_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
+  '/privacy': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
+  '/privacy/': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
+  '/privacy/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
+  '/delete-account': { filePath: path.join(PUBLIC_DIR, 'delete-account.html'), contentType: 'text/html; charset=utf-8' },
+  '/delete-account/': { filePath: path.join(PUBLIC_DIR, 'delete-account.html'), contentType: 'text/html; charset=utf-8' },
+  '/delete-account/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
 };
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_BUCKETS = {
@@ -171,6 +178,16 @@ const server = http.createServer(async (request, response) => {
       await logoutUser(token);
       sendJson(response, 200, {
         loggedOut: true,
+      });
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname === '/auth/account') {
+      const auth = requireUserAuth(userSession);
+      const result = await deleteAccountCascade(auth.user.userId);
+      sendJson(response, 200, {
+        deleted: true,
+        result,
       });
       return;
     }
@@ -1182,7 +1199,7 @@ function buildEntityTotals(store) {
 }
 
 function requiresUserAuth(method, pathname) {
-  if (pathname === '/auth/me' || pathname === '/auth/logout' || pathname === '/auth/change-password') {
+  if (pathname === '/auth/me' || pathname === '/auth/logout' || pathname === '/auth/change-password' || pathname === '/auth/account') {
     return true;
   }
 

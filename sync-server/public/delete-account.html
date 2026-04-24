@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Odstranit účet · OpenClimb</title>
+    <link rel="stylesheet" href="/delete-account/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="header">
+        <div>
+          <p class="eyebrow">OpenClimb</p>
+          <h1>Odstranit účet</h1>
+          <p class="lead">
+            Tato akce <strong>nevratně</strong> odstraní sync účet a všechna data uložená na serveru (sync záznamy, sessiony, katalogové interakce).
+          </p>
+        </div>
+      </header>
+      <main class="card">
+        <div class="notice danger">
+          <strong>Pozor:</strong> Smazání nelze vrátit zpět. Lokální data v telefonu zůstanou v zařízení, dokud je nesmažete (např. odinstalací nebo vymazáním dat aplikace).
+        </div>
+ 
+        <h2>Přihlášení</h2>
+        <p class="muted">Pro smazání se nejdřív přihlaste k sync účtu, který chcete odstranit.</p>
+ 
+        <form id="delete-form" class="form">
+          <label class="field">
+            <span>E‑mail</span>
+            <input id="email" type="email" autocomplete="email" required />
+          </label>
+          <label class="field">
+            <span>Heslo</span>
+            <input id="password" type="password" autocomplete="current-password" required minlength="8" />
+          </label>
+          <label class="field">
+            <span>Potvrzení</span>
+            <input id="confirm" type="text" placeholder="Napište SMAZAT" required />
+          </label>
+ 
+          <button id="submit" class="btn danger" type="submit">
+            Smazat účet a serverová data
+          </button>
+          <p class="meta" id="status"></p>
+        </form>
+ 
+        <h2>Alternativa</h2>
+        <p class="muted">
+          Pokud se vám nedaří přihlásit, napište na
+          <a href="mailto:honzikmejstrik@gmail.com">honzikmejstrik@gmail.com</a>
+          a uveďte e‑mail sync účtu a text „Smazat účet a data“.
+        </p>
+      </main>
+    </div>
+ 
+    <script>
+      const form = document.getElementById('delete-form');
+      const statusEl = document.getElementById('status');
+      const submitBtn = document.getElementById('submit');
+ 
+      function setStatus(text, kind) {
+        statusEl.textContent = text || '';
+        statusEl.className = 'meta' + (kind ? ' status-' + kind : '');
+      }
+ 
+      async function readJson(response) {
+        const text = await response.text();
+        if (!text) return null;
+        try { return JSON.parse(text); } catch (e) { return null; }
+      }
+ 
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        setStatus('', '');
+ 
+        const email = (document.getElementById('email').value || '').trim();
+        const password = (document.getElementById('password').value || '').trim();
+        const confirm = (document.getElementById('confirm').value || '').trim().toUpperCase();
+ 
+        if (confirm !== 'SMAZAT') {
+          setStatus('Pro potvrzení napište přesně: SMAZAT', 'error');
+          return;
+        }
+ 
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Mazání…';
+ 
+        try {
+          setStatus('Přihlašuji…', 'info');
+          const loginRes = await fetch('/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+          });
+          const loginPayload = await readJson(loginRes);
+          if (!loginRes.ok) {
+            throw new Error((loginPayload && loginPayload.message) ? loginPayload.message : ('HTTP ' + loginRes.status));
+          }
+ 
+          const token = loginPayload && loginPayload.session && loginPayload.session.token;
+          if (!token) {
+            throw new Error('Server nevrátil platnou session.');
+          }
+ 
+          setStatus('Mažu účet…', 'info');
+          const deleteRes = await fetch('/auth/account', {
+            method: 'DELETE',
+            headers: { 'Authorization': 'Bearer ' + token },
+          });
+          const deletePayload = await readJson(deleteRes);
+          if (!deleteRes.ok) {
+            throw new Error((deletePayload && deletePayload.message) ? deletePayload.message : ('HTTP ' + deleteRes.status));
+          }
+ 
+          setStatus('Hotovo. Účet byl odstraněn.', 'success');
+          form.reset();
+        } catch (err) {
+          setStatus(String(err && err.message ? err.message : err), 'error');
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Smazat účet a serverová data';
+        }
+      });
+    </script>
+  </body>
+</html>
+
