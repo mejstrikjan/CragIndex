@@ -12,7 +12,7 @@
         <div>
           <p class="eyebrow">OpenClimb</p>
           <h1>Privacy Policy</h1>
-          <p class="lead">Zásady ochrany osobních údajů pro aplikaci a sync služby.</p>
+          <p class="lead">Zásady ochrany osobních údajů pro aplikaci OpenClimb a sync službu.</p>
         </div>
       </header>
 
@@ -22,6 +22,12 @@
           Správcem osobních údajů je <strong>Jan Mejstřík</strong>.
           V případě dotazů nebo žádostí ohledně vašich dat nás kontaktujte na e‑mailu
           <a href="mailto:honzikmejstrik@gmail.com">honzikmejstrik@gmail.com</a>.
+        </p>
+
+        <h2>Účel aplikace</h2>
+        <p>
+          OpenClimb slouží jako <strong>lezecký deník</strong> (záznam cest, výstupů a session) a jako
+          <strong>katalog lezeckých cest</strong> (vyhledávání, prohlížení a sdílení vybraných informací ve veřejné databázi).
         </p>
 
         <h2>Jaká data zpracováváme</h2>
@@ -57,8 +63,17 @@
 
         <h2>Sdílení dat</h2>
         <p>
-          Data neposkytujeme třetím stranám pro marketing. Data mohou být zpracovávána pouze pro účely provozu aplikace a serveru.
+          Data neposkytujeme třetím stranám pro marketing.
+          Pro účely provozu sync služby jsou data ukládána a zpracovávána u poskytovatele hostingu
+          <strong>Railway</strong> (railway.com) jako zpracovatele.
         </p>
+
+        <h2>Zabezpečení</h2>
+        <ul>
+          <li><strong>Hesla</strong> se neukládají v čitelné podobě – ukládáme pouze jejich hash (scrypt se salt).</li>
+          <li><strong>Session tokeny</strong> se na serveru ukládají jen jako hash (SHA‑256), nikoliv v původní podobě.</li>
+          <li><strong>Přenos dat</strong> probíhá přes HTTPS (pokud používáte veřejný produkční server).</li>
+        </ul>
 
         <h2>SDK / analytika / crash reporting</h2>
         <p>
@@ -67,15 +82,24 @@
 
         <h2>Doba uchování</h2>
         <p>
-          Data uchováváme po dobu používání služby nebo do smazání účtu/dat. Některá data mohou zůstat uložena lokálně v zařízení,
-          dokud je uživatel nesmaže (např. odinstalací aplikace nebo vymazáním dat aplikace).
+          Serverová data (sync data a data spojená s používáním katalogu) uchováváme po dobu používání služby nebo do smazání účtu.
+          Přihlašovací session mají omezenou platnost (standardně až <strong>365 dní</strong>) a expirované session jsou průběžně
+          odstraňovány.
+          Některá data mohou zůstat uložena lokálně v zařízení, dokud je uživatel nesmaže (např. odinstalací aplikace nebo vymazáním dat aplikace).
         </p>
 
         <h2>Jak požádat o smazání účtu a dat</h2>
         <p>
-          O smazání sync účtu a serverových dat můžete požádat e‑mailem na
-          <a href="mailto:honzikmejstrik@gmail.com">honzikmejstrik@gmail.com</a>.
-          Do žádosti uveďte e‑mail, kterým se do sync účtu přihlašujete, a text „Smazat účet a data“.
+          Sync účet a serverová data můžete odstranit:
+          <ul>
+            <li>
+              přes veřejnou stránku <a href="/delete-account">Odstranit účet</a> (vyžaduje přihlášení k danému sync účtu)
+            </li>
+            <li>
+              nebo e‑mailem na <a href="mailto:honzikmejstrik@gmail.com">honzikmejstrik@gmail.com</a>
+              (uveďte e‑mail sync účtu a text „Smazat účet a data“)
+            </li>
+          </ul>
         </p>
 
         <h2>Změny těchto zásad</h2>
