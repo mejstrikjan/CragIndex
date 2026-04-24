@@ -229,7 +229,7 @@ export function LogbookScreen() {
             (endedSessionSummary.averageGradeLabel
               ? `Průměrná obtížnost: ${endedSessionSummary.averageGradeLabel}\n`
               : '') +
-            `\n#OpenClimb #climbing`,
+            `\n#CragIndex #climbing`,
         });
       }
     } catch (error) {
@@ -411,7 +411,7 @@ export function LogbookScreen() {
         <View style={styles.summaryOverlay}>
           <View ref={summaryCardRef} style={styles.summaryCard} collapsable={false}>
             <View style={styles.summaryHeader}>
-              <Text style={styles.summaryAppName}>OpenClimb</Text>
+              <Text style={styles.summaryAppName}>CragIndex</Text>
               <Text style={styles.summaryTitle}>Session dokončena</Text>
             </View>
             <Text style={styles.summaryName}>{endedSessionSummary?.session.name}</Text>
@@ -457,7 +457,7 @@ export function LogbookScreen() {
                 : null}
             </View>
             <View style={styles.summaryFooter}>
-              <Text style={styles.summaryHashtags}>#OpenClimb #climbing</Text>
+              <Text style={styles.summaryHashtags}>#CragIndex #climbing</Text>
             </View>
           </View>
           <View style={styles.summaryActions}>

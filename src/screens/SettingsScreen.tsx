@@ -496,7 +496,7 @@ export function SettingsScreen() {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>O aplikaci</Text>
         <View style={styles.card}>
-          <Text style={styles.appName}>OpenClimb</Text>
+          <Text style={styles.appName}>CragIndex</Text>
           <Text style={styles.appVersion}>Verze {APP_VERSION}</Text>
           <Text style={styles.cardSubtitle}>
             Otevřená aplikace pro lezce. Zaznamenávejte výstupy, sdílejte cesty a objevujte nová místa.
