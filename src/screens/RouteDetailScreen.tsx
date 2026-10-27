@@ -3,7 +3,15 @@ import { View, Text, Image, ScrollView, StyleSheet, TouchableOpacity, Alert } fr
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ClimbingRoute, Ascent, PublicRouteBundle, ROCK_TYPE_OPTIONS, ROUTE_STATUS_OPTIONS, RouteStatus } from '../types';
+import {
+  ClimbingRoute,
+  Ascent,
+  PublicRouteBundle,
+  ROCK_TYPE_OPTIONS,
+  ROUTE_STATUS_OPTIONS,
+  ROUTE_TYPE_OPTIONS,
+  RouteStatus,
+} from '../types';
 import { getRouteById, deleteRoute, updateRoute } from '../database/routeRepository';
 import { getAscentsByRoute, deleteAscent } from '../database/ascentRepository';
 import { getAreaById } from '../database/areaRepository';
@@ -13,6 +21,7 @@ import { refreshSyncSession } from '../database/syncRepository';
 import { StarRating } from '../components/StarRating';
 import { AscentCard } from '../components/AscentCard';
 import { MapyWebView } from '../components/MapyWebView';
+import { Icon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
@@ -29,15 +38,18 @@ import {
 } from '../utils/publishState';
 
 const TYPE_LABELS: Record<string, string> = {
-  sport: '🧗 Sport',
-  boulder: '🪨 Boulder',
-  trad: '⛰️ Trad',
-  indoor: '🏢 Indoor',
+  sport: 'Sport',
+  boulder: 'Boulder',
+  trad: 'Trad',
+  indoor: 'Indoor',
 };
 
 export function RouteDetailScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  // Sekce "Otevřená databáze" je nejdelší blok detailu, ale zajímá hlavně
+  // autory cest. Otevírá se proto až na vyžádání.
+  const [publishExpanded, setPublishExpanded] = useState(false);
   const routeStatusAccents = getRouteStatusAccents(colors);
   const { params } = useRoute<RouteProp<RootStackParamList, 'RouteDetail'>>();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -267,6 +279,8 @@ export function RouteDetailScreen() {
   }
 
   const rockTypeLabel = ROCK_TYPE_OPTIONS.find((item) => item.value === route.rock_type)?.label;
+  const routeTypeIcon =
+    ROUTE_TYPE_OPTIONS.find((option) => option.value === route.type)?.icon ?? 'bolt';
   const typeContextLabel =
     route.type === 'indoor'
       ? route.indoor_color
@@ -372,7 +386,10 @@ export function RouteDetailScreen() {
       </View>
 
       <View style={styles.metaRow}>
-        <Text style={styles.typeLabel}>{TYPE_LABELS[route.type] || route.type}</Text>
+        <View style={styles.typeRow}>
+          <Icon name={routeTypeIcon} size={16} color={colors.textMuted} />
+          <Text style={styles.typeLabel}>{TYPE_LABELS[route.type] || route.type}</Text>
+        </View>
         <StarRating rating={route.rating} size={22} readonly />
       </View>
       {typeContextLabel ? (
@@ -395,7 +412,10 @@ export function RouteDetailScreen() {
       {locationBreadcrumb ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Místo</Text>
-          <Text style={styles.breadcrumb}>📍 {locationBreadcrumb}</Text>
+          <View style={styles.breadcrumbRow}>
+            <Icon name="pin" size={15} color={colors.primary} />
+            <Text style={styles.breadcrumb}>{locationBreadcrumb}</Text>
+          </View>
         </View>
       ) : null}
 
@@ -411,8 +431,9 @@ export function RouteDetailScreen() {
           style={[styles.favoriteChip, route.favorite && styles.favoriteChipActive]}
           onPress={handleFavoriteToggle}
         >
+          <Icon name="star" size={14} color={route.favorite ? colors.textOnDark : colors.textMuted} />
           <Text style={[styles.favoriteChipText, route.favorite && styles.favoriteChipTextActive]}>
-            {route.favorite ? '★ V oblíbených' : '☆ Přidat do oblíbených'}
+            {route.favorite ? 'V oblíbených' : 'Přidat do oblíbených'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -464,14 +485,7 @@ export function RouteDetailScreen() {
                   previewUri: route.photo_uri ?? areaPreviewUri,
                   bubbleColor: indoorColorAppearance?.fill ?? null,
                   bubbleTextColor: indoorColorAppearance?.text ?? null,
-                  emoji:
-                    route.type === 'boulder'
-                      ? '🪨'
-                      : route.type === 'trad'
-                        ? '⛰️'
-                        : route.type === 'indoor'
-                          ? '🏢'
-                          : '🧗',
+                  iconName: routeTypeIcon,
                 },
               ]}
               emptyStateTitle="Chybí Mapy.com API klíč"
@@ -505,8 +519,23 @@ export function RouteDetailScreen() {
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Otevřená databáze</Text>
-        <View style={styles.publishPanel}>
+        <TouchableOpacity
+          style={styles.collapseHeader}
+          onPress={() => setPublishExpanded((current) => !current)}
+          activeOpacity={0.7}
+        >
+          <View style={styles.collapseHeaderCopy}>
+            <Text style={styles.sectionTitle}>Otevřená databáze</Text>
+            <Text style={styles.collapseHeaderMeta}>{publishStatusLabel}</Text>
+          </View>
+          <Icon
+            name="chevron"
+            size={16}
+            color={colors.textMuted}
+            style={publishExpanded ? styles.chevronOpen : undefined}
+          />
+        </TouchableOpacity>
+        <View style={[styles.publishPanel, !publishExpanded && styles.publishPanelHidden]}>
           <View style={styles.publishPanelHeader}>
             <View style={styles.publishPanelHeaderCopy}>
               <Text style={styles.publishPanelLabel}>Stav zveřejnění</Text>
@@ -674,7 +703,7 @@ export function RouteDetailScreen() {
             >
               {publishFeedback.tone === 'success' ? (
                 <View style={styles.publishCelebrationRow}>
-                  <Text style={styles.publishCelebrationIcon}>✨</Text>
+                  <Icon name="star" size={15} color={colors.success} />
                   <Text style={styles.publishCelebrationText}>Open databáze +1</Text>
                 </View>
               ) : null}
@@ -690,9 +719,16 @@ export function RouteDetailScreen() {
         <Text style={styles.info}>Datum vytvoření cesty: {formatRouteDate(route.route_date)}</Text>
         <Text style={styles.info}>Vytvořeno: {new Date(route.created_at).toLocaleDateString('cs-CZ')}</Text>
         <Text style={styles.info}>Upraveno: {new Date(route.updated_at).toLocaleDateString('cs-CZ')}</Text>
-        <Text style={styles.info}>
-          Stav: {route.synced ? '✅ Synchronizováno' : '⏳ Čeká na synchronizaci'}
-        </Text>
+        <View style={styles.infoRow}>
+          <Icon
+            name={route.synced ? 'check' : 'history'}
+            size={14}
+            color={route.synced ? colors.success : colors.warning}
+          />
+          <Text style={styles.info}>
+            {route.synced ? 'Synchronizováno' : 'Čeká na synchronizaci'}
+          </Text>
+        </View>
       </View>
 
       <TouchableOpacity
@@ -721,6 +757,40 @@ export function RouteDetailScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
+    typeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    breadcrumbRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    infoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    collapseHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    collapseHeaderCopy: {
+      flex: 1,
+    },
+    collapseHeaderMeta: {
+      fontSize: 13,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    chevronOpen: {
+      transform: [{ rotate: '90deg' }],
+    },
+    publishPanelHidden: {
+      display: 'none',
+    },
   container: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 40 },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
@@ -1010,6 +1080,9 @@ function createStyles(colors: AppColors) {
     color: colors.textOnDark,
   },
   favoriteChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     alignSelf: 'flex-start',
     paddingHorizontal: 12,
     paddingVertical: 10,

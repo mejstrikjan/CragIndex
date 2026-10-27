@@ -1,7 +1,9 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { ROUTE_TYPE_OPTIONS, RouteType } from '../types';
-import { AppColors, useThemedStyles } from '../theme';
+import { RouteType, ROUTE_TYPE_OPTIONS } from '../types';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { radius, spacing, typography } from '../theme/tokens';
+import { Icon } from './Icon';
 
 interface Props {
   value: RouteType;
@@ -10,23 +12,27 @@ interface Props {
 }
 
 export function RouteTypePicker({ value, onChange, label = 'Typ cesty' }: Props) {
+  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.fieldLabel}>{label}</Text>
       <View style={styles.row}>
-        {ROUTE_TYPE_OPTIONS.map((t) => (
+      {ROUTE_TYPE_OPTIONS.map((option) => {
+        const active = value === option.value;
+        return (
           <TouchableOpacity
-            key={t.value}
-            style={[styles.chip, value === t.value && styles.chipActive]}
-            onPress={() => onChange(t.value)}
+            key={option.value}
+            style={[styles.chip, active && styles.chipActive]}
+            onPress={() => onChange(option.value)}
+            activeOpacity={0.8}
           >
-            <Text style={styles.icon}>{t.icon}</Text>
-            <Text style={[styles.chipText, value === t.value && styles.chipTextActive]}>
-              {t.label}
-            </Text>
+            <Icon name={option.icon} size={20} color={active ? colors.textOnDark : colors.text} />
+            <Text style={[styles.label, active && styles.labelActive]}>{option.label}</Text>
           </TouchableOpacity>
-        ))}
+        );
+        })}
       </View>
     </View>
   );
@@ -34,17 +40,39 @@ export function RouteTypePicker({ value, onChange, label = 'Typ cesty' }: Props)
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-  container: { marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
-  row: { flexDirection: 'row', gap: 8 },
-  chip: {
-    flex: 1, paddingVertical: 10, borderRadius: 10,
-    borderWidth: 1, borderColor: colors.border, alignItems: 'center',
-    backgroundColor: colors.surface,
-  },
-  chipActive: { backgroundColor: colors.primary, borderColor: colors.primaryDark },
-  icon: { fontSize: 20, marginBottom: 2 },
-  chipText: { fontSize: 12, color: colors.textMuted },
-  chipTextActive: { color: colors.textOnDark, fontWeight: '600' },
+    container: {
+      gap: spacing.sm,
+    },
+    fieldLabel: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    row: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    chip: {
+      flex: 1,
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingVertical: spacing.md,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    chipActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    label: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    labelActive: {
+      color: colors.textOnDark,
+    },
   });
 }

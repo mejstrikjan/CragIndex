@@ -9,6 +9,7 @@ import { getActiveSessionSummary, getRecentSessions, SessionSummary } from '../d
 import { AscentStylePicker } from '../components/AscentStylePicker';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { Icon } from '../components/Icon';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
 
@@ -233,7 +234,14 @@ export function AddAscentScreen() {
           trackColor={{ false: colors.border, true: colors.primary }}
           thumbColor={success ? colors.textOnDark : colors.surface}
         />
-        <Text style={styles.switchText}>{success ? '✅ Slezeno' : '🔄 Pokus'}</Text>
+        <View style={styles.switchTextRow}>
+          <Icon
+            name={success ? 'check' : 'sync'}
+            size={14}
+            color={success ? colors.success : colors.textMuted}
+          />
+          <Text style={styles.switchText}>{success ? 'Slezeno' : 'Pokus'}</Text>
+        </View>
       </View>
 
       <Text style={styles.label}>Poznámky</Text>
@@ -345,6 +353,7 @@ function createStyles(colors: AppColors) {
   switchRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16,
   },
+  switchTextRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   switchText: { fontSize: 14, color: colors.textMuted },
   saveButton: {
     backgroundColor: colors.primary, paddingVertical: 16, borderRadius: 12,

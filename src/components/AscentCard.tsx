@@ -2,6 +2,8 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ascent } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { spacing } from '../theme/tokens';
+import { Icon, IconName } from './Icon';
 import { formatStoredDate } from '../utils/date';
 
 interface Props {
@@ -32,14 +34,22 @@ export function AscentCard({ ascent, routeName, routeGrade, onPress, onDelete }:
           )}
         </View>
         <View style={[styles.badge, { backgroundColor: style.color }]}>
-          <Text style={styles.badgeText}>{style.icon} {style.label}</Text>
+          <Icon name={style.icon} size={13} color={colors.textOnDark} />
+          <Text style={styles.badgeText}>{style.label}</Text>
         </View>
       </View>
       <View style={styles.footer}>
         <View style={styles.metaRow}>
-          <Text style={styles.success}>
-            {ascent.success ? '✅ Slezeno' : '🔄 Pokus'}
-          </Text>
+          <View style={styles.successRow}>
+            <Icon
+              name={ascent.success ? 'check' : 'sync'}
+              size={13}
+              color={ascent.success ? colors.success : colors.textMuted}
+            />
+            <Text style={[styles.success, !ascent.success && styles.successMuted]}>
+              {ascent.success ? 'Slezeno' : 'Pokus'}
+            </Text>
+          </View>
           {ascent.category ? (
             <View style={[styles.categoryBadge, { backgroundColor: categoryLabels[ascent.category]?.color ?? colors.surfaceMuted }]}>
               <Text style={styles.categoryBadgeText}>
@@ -68,8 +78,9 @@ export function AscentCard({ ascent, routeName, routeGrade, onPress, onDelete }:
       )}
       {onDelete ? (
         <View style={styles.actionRow}>
-          <TouchableOpacity style={styles.deleteBtn} onPress={onDelete}>
-            <Text style={styles.deleteBtnText}>🗑 Smazat záznam</Text>
+          <TouchableOpacity style={styles.deleteBtn} onPress={onDelete} activeOpacity={0.75}>
+            <Icon name="trash" size={14} color={colors.danger} />
+            <Text style={styles.deleteBtnText}>Smazat záznam</Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -77,13 +88,13 @@ export function AscentCard({ ascent, routeName, routeGrade, onPress, onDelete }:
   );
 }
 
-function getStyleLabels(colors: AppColors): Record<string, { label: string; icon: string; color: string }> {
+function getStyleLabels(colors: AppColors): Record<string, { label: string; icon: IconName; color: string }> {
   return {
-    onsight: { label: 'On-sight', icon: '👁️', color: '#7C5CBF' },
-    flash: { label: 'Flash', icon: '⚡', color: colors.accent },
-    redpoint: { label: 'Redpoint', icon: '🔴', color: colors.danger },
-    toprope: { label: 'Top rope', icon: '🪢', color: '#3B82A0' },
-    project: { label: 'Projekt', icon: '🎯', color: '#6366F1' },
+    onsight: { label: 'On-sight', icon: 'eye', color: '#7C5CBF' },
+    flash: { label: 'Flash', icon: 'flash', color: colors.accent },
+    redpoint: { label: 'Redpoint', icon: 'dot', color: colors.danger },
+    toprope: { label: 'Top rope', icon: 'link', color: '#3B82A0' },
+    project: { label: 'Projekt', icon: 'target', color: '#6366F1' },
   };
 }
 
@@ -120,19 +131,19 @@ function createStyles(colors: AppColors) {
   date: { fontSize: 12, color: colors.textMuted, fontWeight: '500', letterSpacing: 0.2 },
   routeName: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 3, letterSpacing: 0.1 },
   badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 2,
   },
   badgeText: { color: colors.textOnDark, fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
   footer: { marginTop: 4 },
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  success: { fontSize: 13, color: colors.textMuted, fontWeight: '500' },
+  successRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  success: { fontSize: 13, color: colors.success, fontWeight: '600' },
+  successMuted: { color: colors.textMuted },
   categoryBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   categoryBadgeText: { fontSize: 11, color: colors.text, fontWeight: '700', letterSpacing: 0.1 },
   notes: { fontSize: 13, color: colors.textMuted, marginTop: 6, fontStyle: 'italic', lineHeight: 18 },
@@ -142,6 +153,9 @@ function createStyles(colors: AppColors) {
     alignItems: 'flex-end',
   },
   deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     borderRadius: 999,
     borderWidth: 1.5,
     borderColor: colors.danger,

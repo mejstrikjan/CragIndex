@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
+import { Icon } from './src/components/Icon';
 import { SyncAuthProvider, useSyncAuth } from './src/auth/SyncAuthContext';
 import { AppThemeProvider, useAppTheme } from './src/theme';
 import { ToastProvider } from './src/ui/toast';
@@ -39,7 +40,7 @@ function AppShell() {
       <View style={[styles.bootSplash, { backgroundColor: colors.background }]}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={[styles.bootBadge, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
-          <Text style={styles.bootEmoji}>🧗</Text>
+          <Icon name="routes" size={38} color={colors.primary} />
         </View>
         <ActivityIndicator size="small" color={colors.primary} />
       </View>
@@ -101,8 +102,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-  },
-  bootEmoji: {
-    fontSize: 38,
   },
 });

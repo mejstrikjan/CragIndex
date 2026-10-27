@@ -24,6 +24,7 @@ import { LocationPicker } from '../components/LocationPicker';
 import { HierarchyPicker } from '../components/HierarchyPicker';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { Icon } from '../components/Icon';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
@@ -387,6 +388,13 @@ export function AddRouteScreen() {
                         } : null,
                       ]}
                     />
+                    {active ? (
+                      <Icon
+                        name="check"
+                        size={12}
+                        color={appearance ? appearance.text : colors.textOnDark}
+                      />
+                    ) : null}
                     <Text
                       style={[
                         styles.colorChipText,
@@ -394,7 +402,7 @@ export function AddRouteScreen() {
                         active && styles.colorChipTextActive,
                       ]}
                     >
-                      {active ? `✓ ${colorName}` : colorName}
+                      {colorName}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -437,8 +445,15 @@ export function AddRouteScreen() {
                 style={[styles.contextChip, active && styles.contextChipActive]}
                 onPress={() => setRouteStatus(option.value)}
               >
+                {option.icon ? (
+                  <Icon
+                    name={option.icon}
+                    size={13}
+                    color={active ? colors.textOnDark : colors.textMuted}
+                  />
+                ) : null}
                 <Text style={[styles.contextChipText, active && styles.contextChipTextActive]}>
-                  {option.icon} {option.label}
+                  {option.label}
                 </Text>
               </TouchableOpacity>
             );
@@ -614,6 +629,9 @@ function createStyles(colors: AppColors) {
     marginBottom: 12,
   },
   contextChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 999,

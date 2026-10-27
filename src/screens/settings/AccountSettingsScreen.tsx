@@ -1,0 +1,297 @@
+import React, { useCallback, useState } from 'react';
+import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { useSyncAuth } from '../../auth/SyncAuthContext';
+import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../../config/sync';
+import { changeSyncPassword, logoutSyncAccount, refreshSyncSession } from '../../database/syncRepository';
+import { AppColors, useAppTheme, useThemedStyles } from '../../theme';
+import { radius, spacing, typography } from '../../theme/tokens';
+import { Screen, SectionHint, SectionLabel } from '../../components/Screen';
+import { BottomSheet } from '../../components/BottomSheet';
+import { Button } from '../../components/Button';
+import { ListGroup, ListRow } from '../../components/ListRow';
+import { useToast } from '../../ui/toast';
+import { formatTimestamp } from '../../utils/activity';
+
+/**
+ * Účet, heslo a jeho odstranění.
+ *
+ * Formulář na změnu hesla byl dřív trvale rozbalený v nastavení; teď se
+ * otevírá v bottom sheetu, takže obrazovka zůstává přehledná.
+ */
+export function AccountSettingsScreen() {
+  const { colors } = useAppTheme();
+  const { reloadAuthState } = useSyncAuth();
+  const styles = useThemedStyles(createStyles);
+  const toast = useToast();
+  const [refreshing, setRefreshing] = useState(false);
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [authenticated, setAuthenticated] = useState(false);
+  const [verificationStatus, setVerificationStatus] = useState<'unverified' | 'verified'>('unverified');
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
+  const [serverUrl, setServerUrl] = useState(DEFAULT_SYNC_SERVER_URL);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [passwordSheetVisible, setPasswordSheetVisible] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
+
+  const loadAccount = useCallback(async () => {
+    try {
+      const account = await refreshSyncSession();
+      setUsername(account.profile?.username ?? '');
+      setEmail(account.profile?.email ?? '');
+      setAuthenticated(account.isAuthenticated);
+      setVerificationStatus(account.profile?.verification_status === 'verified' ? 'verified' : 'unverified');
+      setSessionExpiresAt(account.config.auth_expires_at);
+      setServerUrl(account.config.server_url || DEFAULT_SYNC_SERVER_URL);
+    } catch (error) {
+      toast.show({ title: 'Chyba', message: String(error), variant: 'error' });
+    }
+  }, [toast]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadAccount();
+    }, [loadAccount])
+  );
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadAccount();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadAccount]);
+
+  const handleLogout = useCallback(async () => {
+    setLoggingOut(true);
+    try {
+      const account = await logoutSyncAccount();
+      setAuthenticated(account.isAuthenticated);
+      setSessionExpiresAt(account.config.auth_expires_at);
+      await reloadAuthState();
+      toast.show({
+        title: 'Odhlášeno',
+        message: 'Lokální data zůstala v zařízení, ale sync a zveřejňování jsou teď uzamčené.',
+        variant: 'info',
+      });
+    } catch (error) {
+      toast.show({ title: 'Odhlášení selhalo', message: String(error), variant: 'error' });
+    } finally {
+      setLoggingOut(false);
+    }
+  }, [reloadAuthState, toast]);
+
+  const handleChangePassword = useCallback(async () => {
+    setChangingPassword(true);
+    try {
+      await changeSyncPassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setPasswordSheetVisible(false);
+      await reloadAuthState();
+      toast.show({
+        title: 'Heslo změněné',
+        message: 'Pro jistotu jste byli odhlášení. Přihlaste se prosím novým heslem.',
+        variant: 'success',
+        durationMs: 4200,
+      });
+    } catch (error) {
+      toast.show({
+        title: 'Změna hesla selhala',
+        message: String(error),
+        variant: 'error',
+        durationMs: 5200,
+      });
+    } finally {
+      setChangingPassword(false);
+    }
+  }, [currentPassword, newPassword, reloadAuthState, toast]);
+
+  const handleOpenDeleteAccountPage = useCallback(async () => {
+    try {
+      const baseUrl = normalizeServerUrl(serverUrl || DEFAULT_SYNC_SERVER_URL);
+      await Linking.openURL(`${baseUrl}/delete-account`);
+    } catch (error) {
+      toast.show({
+        title: 'Odkaz',
+        message: `Nepodařilo se otevřít stránku: ${String(error)}`,
+        variant: 'error',
+      });
+    }
+  }, [serverUrl, toast]);
+
+  return (
+    <Screen onRefresh={handleRefresh} refreshing={refreshing}>
+      <View style={styles.identity}>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{username ? username.charAt(0).toUpperCase() : '?'}</Text>
+        </View>
+        <View style={styles.identityCopy}>
+          <Text style={styles.username} numberOfLines={1}>
+            {username || 'Nepřihlášen'}
+          </Text>
+          <Text style={styles.email} numberOfLines={1}>
+            {email || 'Bez e-mailu'}
+          </Text>
+        </View>
+      </View>
+
+      {authenticated ? (
+        <ListGroup>
+          <ListRow
+            title="Publisher"
+            value={verificationStatus === 'verified' ? 'Ověřený' : 'Čeká na ověření'}
+            hideChevron
+          />
+          {sessionExpiresAt ? (
+            <ListRow title="Session platí do" value={formatTimestamp(sessionExpiresAt)} hideChevron />
+          ) : null}
+        </ListGroup>
+      ) : null}
+
+      <SectionLabel>Přihlášení</SectionLabel>
+      <ListGroup>
+        <ListRow
+          icon="lock"
+          title="Změnit heslo"
+          subtitle="Po změně budete odhlášeni"
+          onPress={() => setPasswordSheetVisible(true)}
+          disabled={!authenticated}
+        />
+        <ListRow
+          icon="profile"
+          title={loggingOut ? 'Odhlašuji...' : 'Odhlásit se'}
+          onPress={handleLogout}
+          disabled={!authenticated || loggingOut}
+          hideChevron
+        />
+      </ListGroup>
+
+      <SectionLabel>Odstranění účtu</SectionLabel>
+      <ListGroup>
+        <ListRow
+          icon="trash"
+          title="Odstranit účet"
+          subtitle="Otevře veřejnou stránku serveru"
+          onPress={handleOpenDeleteAccountPage}
+          destructive
+        />
+      </ListGroup>
+      <SectionHint>
+        Odstranění je nevratné a smaže i serverová data. Lokální databáze v telefonu zůstane.
+      </SectionHint>
+
+      <BottomSheet
+        visible={passwordSheetVisible}
+        title="Změna hesla"
+        subtitle="Po úspěšné změně vás aplikace odhlásí."
+        onClose={() => setPasswordSheetVisible(false)}
+        footer={
+          <>
+            <Button
+              title="Zrušit"
+              onPress={() => setPasswordSheetVisible(false)}
+              variant="secondary"
+              style={styles.footerButton}
+            />
+            <Button
+              title={changingPassword ? 'Měním...' : 'Změnit heslo'}
+              onPress={handleChangePassword}
+              loading={changingPassword}
+              disabled={!currentPassword || !newPassword}
+              style={styles.footerButton}
+            />
+          </>
+        }
+      >
+        <View>
+          <Text style={styles.inputLabel}>Současné heslo</Text>
+          <TextInput
+            style={styles.input}
+            value={currentPassword}
+            onChangeText={setCurrentPassword}
+            placeholder="Zadejte současné heslo"
+            placeholderTextColor={colors.textMuted}
+            secureTextEntry
+            autoCapitalize="none"
+          />
+        </View>
+        <View>
+          <Text style={styles.inputLabel}>Nové heslo</Text>
+          <TextInput
+            style={styles.input}
+            value={newPassword}
+            onChangeText={setNewPassword}
+            placeholder="Zadejte nové heslo"
+            placeholderTextColor={colors.textMuted}
+            secureTextEntry
+            autoCapitalize="none"
+          />
+        </View>
+      </BottomSheet>
+    </Screen>
+  );
+}
+
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
+    identity: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.lg,
+      backgroundColor: colors.surface,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: spacing.lg,
+    },
+    avatar: {
+      width: 56,
+      height: 56,
+      borderRadius: 28,
+      backgroundColor: colors.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    avatarText: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: colors.primary,
+    },
+    identityCopy: {
+      flex: 1,
+    },
+    username: {
+      ...typography.cardTitle,
+      color: colors.text,
+    },
+    email: {
+      ...typography.caption,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    footerButton: {
+      flex: 1,
+    },
+    inputLabel: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.text,
+      marginBottom: spacing.sm,
+    },
+    input: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      fontSize: 15,
+      color: colors.text,
+    },
+  });
+}

@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { ActivityIndicator, View, StyleSheet, Platform } from 'react-native';
+import { ActivityIndicator, View, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSyncAuth } from '../auth/SyncAuthContext';
 import { useAppTheme } from '../theme';
+import { elevation } from '../theme/tokens';
 import { TabBarIcon } from '../components/TabBarIcon';
 import { countUnreadModerationNotifications } from '../database/moderationNotificationRepository';
+import { PublicCatalogAreaSummary, PublicRouteBundle } from '../types';
 
 import { HomeScreen } from '../screens/HomeScreen';
 import { AddRouteScreen } from '../screens/AddRouteScreen';
@@ -18,11 +20,20 @@ import { LogbookScreen } from '../screens/LogbookScreen';
 import { AddAscentScreen } from '../screens/AddAscentScreen';
 import { AddAreaScreen } from '../screens/AddAreaScreen';
 import { RouteCatalogScreen } from '../screens/RouteCatalogScreen';
+import { CatalogRouteDetailScreen } from '../screens/CatalogRouteDetailScreen';
+import { CatalogAreasScreen } from '../screens/CatalogAreasScreen';
 import { AuthScreen } from '../screens/AuthScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { NotificationPreferencesScreen } from '../screens/NotificationPreferencesScreen';
 import { WatchlistScreen } from '../screens/WatchlistScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { StatsScreen } from '../screens/StatsScreen';
+import { SessionHistoryScreen } from '../screens/SessionHistoryScreen';
+import { PublishingScreen } from '../screens/PublishingScreen';
+import { AppearanceSettingsScreen } from '../screens/settings/AppearanceSettingsScreen';
+import { SyncSettingsScreen } from '../screens/settings/SyncSettingsScreen';
+import { AccountSettingsScreen } from '../screens/settings/AccountSettingsScreen';
+import { AboutScreen } from '../screens/settings/AboutScreen';
 
 export type RootStackParamList = {
   Auth: undefined;
@@ -31,10 +42,19 @@ export type RootStackParamList = {
   AddArea: { areaId?: string } | undefined;
   RouteDetail: { routeId: string };
   AddAscent: { routeId: string; ascentId?: string };
+  CatalogRouteDetail: { bundle: PublicRouteBundle; downloaded: boolean };
+  CatalogAreas: { areas: PublicCatalogAreaSummary[]; watchedAreaIds: string[] };
   Notifications: undefined;
   NotificationPreferences: undefined;
   Watchlist: undefined;
+  Stats: undefined;
+  SessionHistory: undefined;
+  Publishing: undefined;
   Settings: undefined;
+  AppearanceSettings: undefined;
+  SyncSettings: undefined;
+  AccountSettings: undefined;
+  About: undefined;
 };
 
 export type TabParamList = {
@@ -89,11 +109,7 @@ function MainTabs() {
           height: tabBarHeight,
           paddingTop: 8,
           paddingBottom: bottomPadding,
-          shadowColor: colors.cardShadow,
-          shadowOffset: { width: 0, height: -4 },
-          shadowOpacity: 0.1,
-          shadowRadius: 12,
-          elevation: 8,
+          ...elevation(colors.cardShadow, 'overlay'),
         },
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
@@ -102,21 +118,14 @@ function MainTabs() {
           fontWeight: '600',
           marginTop: 2,
         },
-        headerStyle: {
-          backgroundColor: colors.surfaceDark,
-          shadowColor: colors.cardShadow,
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.15,
-          shadowRadius: 8,
-          elevation: 4,
-        },
+        headerStyle: { backgroundColor: colors.surfaceDark },
         headerTintColor: colors.textOnDark,
         headerTitleStyle: { fontWeight: '700', fontSize: 17 },
       })}
     >
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Cesty' }} />
       <Tab.Screen name="Logbook" component={LogbookScreen} options={{ title: 'Deník' }} />
-      <Tab.Screen name="Map" component={MapScreen} options={{ title: 'Mapa' }} />
+      <Tab.Screen name="Map" component={MapScreen} options={{ title: 'Mapa', headerShown: false }} />
       <Tab.Screen name="Catalog" component={RouteCatalogScreen} options={{ title: 'Katalog' }} />
       <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil' }} />
     </Tab.Navigator>
@@ -147,6 +156,7 @@ export function AppNavigator() {
         {isAuthenticated ? (
           <>
             <Stack.Screen name="MainTabs" component={MainTabs} options={{ headerShown: false }} />
+
             <Stack.Screen
               name="AddRoute"
               component={AddRouteScreen}
@@ -169,26 +179,57 @@ export function AppNavigator() {
                 title: route.params?.ascentId ? 'Upravit výstup' : 'Zaznamenat výstup',
               })}
             />
+
+            {/* Katalog */}
             <Stack.Screen
-              name="Notifications"
-              component={NotificationsScreen}
-              options={{ title: 'Notifikace' }}
+              name="CatalogRouteDetail"
+              component={CatalogRouteDetailScreen}
+              options={{ title: 'Veřejná cesta' }}
+            />
+            <Stack.Screen
+              name="CatalogAreas"
+              component={CatalogAreasScreen}
+              options={{ title: 'Sledované oblasti' }}
+            />
+
+            {/* Substránky profilu */}
+            <Stack.Screen name="Stats" component={StatsScreen} options={{ title: 'Statistiky' }} />
+            <Stack.Screen
+              name="SessionHistory"
+              component={SessionHistoryScreen}
+              options={{ title: 'Historie session' }}
+            />
+            <Stack.Screen
+              name="Publishing"
+              component={PublishingScreen}
+              options={{ title: 'Zveřejňování' }}
+            />
+            <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'Notifikace' }} />
+            <Stack.Screen name="Watchlist" component={WatchlistScreen} options={{ title: 'Sledované' }} />
+
+            {/* Nastavení a jeho substránky */}
+            <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Nastavení' }} />
+            <Stack.Screen
+              name="AppearanceSettings"
+              component={AppearanceSettingsScreen}
+              options={{ title: 'Vzhled' }}
+            />
+            <Stack.Screen
+              name="SyncSettings"
+              component={SyncSettingsScreen}
+              options={{ title: 'Synchronizace' }}
+            />
+            <Stack.Screen
+              name="AccountSettings"
+              component={AccountSettingsScreen}
+              options={{ title: 'Účet a heslo' }}
             />
             <Stack.Screen
               name="NotificationPreferences"
               component={NotificationPreferencesScreen}
               options={{ title: 'Nastavení notifikací' }}
             />
-            <Stack.Screen
-              name="Watchlist"
-              component={WatchlistScreen}
-              options={{ title: 'Sledované' }}
-            />
-            <Stack.Screen
-              name="Settings"
-              component={SettingsScreen}
-              options={{ title: 'Nastavení' }}
-            />
+            <Stack.Screen name="About" component={AboutScreen} options={{ title: 'O aplikaci' }} />
           </>
         ) : (
           <Stack.Screen name="Auth" component={AuthScreen} options={{ headerShown: false }} />

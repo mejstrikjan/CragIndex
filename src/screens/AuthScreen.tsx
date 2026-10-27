@@ -4,6 +4,7 @@ import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
 import { loginSyncAccount, registerSyncAccount, saveSyncServerUrl } from '../database/syncRepository';
 import { useSyncAuth } from '../auth/SyncAuthContext';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { Icon } from '../components/Icon';
 import { useToast } from '../ui/toast';
 
 type AuthMode = 'login' | 'register';
@@ -69,7 +70,7 @@ export function AuthScreen() {
     <View style={styles.container}>
       <View style={styles.card}>
         <View style={styles.heroBadge}>
-          <Text style={styles.heroEmoji}>🧗</Text>
+          <Icon name="routes" size={34} color={colors.primary} />
         </View>
         <Text style={styles.title}>CragIndex</Text>
         <Text style={styles.heading}>{title}</Text>
@@ -197,9 +198,6 @@ function createStyles(colors: AppColors) {
       alignItems: 'center',
       justifyContent: 'center',
       alignSelf: 'center',
-    },
-    heroEmoji: {
-      fontSize: 32,
     },
     title: {
       textAlign: 'center',

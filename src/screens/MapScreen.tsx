@@ -1,15 +1,30 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { Alert, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  FlatList,
+  LayoutChangeEvent,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Area, ClimbingRoute, ROUTE_TYPE_OPTIONS, RouteType } from '../types';
 import { getAllRoutes } from '../database/routeRepository';
 import { getAllAreas, updateArea } from '../database/areaRepository';
 import { AreaChip } from '../components/AreaChip';
 import { MapyWebView } from '../components/MapyWebView';
+import { BottomSheet } from '../components/BottomSheet';
+import { Chip } from '../components/Chip';
+import type { FilterBarChip } from '../components/FilterBar';
+import { Icon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { hasMapyApiKey } from '../config/mapy';
-import { AppColors, useThemedStyles } from '../theme';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { elevation, radius, spacing, typography } from '../theme/tokens';
 
 type Region = {
   latitude: number;
@@ -25,14 +40,29 @@ const DEFAULT_REGION: Region = {
   longitudeDelta: 2.7,
 };
 
+/**
+ * Mapa oblastí.
+ *
+ * Rework: mapa byla dřív 300px vysoké okno uvnitř scrollu, pod kterým ještě
+ * následoval panel s bezpečnostní poznámkou ke API klíči a "rychlý přehled".
+ * Teď je mapa celá obrazovka a ovládání se nad ní vznáší — filtry v bottom
+ * sheetu, oblasti jako plovoucí pás u spodní hrany.
+ */
 export function MapScreen() {
+  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+
   const [routes, setRoutes] = useState<ClimbingRoute[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [selectedTypes, setSelectedTypes] = useState<RouteType[]>([]);
   const [onlyWithPreview, setOnlyWithPreview] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const [filterSheetVisible, setFilterSheetVisible] = useState(false);
+  const [areaStripVisible, setAreaStripVisible] = useState(true);
+  // MapyWebView chce výšku číslem, takže si plochu změříme.
+  const [mapHeight, setMapHeight] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -96,10 +126,38 @@ export function MapScreen() {
         subtitle: `${routesByAreaId.get(area.id) ?? 0} cest`,
         actionLabel: 'Otevřít detail oblasti',
         previewUri: area.preview_uri,
-        emoji: ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type)?.icon ?? '🪨',
+        iconName: ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type)?.icon ?? 'boulder',
       })),
     [areasWithLocation, routesByAreaId]
   );
+
+  const activeFilterCount =
+    selectedTypes.length + (onlyWithPreview ? 1 : 0) + (favoritesOnly ? 1 : 0);
+
+  const filterChips = useMemo<FilterBarChip[]>(() => {
+    const chips: FilterBarChip[] = selectedTypes.map((type) => ({
+      key: `type-${type}`,
+      label: ROUTE_TYPE_OPTIONS.find((option) => option.value === type)?.label ?? type,
+      onRemove: () => setSelectedTypes((current) => current.filter((item) => item !== type)),
+    }));
+
+    if (onlyWithPreview) {
+      chips.push({
+        key: 'preview',
+        label: 'S ikonou',
+        onRemove: () => setOnlyWithPreview(false),
+      });
+    }
+    if (favoritesOnly) {
+      chips.push({
+        key: 'favorites',
+        label: 'Oblíbené',
+        onRemove: () => setFavoritesOnly(false),
+      });
+    }
+
+    return chips;
+  }, [favoritesOnly, onlyWithPreview, selectedTypes]);
 
   const handleToggleFavorite = useCallback(async (area: Area) => {
     try {
@@ -111,92 +169,23 @@ export function MapScreen() {
     }
   }, []);
 
+  const handleMapLayout = useCallback((event: LayoutChangeEvent) => {
+    setMapHeight(event.nativeEvent.layout.height);
+  }, []);
+
+  const handleResetFilters = useCallback(() => {
+    setSelectedTypes([]);
+    setOnlyWithPreview(false);
+    setFavoritesOnly(false);
+  }, []);
+
   return (
     <View style={styles.container}>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.title}>Lezecké oblasti</Text>
-            <Text style={styles.subtitle}>
-              {filteredAreas.length} zobrazených oblastí, {areasWithLocation.length} z nich má polohu na mapě
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Ikony oblastí</Text>
-            <Text style={styles.sectionMeta}>Filtry + editace</Text>
-          </View>
-          <View style={styles.filterRow}>
-            {ROUTE_TYPE_OPTIONS.map(({ value, label, icon }) => {
-              const type = value;
-              const active = selectedTypes.includes(type);
-              return (
-                <TouchableOpacity
-                  key={type}
-                  style={[styles.filterChip, active && styles.filterChipActive]}
-                  onPress={() =>
-                    setSelectedTypes((current) =>
-                      current.includes(type) ? current.filter((item) => item !== type) : [...current, type]
-                    )
-                  }
-                >
-                  <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                    {icon} {label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          <TouchableOpacity
-            style={[styles.toggleRow, onlyWithPreview && styles.toggleRowActive]}
-            onPress={() => setOnlyWithPreview((current) => !current)}
-          >
-            <Text style={[styles.toggleText, onlyWithPreview && styles.toggleTextActive]}>
-              {onlyWithPreview ? '✓' : '○'} Jen oblasti s ikonou
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.toggleRow, favoritesOnly && styles.toggleRowActive]}
-            onPress={() => setFavoritesOnly((current) => !current)}
-          >
-            <Text style={[styles.toggleText, favoritesOnly && styles.toggleTextActive]}>
-              {favoritesOnly ? '★' : '☆'} Jen oblíbené oblasti
-            </Text>
-          </TouchableOpacity>
-
-          <FlatList
-            horizontal
-            data={filteredAreas}
-            keyExtractor={(item) => item.id}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={filteredAreas.length === 0 ? styles.emptyAreasList : styles.areaList}
-            ListEmptyComponent={
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyCardTitle}>Nic neodpovídá filtru</Text>
-                <Text style={styles.emptyCardText}>Zkuste změnit typ oblasti nebo vypnout filtr ikon.</Text>
-              </View>
-            }
-            renderItem={({ item }) => (
-              <AreaChip
-                area={item}
-                routeCount={routesByAreaId.get(item.id) ?? 0}
-                onPress={() => navigation.navigate('AddArea', { areaId: item.id })}
-                onToggleFavorite={() => handleToggleFavorite(item)}
-              />
-            )}
-          />
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Mapa oblastí</Text>
-            <Text style={styles.sectionMeta}>Mapy.com + clustering</Text>
-          </View>
+      <View style={styles.mapLayer} onLayout={handleMapLayout}>
+        {mapHeight > 0 ? (
           <MapyWebView
             mode="browse"
-            height={300}
+            height={mapHeight}
             centerLatitude={mapRegion.latitude}
             centerLongitude={mapRegion.longitude}
             zoom={areasWithLocation.length === 0 ? 7 : 10}
@@ -206,206 +195,406 @@ export function MapScreen() {
             onMarkerPress={(areaId) => navigation.navigate('AddArea', { areaId })}
             onMapError={(message) => Alert.alert('Mapa oblastí', message)}
           />
-          {areasWithLocation.length === 0 ? (
-            <View style={styles.mapHint}>
-              <Text style={styles.mapHintTitle}>Mapa je zatím prázdná</Text>
-              <Text style={styles.mapHintText}>
-                Otevřete oblast a klepnutím do mapy jí nastavte souřadnice.
-              </Text>
-            </View>
-          ) : null}
-          {!hasMapyApiKey() ? (
-            <View style={styles.securityHint}>
-              <Text style={styles.securityHintTitle}>Doporučené zabezpečení klíče</Text>
-              <Text style={styles.securityHintText}>
-                V administraci Mapy.com nastavte omezení podle User-Agent a povolte jen službu mapových dlaždic.
-              </Text>
-            </View>
-          ) : null}
+        ) : null}
+      </View>
+
+      <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={styles.topBarCard}>
+          <View style={styles.topBarCopy}>
+            <Text style={styles.topBarTitle}>Lezecké oblasti</Text>
+            <Text style={styles.topBarMeta} numberOfLines={1}>
+              {filteredAreas.length} oblastí · {areasWithLocation.length} s polohou
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.iconButton, activeFilterCount > 0 && styles.iconButtonActive]}
+            onPress={() => setFilterSheetVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Icon
+              name="filter"
+              size={18}
+              color={activeFilterCount > 0 ? colors.textOnDark : colors.text}
+            />
+            {activeFilterCount > 0 ? (
+              <Text style={styles.iconButtonCount}>{activeFilterCount}</Text>
+            ) : null}
+          </TouchableOpacity>
         </View>
 
-        <View style={styles.footerPanel}>
-          <Text style={styles.footerTitle}>Rychlý přehled</Text>
-          <Text style={styles.footerText}>
-            Oblasti s mapou: {areasWithLocation.length} / {filteredAreas.length}
-          </Text>
-          <Text style={styles.footerText}>
-            Oblíbené oblasti: {areas.filter((area) => area.favorite).length}
-          </Text>
-          <Text style={styles.footerText}>
-            Cesty přiřazené do oblastí: {routes.filter((route) => route.area_id).length} / {routes.length}
+        {/* Aktivní filtry se vznášejí nad mapou, aby šly zrušit bez
+            otevírání panelu. */}
+        {filterChips.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
+          >
+            {filterChips.map((chip) => (
+              <Chip key={chip.key} label={chip.label} active onRemove={chip.onRemove} />
+            ))}
+            {filterChips.length > 1 ? (
+              <TouchableOpacity
+                style={styles.clearAll}
+                onPress={handleResetFilters}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.clearAllText}>Zrušit vše</Text>
+              </TouchableOpacity>
+            ) : null}
+          </ScrollView>
+        ) : null}
+      </View>
+
+      {areasWithLocation.length === 0 ? (
+        <View style={styles.mapNotice} pointerEvents="none">
+          <Text style={styles.mapNoticeTitle}>Mapa je zatím prázdná</Text>
+          <Text style={styles.mapNoticeText}>
+            Otevřete oblast a klepnutím do mapy jí nastavte souřadnice.
           </Text>
         </View>
+      ) : null}
 
-        <TouchableOpacity style={styles.addButton} onPress={() => navigation.navigate('AddArea')}>
-          <Text style={styles.addButtonText}>+ Oblast</Text>
-        </TouchableOpacity>
-      </ScrollView>
+      <View style={[styles.bottomBar, { paddingBottom: spacing.lg }]}>
+        {areaStripVisible && filteredAreas.length > 0 ? (
+          <FlatList
+            horizontal
+            data={filteredAreas}
+            keyExtractor={(item) => item.id}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.areaList}
+            renderItem={({ item }) => (
+              <AreaChip
+                area={item}
+                routeCount={routesByAreaId.get(item.id) ?? 0}
+                onPress={() => navigation.navigate('AddArea', { areaId: item.id })}
+                onToggleFavorite={() => handleToggleFavorite(item)}
+              />
+            )}
+          />
+        ) : null}
+
+        <View style={styles.bottomActions}>
+          <TouchableOpacity
+            style={styles.ghostButton}
+            onPress={() => setAreaStripVisible((current) => !current)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.ghostButtonText}>
+              {areaStripVisible ? 'Skrýt oblasti' : `Zobrazit oblasti (${filteredAreas.length})`}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.addButton}
+            onPress={() => navigation.navigate('AddArea')}
+            activeOpacity={0.85}
+          >
+            <Icon name="plus" size={18} color={colors.textOnDark} />
+            <Text style={styles.addButtonText}>Oblast</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <BottomSheet
+        visible={filterSheetVisible}
+        title="Filtry oblastí"
+        onClose={() => setFilterSheetVisible(false)}
+        footer={
+          <>
+            <TouchableOpacity
+              style={styles.sheetSecondary}
+              onPress={handleResetFilters}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.sheetSecondaryText}>Resetovat</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.sheetPrimary}
+              onPress={() => setFilterSheetVisible(false)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.sheetPrimaryText}>
+                {filteredAreas.length === 0
+                  ? 'Žádná oblast neodpovídá'
+                  : `Zobrazit ${filteredAreas.length} oblastí`}
+              </Text>
+            </TouchableOpacity>
+          </>
+        }
+      >
+        <View>
+          <Text style={styles.groupLabel}>Typ oblasti</Text>
+          <View style={styles.typeGrid}>
+            {ROUTE_TYPE_OPTIONS.map((option) => {
+              const type = option.value as RouteType;
+              const active = selectedTypes.includes(type);
+              return (
+                <TouchableOpacity
+                  key={type}
+                  style={[styles.typeCard, active && styles.typeCardActive]}
+                  onPress={() =>
+                    setSelectedTypes((current) =>
+                      current.includes(type)
+                        ? current.filter((item) => item !== type)
+                        : [...current, type]
+                    )
+                  }
+                  activeOpacity={0.8}
+                >
+                  <Icon
+                    name={option.icon}
+                    size={22}
+                    color={active ? colors.textOnDark : colors.primary}
+                  />
+                  <Text style={[styles.typeCardLabel, active && styles.typeCardLabelActive]}>
+                    {option.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.switchGroup}>
+          <View style={styles.switchRow}>
+            <Text style={styles.switchLabel}>Jen oblasti s ikonou</Text>
+            <Switch
+              value={onlyWithPreview}
+              onValueChange={setOnlyWithPreview}
+              trackColor={{ false: colors.border, true: colors.primary }}
+              thumbColor={colors.surface}
+            />
+          </View>
+          <View style={styles.switchRow}>
+            <Text style={styles.switchLabel}>Jen oblíbené oblasti</Text>
+            <Switch
+              value={favoritesOnly}
+              onValueChange={setFavoritesOnly}
+              trackColor={{ false: colors.border, true: colors.primary }}
+              thumbColor={colors.surface}
+            />
+          </View>
+        </View>
+      </BottomSheet>
     </View>
   );
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { flex: 1 },
-  scrollContent: { padding: 16, paddingBottom: 28 },
-  header: {
-    marginBottom: 16,
-  },
-  title: { fontSize: 24, fontWeight: '800', color: colors.text },
-  subtitle: { fontSize: 13, color: colors.textMuted, marginTop: 4 },
-  addButton: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginTop: 14,
-  },
-  addButtonText: {
-    color: colors.textOnDark,
-    fontWeight: '700',
-  },
-  section: {
-    backgroundColor: colors.surface,
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 14,
-    shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  sectionMeta: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 10,
-  },
-  filterChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  filterChipActive: {
-    backgroundColor: colors.surfaceDark,
-    borderColor: colors.surfaceDark,
-  },
-  filterChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textMuted,
-  },
-  filterChipTextActive: {
-    color: colors.textOnDark,
-  },
-  toggleRow: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: colors.primarySoft,
-    marginBottom: 12,
-  },
-  toggleRowActive: {
-    backgroundColor: colors.accent,
-  },
-  toggleText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.primaryDark,
-  },
-  toggleTextActive: {
-    color: colors.surfaceDark,
-  },
-  areaList: {
-    paddingRight: 4,
-  },
-  emptyAreasList: {
-    flexGrow: 1,
-  },
-  emptyCard: {
-    borderRadius: 14,
-    padding: 18,
-    backgroundColor: colors.backgroundMuted,
-  },
-  emptyCardTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 4,
-  },
-  emptyCardText: {
-    fontSize: 13,
-    color: colors.textMuted,
-  },
-  mapHint: {
-    marginTop: 10,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: colors.backgroundMuted,
-  },
-  mapHintTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 2,
-  },
-  mapHintText: {
-    fontSize: 13,
-    color: colors.textMuted,
-  },
-  securityHint: {
-    marginTop: 10,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: colors.primarySoft,
-  },
-  securityHintTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.primaryDark,
-    marginBottom: 2,
-  },
-  securityHintText: {
-    fontSize: 13,
-    color: colors.text,
-  },
-  footerPanel: {
-    backgroundColor: colors.surfaceDark,
-    borderRadius: 18,
-    padding: 16,
-  },
-  footerTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.textOnDark,
-    marginBottom: 6,
-  },
-  footerText: {
-    fontSize: 13,
-    color: colors.primarySoft,
-    marginBottom: 2,
-  },
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    mapLayer: {
+      ...StyleSheet.absoluteFillObject,
+    },
+    topBar: {
+      paddingHorizontal: spacing.lg,
+    },
+    topBarCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      backgroundColor: colors.surface,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
+      ...elevation(colors.cardShadow, 'floating'),
+    },
+    topBarCopy: {
+      flex: 1,
+    },
+    topBarTitle: {
+      ...typography.cardTitle,
+      color: colors.text,
+    },
+    topBarMeta: {
+      ...typography.caption,
+      color: colors.textMuted,
+      marginTop: 1,
+    },
+    iconButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      height: 38,
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    iconButtonActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    iconButtonCount: {
+      ...typography.caption,
+      fontWeight: '800',
+      color: colors.textOnDark,
+    },
+    chipRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingTop: spacing.md,
+      paddingRight: spacing.lg,
+    },
+    clearAll: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    clearAllText: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.primary,
+    },
+    typeGrid: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    typeCard: {
+      flex: 1,
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingVertical: spacing.md,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    typeCardActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    typeCardLabel: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    typeCardLabelActive: {
+      color: colors.textOnDark,
+    },
+    mapNotice: {
+      position: 'absolute',
+      left: spacing.lg,
+      right: spacing.lg,
+      top: '42%',
+      backgroundColor: colors.surface,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: spacing.lg,
+      ...elevation(colors.cardShadow, 'floating'),
+    },
+    mapNoticeTitle: {
+      ...typography.cardTitle,
+      color: colors.text,
+      textAlign: 'center',
+    },
+    mapNoticeText: {
+      ...typography.caption,
+      color: colors.textMuted,
+      textAlign: 'center',
+      marginTop: spacing.xs,
+      lineHeight: 19,
+    },
+    bottomBar: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      gap: spacing.md,
+    },
+    areaList: {
+      paddingHorizontal: spacing.lg,
+      gap: spacing.md,
+    },
+    bottomActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+    },
+    ghostButton: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: spacing.md,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      ...elevation(colors.cardShadow, 'floating'),
+    },
+    ghostButtonText: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    addButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
+      borderRadius: radius.control,
+      backgroundColor: colors.primary,
+      ...elevation(colors.primary, 'floating'),
+    },
+    addButtonText: {
+      ...typography.caption,
+      fontWeight: '800',
+      color: colors.textOnDark,
+    },
+    groupLabel: {
+      ...typography.overline,
+      color: colors.textMuted,
+      textTransform: 'uppercase',
+      marginBottom: spacing.md,
+    },
+    switchGroup: {
+      gap: spacing.lg,
+    },
+    switchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+    },
+    switchLabel: {
+      ...typography.rowTitle,
+      color: colors.text,
+      flex: 1,
+    },
+    sheetSecondary: {
+      flex: 1,
+      alignItems: 'center',
+      paddingVertical: spacing.md + 2,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    sheetSecondaryText: {
+      ...typography.body,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    sheetPrimary: {
+      flex: 1,
+      alignItems: 'center',
+      paddingVertical: spacing.md + 2,
+      borderRadius: radius.control,
+      backgroundColor: colors.primary,
+    },
+    sheetPrimaryText: {
+      ...typography.body,
+      fontWeight: '700',
+      color: colors.textOnDark,
+    },
   });
 }

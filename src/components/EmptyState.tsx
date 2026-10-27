@@ -1,10 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
-import { AppColors, useThemedStyles } from '../theme';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { Button } from './Button';
+import { Icon, IconName } from './Icon';
 
 interface EmptyStateProps {
-  icon: string;
+  icon: IconName;
   title: string;
   description: string;
   actionTitle?: string;
@@ -12,6 +13,7 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({ icon, title, description, actionTitle, onAction }: EmptyStateProps) {
+  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -43,7 +45,7 @@ export function EmptyState({ icon, title, description, actionTitle, onAction }: 
       ]}
     >
       <View style={styles.iconContainer}>
-        <Text style={styles.icon}>{icon}</Text>
+        <Icon name={icon} size={44} color={colors.primary} />
       </View>
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.description}>{description}</Text>
@@ -81,9 +83,6 @@ function createStyles(colors: AppColors) {
       shadowOpacity: 0.15,
       shadowRadius: 12,
       elevation: 4,
-    },
-    icon: {
-      fontSize: 48,
     },
     title: {
       fontSize: 22,

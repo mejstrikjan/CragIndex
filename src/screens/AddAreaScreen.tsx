@@ -18,6 +18,7 @@ import { RouteTypePicker } from '../components/RouteTypePicker';
 import { deleteArea, getAreaById, insertArea, updateArea } from '../database/areaRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { Icon } from '../components/Icon';
 import type { RouteType } from '../types';
 
 export function AddAreaScreen() {
@@ -168,8 +169,9 @@ export function AddAreaScreen() {
           style={[styles.favoriteToggle, favorite && styles.favoriteToggleActive]}
           onPress={() => setFavorite((current) => !current)}
         >
+          <Icon name="star" size={14} color={favorite ? colors.textOnDark : colors.textMuted} />
           <Text style={[styles.favoriteToggleText, favorite && styles.favoriteToggleTextActive]}>
-            {favorite ? '★ Oblíbená oblast' : '☆ Přidat mezi oblíbené oblasti'}
+            {favorite ? 'Oblíbená oblast' : 'Přidat mezi oblíbené'}
           </Text>
         </TouchableOpacity>
 
@@ -244,6 +246,10 @@ function createStyles(colors: AppColors) {
     marginBottom: 14,
   },
   favoriteToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
     alignSelf: 'flex-start',
     backgroundColor: colors.surfaceMuted,
     borderRadius: 999,

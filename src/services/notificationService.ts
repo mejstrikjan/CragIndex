@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import type { IconName } from '../components/Icon';
 import {
   Notification,
   NotificationPreferences,
@@ -395,28 +396,29 @@ function mapPreferenceUpdatesToApi(
   }, {});
 }
 
-export function getNotificationIcon(type: Notification['type']): string {
+/** Jméno ikony pro typ notifikace. Vykresluje ho komponenta Icon. */
+export function getNotificationIcon(type: Notification['type']): IconName {
   switch (type) {
     case 'submission_approved':
-      return '✅';
+      return 'check';
     case 'submission_rejected':
-      return '❌';
+      return 'close';
     case 'submission_changes_requested':
-      return '✏️';
+      return 'pencil';
     case 'new_route_in_watched_area':
-      return '🆕';
+      return 'routes';
     case 'route_updated':
-      return '🔄';
+      return 'sync';
     case 'report_resolved':
-      return '📋';
+      return 'logbook';
     case 'mention':
-      return '💬';
+      return 'comment';
     case 'new_submission_pending':
-      return '📥';
+      return 'download';
     case 'new_report':
-      return '⚠️';
+      return 'warning';
     default:
-      return '🔔';
+      return 'bell';
   }
 }
 

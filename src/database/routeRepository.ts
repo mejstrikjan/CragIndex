@@ -1,5 +1,6 @@
 import { getDatabase } from './database';
 import { ClimbingRoute, FilterState, SortState, getGradeIndex } from '../types';
+import { resolveDateAddedRange } from '../utils/routeFilters';
 import {
   buildRouteNameUniquenessParams,
   DUPLICATE_ROUTE_NAME_MESSAGE,
@@ -118,6 +119,17 @@ export async function getFilteredRoutes(
     conditions.push('routes.favorite = 1');
   }
 
+  // created_at je ISO string v UTC, takže se dá porovnávat lexikograficky.
+  const { fromIso, toIsoExclusive } = resolveDateAddedRange(filter);
+  if (fromIso) {
+    conditions.push('routes.created_at >= ?');
+    params.push(fromIso);
+  }
+  if (toIsoExclusive) {
+    conditions.push('routes.created_at < ?');
+    params.push(toIsoExclusive);
+  }
+
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
   let orderBy: string;
@@ -126,6 +138,7 @@ export async function getFilteredRoutes(
     case 'name': orderBy = `routes.name ${dir}`; break;
     case 'grade': orderBy = `routes.grade_index ${dir}`; break;
     case 'rating': orderBy = `routes.rating ${dir}`; break;
+    case 'created_at': orderBy = `routes.created_at ${dir}`; break;
     default: orderBy = `routes.updated_at ${dir}`; break;
   }
 

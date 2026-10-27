@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { MAPY_API_KEY, MAPY_WEBVIEW_USER_AGENT, hasMapyApiKey } from '../config/mapy';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import type { IconName } from './Icon';
 
 type MarkerItem = {
   id: string;
@@ -12,7 +13,8 @@ type MarkerItem = {
   subtitle?: string;
   actionLabel?: string;
   previewUri?: string | null;
-  emoji?: string;
+  /** Jméno ikony typu oblasti. V mapě se kreslí jako inline SVG. */
+  iconName?: IconName;
   bubbleColor?: string | null;
   bubbleTextColor?: string | null;
 };
@@ -167,13 +169,15 @@ export function MapyWebView({
         display: block;
       }
       .area-marker-fallback {
-        font-size: 24px;
-        line-height: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         color: inherit;
       }
-      .area-marker-emoji {
-        font-size: 22px;
-        line-height: 1;
+      .area-marker-fallback svg {
+        width: 24px;
+        height: 24px;
+        display: block;
       }
       .picker-marker {
         width: 22px;
@@ -266,18 +270,37 @@ export function MapyWebView({
           .replace(/'/g, '&#39;');
       }
 
+      // Odpovídá ikonám z components/Icon.tsx. currentColor dědí barvu bubliny.
+      var MARKER_GLYPHS = {
+        bolt: '<circle cx="12" cy="7" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/>'
+          + '<path d="M5 20v-4a7 7 0 0 1 14 0v4z" fill="none" stroke="currentColor" stroke-width="2"/>',
+        boulder: '<path d="M3 18a9 6 0 0 1 18 0" fill="none" stroke="currentColor" stroke-width="2"/>'
+          + '<path d="M2 20h20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+        routes: '<path d="M2 19l6-9 4 5 3-5 7 9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+        building: '<rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>'
+          + '<path d="M9 8h2M13 8h2M9 13h2M13 13h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+      };
+
+      function createGlyphSvg(iconName) {
+        var glyph = MARKER_GLYPHS[iconName] || MARKER_GLYPHS.boulder;
+        return '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">' + glyph + '</svg>';
+      }
+
       function createAreaIcon(marker) {
         const hasCustomBubbleColor =
           typeof marker.bubbleColor === 'string' && marker.bubbleColor.length > 0;
         const hasPreview = typeof marker.previewUri === 'string' && marker.previewUri.length > 0;
-        const emoji = typeof marker.emoji === 'string' && marker.emoji.length > 0 ? marker.emoji : '🪨';
+        const iconName = typeof marker.iconName === 'string' && marker.iconName.length > 0
+          ? marker.iconName
+          : 'boulder';
         const bubbleStyle = hasCustomBubbleColor
           ? ' style="background:' + escapeHtml(marker.bubbleColor)
             + ';color:' + escapeHtml(marker.bubbleTextColor || '#FFFFFF') + ';"'
           : '';
         const html = hasPreview && !hasCustomBubbleColor
           ? '<div class="area-marker"><img src="' + escapeHtml(marker.previewUri) + '" alt="' + escapeHtml(marker.title) + '" /></div>'
-          : '<div class="area-marker"' + bubbleStyle + '><div class="area-marker-fallback area-marker-emoji">' + escapeHtml(emoji) + '</div></div>';
+          : '<div class="area-marker"' + bubbleStyle + '><div class="area-marker-fallback">'
+            + createGlyphSvg(iconName) + '</div></div>';
 
         return L.divIcon({
           html,

@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { AppColors, useThemedStyles } from '../theme';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { Icon } from './Icon';
 
 interface Props {
   photoUri: string | null;
@@ -28,6 +29,7 @@ export function PhotoPicker({
   onPhotoRemoved,
   output = 'uri',
 }: Props) {
+  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
 
   const pickFromGallery = async () => {
@@ -60,7 +62,7 @@ export function PhotoPicker({
         </View>
       ) : (
         <TouchableOpacity style={styles.button} onPress={pickFromGallery}>
-          <Text style={styles.buttonIcon}>🖼️</Text>
+          <Icon name="image" size={18} color={colors.primary} />
           <Text style={styles.buttonText}>Vybrat z galerie</Text>
         </TouchableOpacity>
       )}

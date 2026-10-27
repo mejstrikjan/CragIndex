@@ -1,3 +1,5 @@
+import type { IconName } from '../components/Icon';
+
 export type RouteType = 'boulder' | 'sport' | 'trad' | 'indoor';
 
 export type GradeSystem = 'UIAA' | 'French' | 'V-scale' | 'Česká';
@@ -9,11 +11,11 @@ export const DEFAULT_GRADE_SYSTEM_BY_TYPE: Record<RouteType, GradeSystem> = {
   indoor: 'Česká',
 };
 
-export const ROUTE_TYPE_OPTIONS: Array<{ value: RouteType; label: string; icon: string }> = [
-  { value: 'sport', label: 'Sport', icon: '🧗' },
-  { value: 'boulder', label: 'Boulder', icon: '🪨' },
-  { value: 'trad', label: 'Trad', icon: '⛰️' },
-  { value: 'indoor', label: 'Indoor', icon: '🏢' },
+export const ROUTE_TYPE_OPTIONS: Array<{ value: RouteType; label: string; icon: IconName }> = [
+  { value: 'sport', label: 'Sport', icon: 'bolt' },
+  { value: 'boulder', label: 'Boulder', icon: 'boulder' },
+  { value: 'trad', label: 'Trad', icon: 'routes' },
+  { value: 'indoor', label: 'Indoor', icon: 'building' },
 ];
 
 export type RockType = '' | 'sandstone' | 'limestone' | 'granite' | 'gneiss' | 'basalt' | 'conglomerate' | 'other';
@@ -67,12 +69,12 @@ export type PublishReviewFieldCode =
   | 'uploaded_by'
   | 'coordinates';
 
-export const ROUTE_STATUS_OPTIONS: Array<{ value: RouteStatus; label: string; icon: string }> = [
-  { value: '', label: 'Bez stavu', icon: '○' },
-  { value: 'wishlist', label: 'Wishlist', icon: '⭐' },
-  { value: 'project', label: 'Projekt', icon: '🎯' },
-  { value: 'sent', label: 'Vylezeno', icon: '✅' },
-  { value: 'retired', label: 'Retired', icon: '🛑' },
+export const ROUTE_STATUS_OPTIONS: Array<{ value: RouteStatus; label: string; icon: IconName | null }> = [
+  { value: '', label: 'Bez stavu', icon: null },
+  { value: 'wishlist', label: 'Wishlist', icon: 'star' },
+  { value: 'project', label: 'Projekt', icon: 'target' },
+  { value: 'sent', label: 'Vylezeno', icon: 'check' },
+  { value: 'retired', label: 'Retired', icon: 'ban' },
 ];
 
 export interface Area {
@@ -339,6 +341,15 @@ export function getGradeIndex(grade: string, system: GradeSystem): number {
   return idx >= 0 ? idx : -1;
 }
 
+/**
+ * Rozsah data přidání cesty do aplikace.
+ *
+ * Předvolby se drží relativně (ne jako konkrétní datumy), aby „posledních
+ * 7 dní“ zůstalo správné i zítra. Na konkrétní hranice se přepočítávají
+ * až při dotazu — viz resolveDateAddedRange v utils/routeFilters.
+ */
+export type DateAddedPreset = 'any' | 'last7' | 'last30' | 'last90' | 'thisYear' | 'custom';
+
 export interface FilterState {
   types: RouteType[];
   gradeMin: string;
@@ -347,9 +358,13 @@ export interface FilterState {
   minRating: number;
   statuses: RouteStatus[];
   favoritesOnly: boolean;
+  dateAddedPreset: DateAddedPreset;
+  /** Jen pro předvolbu 'custom', ve formátu YYYY-MM-DD. */
+  dateAddedFrom: string;
+  dateAddedTo: string;
 }
 
-export type SortField = 'name' | 'grade' | 'rating' | 'updated_at';
+export type SortField = 'name' | 'grade' | 'rating' | 'updated_at' | 'created_at';
 export type SortDirection = 'asc' | 'desc';
 
 export interface SortState {

@@ -1,7 +1,9 @@
 import React from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Area, ROUTE_TYPE_OPTIONS } from '../types';
-import { AppColors, useThemedStyles } from '../theme';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { spacing } from '../theme/tokens';
+import { Icon } from './Icon';
 
 interface Props {
   area: Area;
@@ -11,6 +13,7 @@ interface Props {
 }
 
 export function AreaChip({ area, routeCount, onPress, onToggleFavorite }: Props) {
+  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const typeOption = ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type);
   const meta = [typeOption?.label, `${routeCount} cest`].filter(Boolean).join(' • ');
@@ -23,12 +26,12 @@ export function AreaChip({ area, routeCount, onPress, onToggleFavorite }: Props)
             <Image source={{ uri: area.preview_uri }} style={styles.preview} />
           ) : (
             <View style={[styles.preview, styles.previewFallback]}>
-              <Text style={styles.previewEmoji}>{typeOption?.icon ?? '🪨'}</Text>
+              <Icon name={typeOption?.icon ?? 'boulder'} size={26} color={colors.primary} />
             </View>
           )}
           {area.favorite ? (
             <View style={styles.favoriteBadge}>
-              <Text style={styles.favoriteBadgeText}>★</Text>
+              <Icon name="star" size={11} color={colors.textOnDark} />
             </View>
           ) : null}
         </View>
@@ -42,8 +45,13 @@ export function AreaChip({ area, routeCount, onPress, onToggleFavorite }: Props)
           style={[styles.favoriteButton, area.favorite && styles.favoriteButtonActive]}
           onPress={onToggleFavorite}
         >
+          <Icon
+            name="star"
+            size={12}
+            color={area.favorite ? colors.textOnDark : colors.textMuted}
+          />
           <Text style={[styles.favoriteButtonText, area.favorite && styles.favoriteButtonTextActive]}>
-            {area.favorite ? '★ Oblíbená' : '☆ Oblíbit'}
+            {area.favorite ? 'Oblíbená' : 'Oblíbit'}
           </Text>
         </TouchableOpacity>
       ) : null}
@@ -83,9 +91,6 @@ function createStyles(colors: AppColors) {
     justifyContent: 'center',
     backgroundColor: colors.primarySoft,
   },
-  previewEmoji: {
-    fontSize: 32,
-  },
   favoriteBadge: {
     position: 'absolute',
     right: 4,
@@ -102,11 +107,6 @@ function createStyles(colors: AppColors) {
     shadowRadius: 3,
     elevation: 3,
   },
-  favoriteBadgeText: {
-    fontSize: 13,
-    color: colors.textOnDark,
-    fontWeight: '700',
-  },
   name: {
     fontSize: 13,
     fontWeight: '700',
@@ -121,6 +121,9 @@ function createStyles(colors: AppColors) {
     letterSpacing: 0.1,
   },
   favoriteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     marginTop: 8,
     paddingHorizontal: 12,
     paddingVertical: 7,

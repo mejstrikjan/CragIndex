@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, TextInput, Keyboard, Platform, ScrollView, RefreshControl, Share } from 'react-native';
+import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Share } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { captureRef } from 'react-native-view-shot';
@@ -9,8 +9,13 @@ import { getAllAscents } from '../database/ascentRepository';
 import { getAllRoutes, getRouteById } from '../database/routeRepository';
 import { endActiveSession, getActiveSessionSummary, getSessionAnalytics, getSuggestedSessionName, SessionAnalytics, SessionSummary, startSession, updateSession } from '../database/sessionRepository';
 import { AscentCard } from '../components/AscentCard';
+import { BottomSheet } from '../components/BottomSheet';
+import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
+import { Icon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { radius, spacing, typography } from '../theme/tokens';
 import { formatStoredDate } from '../utils/date';
 
 interface AscentWithRoute extends Ascent {
@@ -36,7 +41,6 @@ export function LogbookScreen() {
   const [sessionModalMode, setSessionModalMode] = useState<'create' | 'edit'>('create');
   const [endedSessionSummary, setEndedSessionSummary] = useState<SessionAnalytics | null>(null);
   const [sessionSummaryVisible, setSessionSummaryVisible] = useState(false);
-  const [sessionModalKeyboardHeight, setSessionModalKeyboardHeight] = useState(0);
   const [quickAddRoutes, setQuickAddRoutes] = useState<ClimbingRoute[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [sessionDuration, setSessionDuration] = useState<string>('00:00:00');
@@ -174,28 +178,6 @@ export function LogbookScreen() {
     await loadData();
   };
 
-  useEffect(() => {
-    if (!sessionModalVisible) {
-      setSessionModalKeyboardHeight(0);
-      return;
-    }
-
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showSubscription = Keyboard.addListener(showEvent, (event) => {
-      setSessionModalKeyboardHeight(event.endCoordinates.height);
-    });
-    const hideSubscription = Keyboard.addListener(hideEvent, () => {
-      setSessionModalKeyboardHeight(0);
-    });
-
-    return () => {
-      showSubscription.remove();
-      hideSubscription.remove();
-    };
-  }, [sessionModalVisible]);
-
   const closeSessionModal = useCallback(() => {
     Keyboard.dismiss();
     setSessionModalVisible(false);
@@ -222,7 +204,7 @@ export function LogbookScreen() {
         });
       } else {
         await Share.share({
-          message: `🧗 ${endedSessionSummary.session.name}\n\n` +
+          message: `${endedSessionSummary.session.name}\n\n` +
             `Výstupů: ${endedSessionSummary.session.ascentCount}\n` +
             `Slezeno: ${endedSessionSummary.successfulAscents}\n` +
             `Cest: ${endedSessionSummary.uniqueRoutes}\n` +
@@ -238,8 +220,6 @@ export function LogbookScreen() {
       setIsExporting(false);
     }
   }, [endedSessionSummary]);
-
-  const sessionModalBottomInset = sessionModalKeyboardHeight > 0 ? sessionModalKeyboardHeight + 12 : 0;
 
   const sections: LogbookSection[] = ascents.reduce<LogbookSection[]>((grouped, ascent) => {
     const existingSection = grouped.find((section) => section.dateKey === ascent.date);
@@ -261,45 +241,48 @@ export function LogbookScreen() {
       <SectionList
         ListHeaderComponent={
           <View>
+            {/* Stav session. Kompaktní pás místo dřívější karty, která
+                roztahovala hlavičku na třetinu obrazovky. */}
             <View style={styles.sessionPanel}>
               <View style={styles.sessionPanelContent}>
-                <Text style={styles.sessionPanelTitle}>
-                  {activeSession ? 'Aktivní session' : 'Žádná aktivní session'}
+                <Text style={styles.sessionPanelTitle} numberOfLines={1}>
+                  {activeSession ? activeSession.name : 'Žádná aktivní session'}
                 </Text>
-                <Text style={styles.sessionPanelText}>
+                <Text style={styles.sessionPanelText} numberOfLines={1}>
                   {activeSession
-                    ? `${activeSession.name} · ${activeSession.ascentCount} záznamů`
-                    : 'Spusťte session a nové výstupy se do ní budou řadit automaticky.'}
+                    ? `${activeSession.ascentCount} záznamů · ${sessionDuration}`
+                    : 'Spusťte session a výstupy se do ní budou řadit samy.'}
                 </Text>
-                {activeSession ? (
-                  <View style={styles.sessionTimerContainer}>
-                    <Text style={styles.sessionTimerLabel}>Doba lezení</Text>
-                    <Text style={styles.sessionTimer}>{sessionDuration}</Text>
-                  </View>
-                ) : null}
-                {activeSession?.notes ? <Text style={styles.sessionPanelNote}>{activeSession.notes}</Text> : null}
               </View>
-              <View style={styles.sessionActions}>
-                {activeSession ? (
-                  <TouchableOpacity style={styles.sessionSecondaryButton} onPress={openEditSessionModal}>
-                    <Text style={styles.sessionSecondaryButtonText}>Upravit</Text>
-                  </TouchableOpacity>
-                ) : null}
-                <TouchableOpacity style={styles.sessionButton} onPress={handleSessionAction}>
-                  <Text style={styles.sessionButtonText}>{activeSession ? 'Ukončit' : 'Spustit'}</Text>
+              {activeSession ? (
+                <TouchableOpacity
+                  style={styles.sessionIconButton}
+                  onPress={openEditSessionModal}
+                  activeOpacity={0.75}
+                >
+                  <Icon name="settings" size={18} color={colors.text} />
                 </TouchableOpacity>
-              </View>
+              ) : null}
+              <TouchableOpacity
+                style={[styles.sessionButton, activeSession && styles.sessionButtonEnd]}
+                onPress={handleSessionAction}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.sessionButtonText}>{activeSession ? 'Ukončit' : 'Spustit'}</Text>
+              </TouchableOpacity>
             </View>
+
+            {activeSession?.notes ? (
+              <Text style={styles.sessionNote} numberOfLines={2}>
+                {activeSession.notes}
+              </Text>
+            ) : null}
+
             {quickAddRoutes.length > 0 ? (
               <View style={styles.quickAddPanel}>
-                <View style={styles.quickAddHeader}>
-                  <Text style={styles.quickAddTitle}>
-                    {activeSession ? 'Rychlé přidání do session' : 'Rychlé přidání výstupu'}
-                  </Text>
-                  <Text style={styles.quickAddSubtitle}>
-                    Oblíbené a naposledy lezené cesty po ruce.
-                  </Text>
-                </View>
+                <Text style={styles.quickAddTitle}>
+                  {activeSession ? 'Rychlé přidání do session' : 'Rychlé přidání výstupu'}
+                </Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -310,14 +293,23 @@ export function LogbookScreen() {
                       key={route.id}
                       style={styles.quickAddCard}
                       onPress={() => navigation.navigate('AddAscent', { routeId: route.id })}
+                      activeOpacity={0.75}
                     >
-                      <Text style={styles.quickAddCardName} numberOfLines={1}>
-                        {route.favorite ? '★ ' : ''}
-                        {route.name}
+                      <View style={styles.quickAddCardHeader}>
+                        {route.favorite ? (
+                          <Icon name="star" size={12} color={colors.accent} />
+                        ) : null}
+                        <Text style={styles.quickAddCardName} numberOfLines={1}>
+                          {route.name}
+                        </Text>
+                      </View>
+                      <Text style={styles.quickAddCardGrade}>
+                        {route.grade || '?'} · {route.type}
                       </Text>
-                      <Text style={styles.quickAddCardGrade}>{route.grade || '?'} · {route.type}</Text>
-                      <Text style={styles.quickAddCardMeta}>
-                        {route.last_ascent_date ? `Naposledy ${formatStoredDate(route.last_ascent_date)}` : 'Přidat první výstup'}
+                      <Text style={styles.quickAddCardMeta} numberOfLines={1}>
+                        {route.last_ascent_date
+                          ? formatStoredDate(route.last_ascent_date)
+                          : 'První výstup'}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -345,11 +337,11 @@ export function LogbookScreen() {
           </View>
         )}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyIcon}>📖</Text>
-            <Text style={styles.emptyText}>Deník je prázdný</Text>
-            <Text style={styles.emptySubtext}>Zaznamenejte svůj první výstup z detailu cesty</Text>
-          </View>
+          <EmptyState
+            icon="logbook"
+            title="Deník je prázdný"
+            description="Zaznamenejte svůj první výstup z detailu cesty nebo rychlým přidáním výše."
+          />
         }
         contentContainerStyle={ascents.length === 0 ? styles.emptyList : styles.list}
         stickySectionHeadersEnabled={false}
@@ -363,44 +355,50 @@ export function LogbookScreen() {
           />
         }
       />
-      <Modal
+      <BottomSheet
         visible={sessionModalVisible}
-        transparent
-        animationType="slide"
-        statusBarTranslucent
-        onRequestClose={closeSessionModal}
+        title={sessionModalMode === 'create' ? 'Spustit session' : 'Upravit session'}
+        onClose={closeSessionModal}
+        footer={
+          <>
+            <Button
+              title="Zrušit"
+              onPress={closeSessionModal}
+              variant="secondary"
+              style={styles.sheetButton}
+            />
+            <Button
+              title={sessionModalMode === 'create' ? 'Spustit' : 'Uložit'}
+              onPress={handleSaveSession}
+              style={styles.sheetButton}
+            />
+          </>
+        }
       >
-        <View style={[styles.modalOverlay, { paddingBottom: sessionModalBottomInset }]}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>{sessionModalMode === 'create' ? 'Spustit session' : 'Upravit session'}</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={newSessionName}
-              onChangeText={setNewSessionName}
-              placeholder="Název session"
-              placeholderTextColor={colors.textMuted}
-            />
-            <TextInput
-              style={[styles.modalInput, styles.modalTextArea]}
-              value={newSessionNotes}
-              onChangeText={setNewSessionNotes}
-              placeholder="Poznámka k session"
-              placeholderTextColor={colors.textMuted}
-              multiline
-              numberOfLines={3}
-              textAlignVertical="top"
-            />
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.modalSecondaryButton} onPress={closeSessionModal}>
-                <Text style={styles.modalSecondaryButtonText}>Zrušit</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.modalPrimaryButton} onPress={handleSaveSession}>
-                <Text style={styles.modalPrimaryButtonText}>{sessionModalMode === 'create' ? 'Spustit' : 'Uložit'}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+        <View>
+          <Text style={styles.inputLabel}>Název</Text>
+          <TextInput
+            style={styles.modalInput}
+            value={newSessionName}
+            onChangeText={setNewSessionName}
+            placeholder="Název session"
+            placeholderTextColor={colors.textMuted}
+          />
         </View>
-      </Modal>
+        <View>
+          <Text style={styles.inputLabel}>Poznámka</Text>
+          <TextInput
+            style={[styles.modalInput, styles.modalTextArea]}
+            value={newSessionNotes}
+            onChangeText={setNewSessionNotes}
+            placeholder="Kde a s kým lezete?"
+            placeholderTextColor={colors.textMuted}
+            multiline
+            numberOfLines={3}
+            textAlignVertical="top"
+          />
+        </View>
+      </BottomSheet>
       <Modal
         visible={sessionSummaryVisible}
         transparent
@@ -513,176 +511,112 @@ function createStyles(colors: AppColors) {
   container: { flex: 1, backgroundColor: colors.background },
   list: { paddingVertical: 8 },
   sessionPanel: {
-    marginHorizontal: 16,
-    marginTop: 16,
-    marginBottom: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.lg,
     backgroundColor: colors.surface,
-    borderRadius: 20,
-    padding: 18,
+    borderRadius: radius.card,
     borderWidth: 1,
     borderColor: colors.border,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 12,
-    shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 3,
+    padding: spacing.md,
   },
   sessionPanelContent: {
     flex: 1,
   },
   sessionPanelTitle: {
-    fontSize: 15,
-    fontWeight: '800',
+    ...typography.rowTitle,
     color: colors.text,
   },
   sessionPanelText: {
-    marginTop: 4,
-    fontSize: 12,
+    ...typography.caption,
     color: colors.textMuted,
-    maxWidth: 220,
+    marginTop: 2,
   },
-  sessionTimerContainer: {
-    marginTop: 10,
-    backgroundColor: colors.primarySoft,
-    borderRadius: 12,
-    padding: 10,
-    alignSelf: 'flex-start',
-  },
-  sessionTimerLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.primaryDark,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  sessionTimer: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: colors.primary,
-    fontVariant: ['tabular-nums'],
-    letterSpacing: 1,
-  },
-  sessionPanelNote: {
-    marginTop: 6,
-    fontSize: 12,
-    color: colors.primaryDark,
-    maxWidth: 220,
-  },
-  sessionActions: {
-    gap: 8,
-    alignItems: 'stretch',
-  },
-  sessionSecondaryButton: {
+  sessionIconButton: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: colors.border,
     backgroundColor: colors.surfaceMuted,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  sessionSecondaryButtonText: {
-    color: colors.text,
-    fontWeight: '700',
-    fontSize: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sessionButton: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.control,
     backgroundColor: colors.primary,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 2,
+  },
+  sessionButtonEnd: {
+    backgroundColor: colors.accent,
   },
   sessionButtonText: {
+    ...typography.caption,
+    fontWeight: '800',
     color: colors.textOnDark,
-    fontWeight: '700',
-    fontSize: 13,
+  },
+  sessionNote: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginHorizontal: spacing.lg + spacing.xs,
+    marginTop: spacing.sm,
+    lineHeight: 18,
   },
   quickAddPanel: {
-    marginHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 4,
-    backgroundColor: colors.surface,
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: colors.border,
-    shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 3,
-  },
-  quickAddHeader: {
-    marginBottom: 10,
+    marginTop: spacing.lg,
   },
   quickAddTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  quickAddSubtitle: {
-    marginTop: 4,
-    fontSize: 12,
+    ...typography.overline,
     color: colors.textMuted,
+    textTransform: 'uppercase',
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.md,
   },
   quickAddList: {
-    gap: 10,
-    paddingRight: 4,
+    paddingHorizontal: spacing.lg,
+    gap: spacing.md,
   },
   quickAddCard: {
-    width: 180,
-    borderRadius: 16,
-    padding: 14,
-    backgroundColor: colors.surfaceMuted,
+    width: 170,
+    padding: spacing.md,
+    borderRadius: radius.control,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
+  },
+  quickAddCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   quickAddCardName: {
-    fontSize: 14,
-    fontWeight: '700',
+    flex: 1,
+    ...typography.rowTitle,
     color: colors.text,
   },
   quickAddCardGrade: {
-    marginTop: 6,
-    fontSize: 12,
+    ...typography.caption,
     fontWeight: '700',
-    color: colors.primaryDark,
+    color: colors.primary,
+    marginTop: spacing.xs,
     textTransform: 'capitalize',
   },
   quickAddCardMeta: {
-    marginTop: 8,
-    fontSize: 12,
+    fontSize: 11,
     color: colors.textMuted,
+    marginTop: spacing.xs,
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'flex-end',
-    paddingTop: 32,
-  },
-  modalContent: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 24,
-    gap: 12,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
+  inputLabel: {
+    ...typography.caption,
+    fontWeight: '700',
     color: colors.text,
-    marginBottom: 4,
+    marginBottom: spacing.sm,
+  },
+  sheetButton: {
+    flex: 1,
   },
   modalInput: {
     backgroundColor: colors.surfaceMuted,
@@ -695,38 +629,6 @@ function createStyles(colors: AppColors) {
   },
   modalTextArea: {
     minHeight: 84,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
-  },
-  modalSecondaryButton: {
-    flex: 1,
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  modalSecondaryButtonText: {
-    color: colors.textMuted,
-    fontWeight: '700',
-  },
-  modalPrimaryButton: {
-    flex: 1,
-    backgroundColor: colors.primary,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  modalPrimaryButtonText: {
-    color: colors.textOnDark,
-    fontWeight: '700',
   },
   summaryOverlay: {
     flex: 1,
@@ -846,29 +748,21 @@ function createStyles(colors: AppColors) {
     fontWeight: '700',
   },
   sectionHeader: {
-    marginTop: 12,
-    marginBottom: 4,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.lg,
+    marginBottom: spacing.xs,
   },
   sectionTitle: {
-    fontSize: 17,
-    fontWeight: '800',
+    ...typography.cardTitle,
     color: colors.text,
     textTransform: 'capitalize',
   },
   sectionMeta: {
-    fontSize: 12,
+    ...typography.caption,
     color: colors.textMuted,
-    fontWeight: '600',
+    marginTop: 1,
   },
   emptyList: { flexGrow: 1 },
-  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 100 },
-  emptyIcon: { fontSize: 48, marginBottom: 12 },
-  emptyText: { fontSize: 18, fontWeight: '600', color: colors.textMuted },
-  emptySubtext: { fontSize: 14, color: colors.textMuted, marginTop: 4, textAlign: 'center', paddingHorizontal: 40 },
   });
 }
 

@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ViewStyle } from 'react-native';
-import { AppColors, useThemedStyles } from '../theme';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { Icon } from './Icon';
 
 interface CardProps {
   children: React.ReactNode;
@@ -85,6 +86,7 @@ export function CollapsibleCard({
   badge,
   style,
 }: CollapsibleCardProps) {
+  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
 
   return (
@@ -97,7 +99,12 @@ export function CollapsibleCard({
           </View>
           {subtitle ? <Text style={styles.collapsibleSubtitle}>{subtitle}</Text> : null}
         </View>
-        <Text style={styles.collapseIcon}>{collapsed ? '▸' : '▾'}</Text>
+        <Icon
+          name="chevron"
+          size={16}
+          color={colors.primaryDark}
+          style={collapsed ? undefined : styles.collapseIconOpen}
+        />
       </TouchableOpacity>
       {!collapsed && <View style={styles.collapsibleContent}>{children}</View>}
     </View>
@@ -175,12 +182,8 @@ function createStyles(colors: AppColors) {
       color: colors.textMuted,
       lineHeight: 19,
     },
-    collapseIcon: {
-      fontSize: 18,
-      color: colors.primaryDark,
-      marginLeft: 12,
-      width: 24,
-      textAlign: 'center',
+    collapseIconOpen: {
+      transform: [{ rotate: '90deg' }],
     },
     collapsibleContent: {
       marginTop: 16,

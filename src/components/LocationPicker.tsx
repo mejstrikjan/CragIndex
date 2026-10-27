@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import * as Location from 'expo-location';
-import { AppColors, useThemedStyles } from '../theme';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { Icon } from './Icon';
 
 interface Props {
   latitude: number | null;
@@ -12,6 +13,7 @@ interface Props {
 
 export function LocationPicker({ latitude, longitude, onLocationChange, onLocationClear }: Props) {
   const [loading, setLoading] = useState(false);
+  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
 
   const getCurrentLocation = async () => {
@@ -51,7 +53,7 @@ export function LocationPicker({ latitude, longitude, onLocationChange, onLocati
           onPress={getCurrentLocation}
           disabled={loading}
         >
-          <Text style={styles.buttonIcon}>📍</Text>
+          <Icon name="pin" size={18} color={colors.primary} />
           <Text style={styles.buttonText}>
             {loading ? 'Získávám polohu...' : 'Použít aktuální polohu'}
           </Text>

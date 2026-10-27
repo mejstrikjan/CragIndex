@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View, Text } from 'react-native';
 import { useAppTheme } from '../theme';
+import { radius } from '../theme/tokens';
+import { Icon, IconName } from './Icon';
 
 interface TabBarIconProps {
   name: string;
@@ -8,37 +10,26 @@ interface TabBarIconProps {
   badge?: number;
 }
 
-const TAB_ICONS: Record<string, { active: string; inactive: string }> = {
-  Home: { active: '🏔️', inactive: '⛰️' },
-  Logbook: { active: '📖', inactive: '📕' },
-  Map: { active: '🗺️', inactive: '🧭' },
-  Catalog: { active: '📂', inactive: '🗂️' },
-  Profile: { active: '👤', inactive: '👥' },
+const TAB_ICONS: Record<string, IconName> = {
+  Home: 'routes',
+  Logbook: 'logbook',
+  Map: 'map',
+  Catalog: 'catalog',
+  Profile: 'profile',
 };
 
 export function TabBarIcon({ name, focused, badge }: TabBarIconProps) {
   const { colors } = useAppTheme();
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-  const opacityAnim = useRef(new Animated.Value(focused ? 1 : 0.6)).current;
+  const scaleAnim = useRef(new Animated.Value(focused ? 1 : 0.92)).current;
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.spring(scaleAnim, {
-        toValue: focused ? 1.15 : 1,
-        friction: 5,
-        tension: 100,
-        useNativeDriver: true,
-      }),
-      Animated.timing(opacityAnim, {
-        toValue: focused ? 1 : 0.6,
-        duration: 200,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [focused, scaleAnim, opacityAnim]);
-
-  const iconConfig = TAB_ICONS[name] || { active: '❓', inactive: '❓' };
-  const icon = focused ? iconConfig.active : iconConfig.inactive;
+    Animated.spring(scaleAnim, {
+      toValue: focused ? 1 : 0.92,
+      friction: 6,
+      tension: 120,
+      useNativeDriver: true,
+    }).start();
+  }, [focused, scaleAnim]);
 
   return (
     <View style={styles.container}>
@@ -46,13 +37,14 @@ export function TabBarIcon({ name, focused, badge }: TabBarIconProps) {
         style={[
           styles.iconContainer,
           focused && { backgroundColor: colors.primarySoft },
-          {
-            transform: [{ scale: scaleAnim }],
-            opacity: opacityAnim,
-          },
+          { transform: [{ scale: scaleAnim }] },
         ]}
       >
-        <Text style={styles.icon}>{icon}</Text>
+        <Icon
+          name={TAB_ICONS[name] ?? 'catalog'}
+          size={22}
+          color={focused ? colors.primary : colors.textMuted}
+        />
       </Animated.View>
       {badge && badge > 0 ? (
         <View style={[styles.badge, { backgroundColor: colors.accent }]}>
@@ -73,20 +65,17 @@ const styles = StyleSheet.create({
   iconContainer: {
     width: 40,
     height: 32,
-    borderRadius: 10,
+    borderRadius: radius.control,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  icon: {
-    fontSize: 22,
   },
   badge: {
     position: 'absolute',
     top: -4,
-    right: 0,
+    right: 2,
     minWidth: 18,
     height: 18,
-    borderRadius: 9,
+    borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 5,

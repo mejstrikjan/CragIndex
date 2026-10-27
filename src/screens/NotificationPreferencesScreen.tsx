@@ -1,15 +1,10 @@
 import React, { useState, useCallback } from 'react';
-import {
-  ScrollView,
-  View,
-  Text,
-  StyleSheet,
-  Switch,
-  ActivityIndicator,
-} from 'react-native';
+import { View, Text, StyleSheet, Switch, ActivityIndicator } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { NotificationPreferences } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { radius, spacing, typography } from '../theme/tokens';
+import { Screen, SectionHint, SectionLabel } from '../components/Screen';
 import { useToast } from '../ui/toast';
 import {
   fetchNotificationPreferences,
@@ -161,146 +156,106 @@ export function NotificationPreferencesScreen() {
   const channelItems = PREFERENCE_ITEMS.filter((item) => item.category === 'channels');
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Nastavení notifikací</Text>
-      <Text style={styles.subtitle}>
-        Vyberte, o kterých událostech chcete být informováni.
-      </Text>
+    <Screen>
+      <SectionHint>Vyberte, o kterých událostech chcete být informováni.</SectionHint>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Typy notifikací</Text>
-        {notificationItems.map((item) => (
-          <View key={item.key} style={styles.preferenceRow}>
-            <View style={styles.preferenceText}>
-              <Text style={styles.preferenceLabel}>{item.label}</Text>
-              <Text style={styles.preferenceDescription}>{item.description}</Text>
+      <SectionLabel>Typy notifikací</SectionLabel>
+      <View style={styles.group}>
+        {notificationItems.map((item, index) => (
+          <View key={item.key}>
+            {index > 0 ? <View style={styles.divider} /> : null}
+            <View style={styles.preferenceRow}>
+              <View style={styles.preferenceText}>
+                <Text style={styles.preferenceLabel}>{item.label}</Text>
+                <Text style={styles.preferenceDescription}>{item.description}</Text>
+              </View>
+              <Switch
+                value={(preferences?.[item.key] as boolean) ?? true}
+                onValueChange={(value) => handleToggle(item.key, value)}
+                disabled={updating === item.key}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor={colors.surface}
+              />
             </View>
-            <Switch
-              value={preferences?.[item.key] as boolean ?? true}
-              onValueChange={(value) => handleToggle(item.key, value)}
-              disabled={updating === item.key}
-              trackColor={{ false: colors.surfaceMuted, true: colors.primary }}
-              thumbColor={colors.surface}
-            />
           </View>
         ))}
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Kanály doručení</Text>
-        <Text style={styles.sectionSubtitle}>
-          Push notifikace můžete zapnout hned. E-mailové notifikace zatím připravujeme.
-        </Text>
-        {channelItems.map((item) => (
-          <View
-            key={item.key}
-            style={[styles.preferenceRow, item.disabled && styles.preferenceRowDisabled]}
-          >
-            <View style={styles.preferenceText}>
-              <Text style={[styles.preferenceLabel, item.disabled && styles.preferenceLabelDisabled]}>
-                {item.label}
-              </Text>
-              <Text style={styles.preferenceDescription}>{item.description}</Text>
+      <SectionLabel>Kanály doručení</SectionLabel>
+      <View style={styles.group}>
+        {channelItems.map((item, index) => (
+          <View key={item.key}>
+            {index > 0 ? <View style={styles.divider} /> : null}
+            <View style={[styles.preferenceRow, item.disabled && styles.preferenceRowDisabled]}>
+              <View style={styles.preferenceText}>
+                <Text style={styles.preferenceLabel}>{item.label}</Text>
+                <Text style={styles.preferenceDescription}>{item.description}</Text>
+              </View>
+              <Switch
+                value={(preferences?.[item.key] as boolean) ?? false}
+                onValueChange={(value) => handleToggle(item.key, value)}
+                disabled={item.disabled || updating === item.key}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor={colors.surface}
+              />
             </View>
-            <Switch
-              value={preferences?.[item.key] as boolean ?? false}
-              onValueChange={(value) => handleToggle(item.key, value)}
-              disabled={Boolean(item.disabled) || updating === item.key}
-              trackColor={{ false: colors.surfaceMuted, true: colors.primary }}
-              thumbColor={colors.surface}
-            />
           </View>
         ))}
       </View>
-
-      <Text style={styles.footer}>
-        In-app notifikace jsou vždy aktivní. Push vyžadují povolení v systému a fyzické zařízení.
-      </Text>
-    </ScrollView>
+      <SectionHint>
+        Push notifikace můžete zapnout hned. E-mailové notifikace zatím připravujeme.
+      </SectionHint>
+    </Screen>
   );
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
-    content: {
-      padding: 16,
-      paddingBottom: 40,
-    },
     loadingContainer: {
       flex: 1,
-      justifyContent: 'center',
       alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.md,
       backgroundColor: colors.background,
     },
     loadingText: {
-      marginTop: 12,
-      fontSize: 14,
+      ...typography.caption,
       color: colors.textMuted,
     },
-    title: {
-      fontSize: 24,
-      fontWeight: '800',
-      color: colors.text,
+    group: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
     },
-    subtitle: {
-      marginTop: 8,
-      fontSize: 14,
-      color: colors.textMuted,
-      lineHeight: 20,
-      marginBottom: 24,
-    },
-    section: {
-      marginBottom: 24,
-    },
-    sectionTitle: {
-      fontSize: 16,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: 4,
-    },
-    sectionSubtitle: {
-      fontSize: 12,
-      color: colors.textMuted,
-      marginBottom: 12,
+    divider: {
+      height: 1,
+      backgroundColor: colors.border,
+      marginLeft: spacing.lg,
     },
     preferenceRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingVertical: 14,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border,
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
     },
     preferenceRowDisabled: {
       opacity: 0.5,
     },
     preferenceText: {
       flex: 1,
-      marginRight: 16,
     },
     preferenceLabel: {
-      fontSize: 15,
-      fontWeight: '600',
+      ...typography.rowTitle,
       color: colors.text,
     },
-    preferenceLabelDisabled: {
-      color: colors.textMuted,
-    },
     preferenceDescription: {
-      marginTop: 4,
-      fontSize: 12,
+      ...typography.caption,
       color: colors.textMuted,
-      lineHeight: 16,
-    },
-    footer: {
-      marginTop: 8,
-      fontSize: 12,
-      color: colors.textMuted,
-      textAlign: 'center',
+      marginTop: 2,
+      lineHeight: 18,
     },
   });
 }

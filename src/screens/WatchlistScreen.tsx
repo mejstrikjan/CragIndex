@@ -1,17 +1,15 @@
 import React, { useState, useCallback } from 'react';
-import {
-  ScrollView,
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  RefreshControl,
-  ActivityIndicator,
-} from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { WatchlistItem, WatchlistFeedItem, WatchlistEntityType } from '../types';
-import { AppColors, useThemedStyles } from '../theme';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { radius, spacing, typography } from '../theme/tokens';
+import { EmptyState } from '../components/EmptyState';
+import { Icon, IconName } from '../components/Icon';
+import { ListGroup, ListRow } from '../components/ListRow';
+import { Screen, SectionLabel } from '../components/Screen';
+import { SegmentedControl } from '../components/Chip';
 import { useToast } from '../ui/toast';
 import {
   fetchWatchlistItems,
@@ -32,14 +30,15 @@ const ENTITY_TYPE_LABELS: Record<WatchlistEntityType, string> = {
   route: 'Cesta',
 };
 
-const ENTITY_TYPE_ICONS: Record<WatchlistEntityType, string> = {
-  area: '🏔️',
-  crag: '🧗',
-  sector: '📍',
-  route: '🛤️',
+const ENTITY_TYPE_ICONS: Record<WatchlistEntityType, IconName> = {
+  area: 'routes',
+  crag: 'boulder',
+  sector: 'pin',
+  route: 'bolt',
 };
 
 export function WatchlistScreen() {
+  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const toast = useToast();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -130,303 +129,175 @@ export function WatchlistScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-      }
-    >
-      <Text style={styles.title}>Sledované</Text>
-      <Text style={styles.subtitle}>
-        Oblasti, skály, sektory a cesty, které sledujete. Budete dostávat notifikace o změnách.
-      </Text>
-
-      <View style={styles.tabs}>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'feed' && styles.tabActive]}
-          onPress={() => setActiveTab('feed')}
-        >
-          <Text style={[styles.tabText, activeTab === 'feed' && styles.tabTextActive]}>
-            Feed ({feed.length})
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'list' && styles.tabActive]}
-          onPress={() => setActiveTab('list')}
-        >
-          <Text style={[styles.tabText, activeTab === 'list' && styles.tabTextActive]}>
-            Seznam ({items.length})
-          </Text>
-        </TouchableOpacity>
-      </View>
+    <Screen onRefresh={handleRefresh} refreshing={refreshing}>
+      <SegmentedControl
+        options={[
+          { value: 'feed', label: `Novinky (${feed.length})` },
+          { value: 'list', label: `Sleduji (${items.length})` },
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
+      />
 
       {activeTab === 'feed' ? (
-        <View style={styles.feedList}>
-          {feed.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyIcon}>📭</Text>
-              <Text style={styles.emptyTitle}>Žádné novinky</Text>
-              <Text style={styles.emptySubtitle}>
-                Přidejte si oblasti, skály nebo cesty do sledovaných a uvidíte zde změny.
-              </Text>
-            </View>
-          ) : (
-            feed.map((feedItem) => (
+        feed.length === 0 ? (
+          <EmptyState
+            icon="bell"
+            title="Žádné novinky"
+            description="Až se ve sledovaných oblastech objeví nová cesta, uvidíte ji tady."
+          />
+        ) : (
+          <View style={styles.feedList}>
+            {feed.map((feedItem) => (
               <TouchableOpacity
                 key={feedItem.id}
                 style={styles.feedCard}
                 onPress={() => handleFeedItemPress(feedItem)}
-                activeOpacity={0.8}
+                activeOpacity={0.75}
               >
                 <View style={styles.feedHeader}>
-                  <Text style={styles.feedAction}>{formatAction(feedItem.action)}</Text>
-                  <Text style={styles.feedTime}>
-                    {formatNotificationTime(feedItem.createdAt)}
-                  </Text>
-                </View>
-                <Text style={styles.feedRouteName}>{feedItem.routeName}</Text>
-                <Text style={styles.feedAreaName}>{feedItem.areaName}</Text>
-              </TouchableOpacity>
-            ))
-          )}
-        </View>
-      ) : (
-        <View style={styles.itemList}>
-          {items.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyIcon}>👀</Text>
-              <Text style={styles.emptyTitle}>Nic nesledujete</Text>
-              <Text style={styles.emptySubtitle}>
-                V katalogu můžete přidat oblasti nebo cesty do sledovaných.
-              </Text>
-            </View>
-          ) : (
-            (['area', 'crag', 'sector', 'route'] as WatchlistEntityType[]).map((type) => {
-              const typeItems = groupedItems[type];
-              if (typeItems.length === 0) return null;
-              return (
-                <View key={type} style={styles.section}>
-                  <View style={styles.sectionHeader}>
-                    <Text style={styles.sectionIcon}>{ENTITY_TYPE_ICONS[type]}</Text>
-                    <Text style={styles.sectionTitle}>
-                      {ENTITY_TYPE_LABELS[type]} ({typeItems.length})
-                    </Text>
+                  <View style={styles.feedActionRow}>
+                    <Icon name={getActionIcon(feedItem.action)} size={14} color={colors.primary} />
+                    <Text style={styles.feedAction}>{formatAction(feedItem.action)}</Text>
                   </View>
-                  {typeItems.map((item) => (
-                    <View key={item.id} style={styles.itemCard}>
-                      <View style={styles.itemInfo}>
-                        <Text style={styles.itemId}>{item.entityId}</Text>
-                        <Text style={styles.itemDate}>
-                          Sledováno od {formatNotificationTime(item.createdAt)}
-                        </Text>
-                      </View>
-                      <TouchableOpacity
-                        style={styles.removeButton}
-                        onPress={() => handleRemove(item)}
-                      >
-                        <Text style={styles.removeButtonText}>Odebrat</Text>
-                      </TouchableOpacity>
-                    </View>
-                  ))}
+                  <Text style={styles.feedTime}>{formatNotificationTime(feedItem.createdAt)}</Text>
                 </View>
-              );
-            })
-          )}
-        </View>
+                <Text style={styles.feedRouteName} numberOfLines={1}>
+                  {feedItem.routeName}
+                </Text>
+                <Text style={styles.feedAreaName} numberOfLines={1}>
+                  {feedItem.areaName}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon="eye"
+          title="Nic nesledujete"
+          description="Sledované oblasti a cesty si přidáte z katalogu."
+        />
+      ) : (
+        (Object.keys(groupedItems) as WatchlistEntityType[])
+          .filter((type) => groupedItems[type].length > 0)
+          .map((type) => (
+            <View key={type} style={styles.group}>
+              <SectionLabel>
+                {`${ENTITY_TYPE_LABELS[type]} (${groupedItems[type].length})`}
+              </SectionLabel>
+              <ListGroup>
+                {groupedItems[type].map((item) => (
+                  <ListRow
+                    key={item.id}
+                    icon={ENTITY_TYPE_ICONS[type]}
+                    title={item.entityId}
+                    subtitle={`Sledováno od ${formatNotificationTime(item.createdAt)}`}
+                    value="Odebrat"
+                    onPress={() => handleRemove(item)}
+                    hideChevron
+                    destructive
+                  />
+                ))}
+              </ListGroup>
+            </View>
+          ))
       )}
-    </ScrollView>
+    </Screen>
   );
 }
 
+/** Popisek události z feedu sledovaných entit. */
 function formatAction(action: WatchlistFeedItem['action']): string {
   switch (action) {
     case 'created':
-      return '🆕 Nová cesta';
+      return 'Nová cesta';
     case 'updated':
-      return '✏️ Aktualizováno';
+      return 'Aktualizováno';
     case 'retired':
-      return '🛑 Označeno jako retired';
+      return 'Retired';
     case 'reactivated':
-      return '✅ Reaktivováno';
+      return 'Reaktivováno';
     case 'deleted':
-      return '🗑️ Smazáno';
+      return 'Smazáno';
     default:
-      return '🔄 Změna';
+      return 'Změna';
+  }
+}
+
+/** Ikona k události z feedu. */
+function getActionIcon(action: WatchlistFeedItem['action']): IconName {
+  switch (action) {
+    case 'created':
+      return 'plus';
+    case 'updated':
+      return 'pencil';
+    case 'retired':
+      return 'ban';
+    case 'reactivated':
+      return 'check';
+    case 'deleted':
+      return 'trash';
+    default:
+      return 'sync';
   }
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
-    content: {
-      padding: 16,
-      paddingBottom: 40,
-    },
     loadingContainer: {
       flex: 1,
-      justifyContent: 'center',
       alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.md,
       backgroundColor: colors.background,
     },
     loadingText: {
-      marginTop: 12,
-      fontSize: 14,
+      ...typography.caption,
       color: colors.textMuted,
-    },
-    title: {
-      fontSize: 24,
-      fontWeight: '800',
-      color: colors.text,
-    },
-    subtitle: {
-      marginTop: 8,
-      fontSize: 14,
-      color: colors.textMuted,
-      lineHeight: 20,
-      marginBottom: 20,
-    },
-    tabs: {
-      flexDirection: 'row',
-      gap: 8,
-      marginBottom: 20,
-    },
-    tab: {
-      flex: 1,
-      paddingVertical: 12,
-      borderRadius: 10,
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.border,
-      alignItems: 'center',
-    },
-    tabActive: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
-    },
-    tabText: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.text,
-    },
-    tabTextActive: {
-      color: colors.textOnDark,
     },
     feedList: {
-      gap: 12,
+      gap: spacing.sm,
     },
     feedCard: {
       backgroundColor: colors.surface,
-      borderRadius: 14,
-      padding: 14,
+      borderRadius: radius.card,
       borderWidth: 1,
       borderColor: colors.border,
+      padding: spacing.lg,
     },
     feedHeader: {
       flexDirection: 'row',
       justifyContent: 'space-between',
+      alignItems: 'baseline',
+      gap: spacing.sm,
+    },
+    feedActionRow: {
+      flexDirection: 'row',
       alignItems: 'center',
-      marginBottom: 8,
+      gap: spacing.xs,
     },
     feedAction: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.primaryDark,
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.primary,
     },
     feedTime: {
-      fontSize: 12,
+      fontSize: 11,
       color: colors.textMuted,
     },
     feedRouteName: {
-      fontSize: 15,
-      fontWeight: '700',
+      ...typography.rowTitle,
       color: colors.text,
+      marginTop: spacing.sm,
     },
     feedAreaName: {
-      marginTop: 4,
-      fontSize: 13,
+      ...typography.caption,
       color: colors.textMuted,
+      marginTop: 1,
     },
-    itemList: {
-      gap: 16,
-    },
-    section: {
-      gap: 8,
-    },
-    sectionHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginBottom: 4,
-    },
-    sectionIcon: {
-      fontSize: 18,
-    },
-    sectionTitle: {
-      fontSize: 16,
-      fontWeight: '700',
-      color: colors.text,
-    },
-    itemCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      backgroundColor: colors.surface,
-      borderRadius: 12,
-      padding: 12,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    itemInfo: {
-      flex: 1,
-      marginRight: 12,
-    },
-    itemId: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.text,
-    },
-    itemDate: {
-      marginTop: 4,
-      fontSize: 12,
-      color: colors.textMuted,
-    },
-    removeButton: {
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: 8,
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    removeButtonText: {
-      fontSize: 12,
-      fontWeight: '600',
-      color: colors.accent,
-    },
-    emptyState: {
-      alignItems: 'center',
-      paddingVertical: 48,
-    },
-    emptyIcon: {
-      fontSize: 48,
-      marginBottom: 16,
-    },
-    emptyTitle: {
-      fontSize: 18,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: 8,
-    },
-    emptySubtitle: {
-      fontSize: 14,
-      color: colors.textMuted,
-      textAlign: 'center',
-      lineHeight: 20,
-      paddingHorizontal: 24,
+    group: {
+      gap: spacing.lg,
     },
   });
 }

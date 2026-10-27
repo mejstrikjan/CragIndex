@@ -2,7 +2,9 @@ import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import { ClimbingRoute, ROCK_TYPE_OPTIONS, ROUTE_STATUS_OPTIONS } from '../types';
 import { StarRating } from './StarRating';
+import { Icon, IconName } from './Icon';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { radius, spacing, typography } from '../theme/tokens';
 import { formatStoredDate } from '../utils/date';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
 import { routeNeedsPublishRefresh } from '../utils/publishState';
@@ -14,144 +16,97 @@ interface Props {
   onToggleFavorite?: () => void;
 }
 
-const TYPE_ICONS: Record<string, string> = {
-  sport: '🧗',
-  boulder: '🪨',
-  trad: '⛰️',
-  indoor: '🏢',
-};
+/** Jeden štítek na kartě. `fill` nastavují jen barvy indoor cest. */
+interface RouteTag {
+  key: string;
+  label: string;
+  icon?: IconName;
+  fill?: string;
+  textColor?: string;
+}
 
 export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Props) {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  const typeAccents = getTypeAccents(colors);
-  const statusAccents = getStatusAccents(colors);
-  const rockTypeLabel = ROCK_TYPE_OPTIONS.find((item) => item.value === route.rock_type)?.label;
-  const routeStatus = ROUTE_STATUS_OPTIONS.find((item) => item.value === route.route_status);
-  const indoorColorAppearance = route.type === 'indoor' ? getIndoorColorAppearance(route.indoor_color) : null;
-  const publishNeedsRefresh = routeNeedsPublishRefresh(route);
-  const publishLabel = route.published_to_catalog
-    ? publishNeedsRefresh
-      ? 'Zveřejněno • čeká aktualizace'
-      : 'Zveřejněno'
-    : route.catalog_route_id
-      ? publishNeedsRefresh
-        ? 'Napojeno na katalog • čeká aktualizace'
-        : 'Napojeno na katalog'
-      : null;
-  const contextualMeta =
-    route.type === 'indoor'
-      ? route.indoor_color
-        ? `Barva ${route.indoor_color}`
-        : null
-      : route.rock_type
-        ? rockTypeLabel ?? null
-        : null;
+  const tags = buildRouteTags(route, colors);
   const hasActions = Boolean(onAddAscent || onToggleFavorite);
 
   return (
     <View style={styles.card}>
-      <TouchableOpacity onPress={onPress} activeOpacity={0.7}>
-        {route.photo_uri && (
-          <Image source={{ uri: route.photo_uri }} style={styles.photo} />
-        )}
+      <TouchableOpacity onPress={onPress} activeOpacity={0.75}>
+        {route.photo_uri ? <Image source={{ uri: route.photo_uri }} style={styles.photo} /> : null}
         <View style={styles.content}>
           <View style={styles.header}>
+            {route.favorite ? <Icon name="star" size={14} color={colors.accent} /> : null}
             <Text style={styles.name} numberOfLines={1}>
-              {route.favorite ? '★ ' : ''}
               {route.name}
             </Text>
             <View style={styles.gradeBadge}>
               <Text style={styles.gradeText}>{route.grade || '?'}</Text>
             </View>
           </View>
+
           <View style={styles.meta}>
-            <Text style={styles.type}>{TYPE_ICONS[route.type] || ''} {route.type}</Text>
-            <StarRating rating={route.rating} size={16} readonly />
+            <Text style={styles.type}>{route.type}</Text>
+            <StarRating rating={route.rating} size={14} readonly />
           </View>
-          {contextualMeta ? (
-            <View
-              style={[
-                styles.contextBadge,
-                {
-                  backgroundColor: indoorColorAppearance?.fill ?? typeAccents[route.type] ?? colors.primary,
-                  borderColor: indoorColorAppearance?.fill === '#F8FAFC'
-                    ? colors.border
-                    : indoorColorAppearance?.fill ?? typeAccents[route.type] ?? colors.primary,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.contextBadgeText,
-                  indoorColorAppearance ? { color: indoorColorAppearance.text } : null,
-                ]}
-              >
-                {contextualMeta}
-              </Text>
+
+          {/* Štítky v jedné zalamované řadě. Dřív se každý kreslil na vlastní
+              řádek, takže karta narostla o čtyři pruhy. */}
+          {tags.length > 0 ? (
+            <View style={styles.tagRow}>
+              {tags.map((tag) => (
+                <View
+                  key={tag.key}
+                  style={[styles.tag, tag.fill ? { backgroundColor: tag.fill, borderColor: tag.fill } : null]}
+                >
+                  {tag.icon ? (
+                    <Icon name={tag.icon} size={11} color={tag.textColor ?? colors.textMuted} />
+                  ) : null}
+                  <Text style={[styles.tagText, tag.textColor ? { color: tag.textColor } : null]}>
+                    {tag.label}
+                  </Text>
+                </View>
+              ))}
             </View>
           ) : null}
-          {routeStatus && routeStatus.value ? (
-            <View style={[styles.contextBadge, { backgroundColor: statusAccents[routeStatus.value] ?? colors.primaryDark }]}>
-              <Text style={styles.contextBadgeText}>{routeStatus.icon} {routeStatus.label}</Text>
-            </View>
-          ) : null}
-          {publishLabel ? (
-            <View
-              style={[
-                styles.contextBadge,
-                {
-                  backgroundColor: route.published_to_catalog
-                    ? publishNeedsRefresh
-                      ? colors.warning
-                      : colors.accent
-                    : publishNeedsRefresh
-                      ? colors.warning
-                      : colors.primarySoft,
-                  borderColor: route.published_to_catalog
-                    ? publishNeedsRefresh
-                      ? colors.warning
-                      : colors.accent
-                    : publishNeedsRefresh
-                      ? colors.warning
-                      : colors.primarySoft,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.contextBadgeText,
-                  !route.published_to_catalog ? { color: colors.primaryDark } : null,
-                ]}
-              >
-                ☁ {publishLabel}
-              </Text>
-            </View>
-          ) : null}
-          {route.last_ascent_date ? (
-            <Text style={styles.lastAscentText}>Naposledy lezená {formatStoredDate(route.last_ascent_date)}</Text>
-          ) : null}
+
           {route.description ? (
-            <Text style={styles.description} numberOfLines={2}>{route.description}</Text>
+            <Text style={styles.description} numberOfLines={2}>
+              {route.description}
+            </Text>
           ) : null}
-          {!route.synced && <Text style={styles.unsyncedBadge}>Nesynchro</Text>}
+
+          {route.last_ascent_date ? (
+            <Text style={styles.lastAscent}>
+              Naposledy {formatStoredDate(route.last_ascent_date)}
+            </Text>
+          ) : null}
         </View>
       </TouchableOpacity>
+
       {hasActions ? (
         <View style={styles.actionRow}>
           {onToggleFavorite ? (
             <TouchableOpacity
               style={[styles.actionButton, route.favorite && styles.actionButtonActive]}
               onPress={onToggleFavorite}
+              activeOpacity={0.75}
             >
+              <Icon
+                name="star"
+                size={13}
+                color={route.favorite ? colors.textOnDark : colors.textMuted}
+              />
               <Text style={[styles.actionButtonText, route.favorite && styles.actionButtonTextActive]}>
-                {route.favorite ? '★ Oblíbená' : '☆ Oblíbit'}
+                {route.favorite ? 'Oblíbená' : 'Oblíbit'}
               </Text>
             </TouchableOpacity>
           ) : null}
           {onAddAscent ? (
-            <TouchableOpacity style={styles.actionButtonPrimary} onPress={onAddAscent}>
-              <Text style={styles.actionButtonPrimaryText}>+ Výstup</Text>
+            <TouchableOpacity style={styles.actionButtonPrimary} onPress={onAddAscent} activeOpacity={0.85}>
+              <Icon name="plus" size={14} color={colors.textOnDark} />
+              <Text style={styles.actionButtonPrimaryText}>Výstup</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -160,127 +115,192 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
   );
 }
 
-function getTypeAccents(colors: AppColors): Record<string, string> {
-  return {
-    sport: colors.primary,
-    boulder: '#8B7355',
-    trad: '#A0522D',
-    indoor: '#6366F1',
-  };
-}
+/**
+ * Štítky karty v pevném pořadí: stav cesty, kontextová informace (barva
+ * u indoor, typ skály u ostatních), stav zveřejnění a synchronizace.
+ * Texty jsou zkrácené — dlouhé věty typu „Napojeno na katalog • čeká
+ * aktualizace“ se do řady štítků nevejdou.
+ */
+function buildRouteTags(route: ClimbingRoute, colors: AppColors): RouteTag[] {
+  const tags: RouteTag[] = [];
 
-function getStatusAccents(colors: AppColors): Record<string, string> {
-  return {
-    wishlist: colors.warning,
-    project: '#7C5CBF',
-    sent: colors.success,
-    retired: '#8B9591',
-  };
+  const routeStatus = ROUTE_STATUS_OPTIONS.find((item) => item.value === route.route_status);
+  if (routeStatus?.value) {
+    tags.push({
+      key: 'status',
+      label: routeStatus.label,
+      icon: routeStatus.icon ?? undefined,
+    });
+  }
+
+  if (route.type === 'indoor' && route.indoor_color) {
+    const appearance = getIndoorColorAppearance(route.indoor_color);
+    tags.push({
+      key: 'indoor-color',
+      label: route.indoor_color,
+      fill: appearance?.fill,
+      textColor: appearance?.text,
+    });
+  } else if (route.rock_type) {
+    const rockTypeLabel = ROCK_TYPE_OPTIONS.find((item) => item.value === route.rock_type)?.label;
+    if (rockTypeLabel) {
+      tags.push({ key: 'rock-type', label: rockTypeLabel });
+    }
+  }
+
+  const publishNeedsRefresh = routeNeedsPublishRefresh(route);
+  if (route.published_to_catalog || route.catalog_route_id) {
+    tags.push({
+      key: 'publish',
+      label: publishNeedsRefresh
+        ? 'Čeká aktualizace'
+        : route.published_to_catalog
+          ? 'Zveřejněno'
+          : 'V katalogu',
+      icon: 'cloud',
+      fill: publishNeedsRefresh ? colors.warning : undefined,
+      textColor: publishNeedsRefresh ? colors.textOnDark : undefined,
+    });
+  }
+
+  if (!route.synced) {
+    tags.push({ key: 'unsynced', label: 'Nesynchro' });
+  }
+
+  return tags;
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    marginHorizontal: 16,
-    marginVertical: 8,
-    shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 4,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  photo: { width: '100%', height: 160, backgroundColor: colors.surfaceMuted },
-  content: { padding: 14 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  name: { fontSize: 18, fontWeight: '800', color: colors.text, flex: 1, marginRight: 10, letterSpacing: 0.2 },
-  gradeBadge: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  gradeText: { color: colors.textOnDark, fontWeight: '800', fontSize: 14, letterSpacing: 0.3 },
-  meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
-  type: { fontSize: 13, color: colors.textMuted, textTransform: 'capitalize', fontWeight: '500' },
-  contextBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    marginTop: 4,
-    borderWidth: 1.5,
-  },
-  contextBadgeText: { color: colors.textOnDark, fontWeight: '700', fontSize: 11, letterSpacing: 0.2 },
-  lastAscentText: {
-    marginTop: 8,
-    fontSize: 12,
-    color: colors.primary,
-    fontWeight: '600',
-    letterSpacing: 0.1,
-  },
-  description: { fontSize: 13, color: colors.textMuted, marginTop: 6, lineHeight: 18 },
-  unsyncedBadge: {
-    marginTop: 8,
-    alignSelf: 'flex-start',
-    fontSize: 11,
-    color: colors.warning,
-    fontWeight: '700',
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingBottom: 14,
-  },
-  actionButton: {
-    flex: 1,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceMuted,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  actionButtonActive: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-  actionButtonText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textMuted,
-    letterSpacing: 0.2,
-  },
-  actionButtonTextActive: {
-    color: colors.textOnDark,
-  },
-  actionButtonPrimary: {
-    flex: 1,
-    borderRadius: 12,
-    backgroundColor: colors.primary,
-    paddingVertical: 12,
-    alignItems: 'center',
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  actionButtonPrimaryText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textOnDark,
-    letterSpacing: 0.2,
-  },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.card,
+      marginHorizontal: spacing.lg,
+      marginVertical: spacing.sm,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    photo: {
+      width: '100%',
+      height: 140,
+      backgroundColor: colors.surfaceMuted,
+    },
+    content: {
+      padding: spacing.md,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    name: {
+      ...typography.cardTitle,
+      color: colors.text,
+      flex: 1,
+    },
+    gradeBadge: {
+      minWidth: 44,
+      alignItems: 'center',
+      backgroundColor: colors.primary,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs + 2,
+      borderRadius: radius.control,
+    },
+    gradeText: {
+      ...typography.caption,
+      fontWeight: '800',
+      color: colors.textOnDark,
+    },
+    meta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: spacing.sm,
+    },
+    type: {
+      ...typography.caption,
+      color: colors.textMuted,
+      textTransform: 'capitalize',
+    },
+    tagRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+    },
+    tag: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    tagText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.textMuted,
+    },
+    description: {
+      ...typography.caption,
+      color: colors.textMuted,
+      lineHeight: 18,
+      marginTop: spacing.sm,
+    },
+    lastAscent: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.primary,
+      marginTop: spacing.sm,
+    },
+    actionRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.md,
+    },
+    actionButton: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+      paddingVertical: spacing.md,
+    },
+    actionButtonActive: {
+      backgroundColor: colors.accent,
+      borderColor: colors.accent,
+    },
+    actionButtonText: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.textMuted,
+    },
+    actionButtonTextActive: {
+      color: colors.textOnDark,
+    },
+    actionButtonPrimary: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      borderRadius: radius.control,
+      backgroundColor: colors.primary,
+      paddingVertical: spacing.md,
+    },
+    actionButtonPrimaryText: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.textOnDark,
+    },
   });
 }

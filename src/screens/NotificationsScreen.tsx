@@ -1,17 +1,14 @@
 import React, { useState, useCallback } from 'react';
-import {
-  ScrollView,
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  RefreshControl,
-  ActivityIndicator,
-} from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Notification } from '../types';
-import { AppColors, useThemedStyles } from '../theme';
+import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { radius, spacing, typography } from '../theme/tokens';
+import { EmptyState } from '../components/EmptyState';
+import { Icon } from '../components/Icon';
+import { ListGroup, ListRow } from '../components/ListRow';
+import { Screen, SectionHint } from '../components/Screen';
 import { useToast } from '../ui/toast';
 import {
   fetchNotifications,
@@ -30,6 +27,7 @@ type RootStackParamList = {
 };
 
 export function NotificationsScreen() {
+  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const toast = useToast();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -158,256 +156,140 @@ export function NotificationsScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-      }
-    >
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Text style={styles.title}>Notifikace</Text>
-          {unreadCount > 0 && (
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{unreadCount}</Text>
-            </View>
-          )}
-        </View>
-        <TouchableOpacity
-          style={styles.settingsButton}
-          onPress={handleOpenPreferences}
-        >
-          <Text style={styles.settingsButtonText}>Nastavení</Text>
-        </TouchableOpacity>
-      </View>
-
-      {unreadCount > 0 && (
-        <TouchableOpacity
-          style={styles.markAllButton}
-          onPress={handleMarkAllAsRead}
-        >
-          <Text style={styles.markAllButtonText}>
-            Označit vše jako přečtené
-          </Text>
-        </TouchableOpacity>
-      )}
+    <Screen onRefresh={handleRefresh} refreshing={refreshing}>
+      {unreadCount > 0 ? (
+        <ListGroup>
+          <ListRow
+            icon="check"
+            title="Označit vše jako přečtené"
+            subtitle={`${unreadCount} nepřečtených`}
+            onPress={handleMarkAllAsRead}
+            hideChevron
+          />
+        </ListGroup>
+      ) : null}
 
       {notifications.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyIcon}>🔔</Text>
-          <Text style={styles.emptyTitle}>Žádné notifikace</Text>
-          <Text style={styles.emptySubtitle}>
-            Až budou schváleny vaše návrhy nebo se objeví nové cesty ve
-            sledovaných oblastech, uvidíte to tady.
-          </Text>
-        </View>
+        <EmptyState
+          icon="bell"
+          title="Žádné notifikace"
+          description="Až budou schváleny vaše návrhy nebo se objeví nové cesty ve sledovaných oblastech, uvidíte to tady."
+        />
       ) : (
-        <View style={styles.list}>
-          {notifications.map((notification) => (
-            <TouchableOpacity
-              key={notification.id}
-              style={[
-                styles.card,
-                !notification.read && styles.cardUnread,
-              ]}
-              onPress={() => handleNotificationPress(notification)}
-              onLongPress={() => handleDelete(notification.id)}
-              activeOpacity={0.8}
-            >
-              <View style={styles.cardHeader}>
-                <Text style={styles.cardIcon}>
-                  {getNotificationIcon(notification.type)}
-                </Text>
-                <View style={styles.cardHeaderText}>
-                  <Text style={styles.cardTitle}>{notification.title}</Text>
-                  <Text style={styles.cardTime}>
-                    {formatNotificationTime(notification.createdAt)}
-                  </Text>
+        <>
+          <View style={styles.list}>
+            {notifications.map((notification) => (
+              <TouchableOpacity
+                key={notification.id}
+                style={[styles.card, !notification.read && styles.cardUnread]}
+                onPress={() => handleNotificationPress(notification)}
+                onLongPress={() => handleDelete(notification.id)}
+                activeOpacity={0.75}
+              >
+                <View style={styles.cardHeader}>
+                  <Icon
+                    name={getNotificationIcon(notification.type)}
+                    size={20}
+                    color={colors.primary}
+                  />
+                  <View style={styles.cardHeaderText}>
+                    <Text style={styles.cardTitle} numberOfLines={1}>
+                      {notification.title}
+                    </Text>
+                    <Text style={styles.cardTime}>
+                      {formatNotificationTime(notification.createdAt)}
+                    </Text>
+                  </View>
+                  {!notification.read ? <View style={styles.unreadDot} /> : null}
                 </View>
-                {!notification.read && <View style={styles.unreadDot} />}
-              </View>
-              {notification.body && (
-                <Text style={styles.cardBody} numberOfLines={3}>
-                  {notification.body}
-                </Text>
-              )}
-              {notification.payload?.routeName && (
-                <Text style={styles.cardRoute}>
-                  {notification.payload.routeName}
-                </Text>
-              )}
-            </TouchableOpacity>
-          ))}
-        </View>
+                {notification.body ? (
+                  <Text style={styles.cardBody} numberOfLines={3}>
+                    {notification.body}
+                  </Text>
+                ) : null}
+                {notification.payload?.routeName ? (
+                  <Text style={styles.cardRoute}>{notification.payload.routeName}</Text>
+                ) : null}
+              </TouchableOpacity>
+            ))}
+          </View>
+          <SectionHint>Podržením notifikace ji smažete.</SectionHint>
+        </>
       )}
 
-      <Text style={styles.hint}>
-        Podržením notifikace ji smažete.
-      </Text>
-    </ScrollView>
+      <ListGroup>
+        <ListRow
+          icon="settings"
+          title="Nastavení notifikací"
+          subtitle="Typy zpráv a kanály doručení"
+          onPress={handleOpenPreferences}
+        />
+      </ListGroup>
+    </Screen>
   );
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
-    content: {
-      padding: 16,
-      paddingBottom: 40,
-    },
     loadingContainer: {
       flex: 1,
-      justifyContent: 'center',
       alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.md,
       backgroundColor: colors.background,
     },
     loadingText: {
-      marginTop: 12,
-      fontSize: 14,
+      ...typography.caption,
       color: colors.textMuted,
-    },
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: 16,
-    },
-    headerLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-    },
-    title: {
-      fontSize: 24,
-      fontWeight: '800',
-      color: colors.text,
-    },
-    badge: {
-      backgroundColor: colors.accent,
-      borderRadius: 999,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      minWidth: 24,
-      alignItems: 'center',
-    },
-    badgeText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.textOnDark,
-    },
-    settingsButton: {
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: 999,
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    settingsButtonText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.primaryDark,
-    },
-    markAllButton: {
-      marginBottom: 16,
-      paddingVertical: 12,
-      borderRadius: 10,
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.border,
-      alignItems: 'center',
-    },
-    markAllButtonText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.text,
-    },
-    emptyState: {
-      alignItems: 'center',
-      paddingVertical: 48,
-    },
-    emptyIcon: {
-      fontSize: 48,
-      marginBottom: 16,
-    },
-    emptyTitle: {
-      fontSize: 18,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: 8,
-    },
-    emptySubtitle: {
-      fontSize: 14,
-      color: colors.textMuted,
-      textAlign: 'center',
-      lineHeight: 20,
-      paddingHorizontal: 24,
     },
     list: {
-      gap: 12,
+      gap: spacing.sm,
     },
     card: {
       backgroundColor: colors.surface,
-      borderRadius: 14,
-      padding: 14,
+      borderRadius: radius.card,
       borderWidth: 1,
       borderColor: colors.border,
+      padding: spacing.lg,
     },
     cardUnread: {
-      backgroundColor: colors.primarySoft,
       borderColor: colors.primary,
+      backgroundColor: colors.primarySoft,
     },
     cardHeader: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: 10,
-    },
-    cardIcon: {
-      fontSize: 20,
-      width: 28,
-      textAlign: 'center',
+      alignItems: 'center',
+      gap: spacing.md,
     },
     cardHeaderText: {
       flex: 1,
     },
     cardTitle: {
-      fontSize: 14,
-      fontWeight: '700',
+      ...typography.rowTitle,
       color: colors.text,
     },
     cardTime: {
-      fontSize: 12,
+      fontSize: 11,
       color: colors.textMuted,
-      marginTop: 2,
+      marginTop: 1,
     },
     unreadDot: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
+      width: 8,
+      height: 8,
+      borderRadius: 4,
       backgroundColor: colors.accent,
-      marginTop: 4,
     },
     cardBody: {
-      marginTop: 10,
-      fontSize: 13,
-      lineHeight: 19,
+      ...typography.caption,
       color: colors.textMuted,
+      lineHeight: 19,
+      marginTop: spacing.sm,
     },
     cardRoute: {
-      marginTop: 8,
-      fontSize: 12,
-      fontWeight: '600',
+      ...typography.caption,
+      fontWeight: '700',
       color: colors.primaryDark,
-    },
-    hint: {
-      marginTop: 24,
-      fontSize: 12,
-      color: colors.textMuted,
-      textAlign: 'center',
+      marginTop: spacing.sm,
     },
   });
 }
