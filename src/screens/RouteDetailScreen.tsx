@@ -22,6 +22,7 @@ import { StarRating } from '../components/StarRating';
 import { AscentCard } from '../components/AscentCard';
 import { MapyWebView } from '../components/MapyWebView';
 import { Icon } from '../components/Icon';
+import { SkeletonDetail } from '../components/Skeleton';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
@@ -273,7 +274,7 @@ export function RouteDetailScreen() {
   if (!route) {
     return (
       <View style={styles.loading}>
-        <Text style={styles.loadingText}>Načítání...</Text>
+        <SkeletonDetail />
       </View>
     );
   }
@@ -390,7 +391,7 @@ export function RouteDetailScreen() {
           <Icon name={routeTypeIcon} size={16} color={colors.textMuted} />
           <Text style={styles.typeLabel}>{TYPE_LABELS[route.type] || route.type}</Text>
         </View>
-        <StarRating rating={route.rating} size={22} readonly />
+        <StarRating rating={route.rating} size={22} readonly label="Kvalita cesty" />
       </View>
       {typeContextLabel ? (
         <View style={styles.contextMetaWrap}>
@@ -793,8 +794,7 @@ function createStyles(colors: AppColors) {
     },
   container: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 40 },
-  loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  loadingText: { fontSize: 16, color: colors.textMuted },
+  loading: { flex: 1, padding: 16, backgroundColor: colors.background },
   photo: { width: '100%', height: 250 },
   header: {
     flexDirection: 'row', justifyContent: 'space-between',

@@ -22,12 +22,14 @@ import { PhotoPicker } from '../components/PhotoPicker';
 import { RouteTypePicker } from '../components/RouteTypePicker';
 import { LocationPicker } from '../components/LocationPicker';
 import { HierarchyPicker } from '../components/HierarchyPicker';
+import { SkeletonForm } from '../components/Skeleton';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { Icon } from '../components/Icon';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
+import { useDirtyTracker, useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 
 export function AddRouteScreen() {
   const { colors } = useAppTheme();
@@ -56,7 +58,9 @@ export function AddRouteScreen() {
   const [cragId, setCragId] = useState<string | null>(null);
   const [sectorId, setSectorId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [loaded, setLoaded] = useState(!isEditing);
+  // U nové cesty se čeká i na doplnění „Do systému přidal“ z účtu, aby se
+  // předvyplnění nepočítalo jako uživatelská změna.
+  const [loaded, setLoaded] = useState(false);
   const [userChangedGradeSystem, setUserChangedGradeSystem] = useState(false);
   const [showIosDatePicker, setShowIosDatePicker] = useState(false);
   const [showPreciseLocation, setShowPreciseLocation] = useState(false);
@@ -113,7 +117,8 @@ export function AddRouteScreen() {
           setUploadedByName(account.profile.username);
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setLoaded(true));
   }, [isEditing, uploadedByName]);
 
   useEffect(() => {
@@ -148,6 +153,36 @@ export function AddRouteScreen() {
       setShowPreciseLocation(true);
     }
   }, [latitude, longitude]);
+
+  const dirty = useDirtyTracker(
+    {
+      name,
+      gradeSystem,
+      grade,
+      type,
+      description,
+      rating,
+      photoUri,
+      rockType,
+      indoorColor,
+      authorName,
+      uploadedByName,
+      routeDate,
+      routeStatus,
+      latitude,
+      longitude,
+      areaId,
+      cragId,
+      sectorId,
+    },
+    loaded
+  );
+  const { markSaved } = useUnsavedChangesGuard({
+    dirty,
+    message: isEditing
+      ? 'Cesta má neuložené úpravy. Když teď odejdete, změny se neuloží.'
+      : 'Rozdělaná cesta se neuloží. Opravdu chcete odejít?',
+  });
 
   const handleSave = async () => {
     if (!name.trim()) {
@@ -201,6 +236,7 @@ export function AddRouteScreen() {
           favorite: false,
         });
       }
+      markSaved();
       if (route.params?.returnToRouteDetail && savedRouteId) {
         navigation.replace('RouteDetail', { routeId: savedRouteId });
       } else {
@@ -265,8 +301,8 @@ export function AddRouteScreen() {
 
   if (!loaded) {
     return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <Text style={{ fontSize: 16, color: colors.textMuted }}>Načítání...</Text>
+      <View style={[styles.container, styles.scrollContent]}>
+        <SkeletonForm fields={5} />
       </View>
     );
   }
@@ -330,10 +366,15 @@ export function AddRouteScreen() {
         />
 
         <Text style={styles.label}>Datum vytvoření cesty</Text>
-        <TouchableOpacity style={styles.dateButton} onPress={openRouteDatePicker}>
+        <TouchableOpacity
+          style={styles.dateButton}
+          onPress={openRouteDatePicker}
+          accessibilityRole="button"
+          accessibilityLabel={`Datum vytvoření cesty: ${formatDateForDisplay(selectedRouteDate)}`}
+          accessibilityHint="Otevře výběr data"
+        >
           <Text style={styles.dateButtonLabel}>Vybrané datum</Text>
           <Text style={styles.dateButtonValue}>{formatDateForDisplay(selectedRouteDate)}</Text>
-          <Text style={styles.dateButtonMeta}>{routeDate}</Text>
         </TouchableOpacity>
         {Platform.OS === 'ios' && showIosDatePicker ? (
           <View style={styles.iosDatePickerWrap}>
@@ -432,7 +473,7 @@ export function AddRouteScreen() {
         <Text style={styles.sectionTitle}>Hodnocení</Text>
         <View style={styles.ratingRow}>
           <Text style={styles.label}>Kvalita cesty</Text>
-          <StarRating rating={rating} onRate={setRating} size={32} />
+          <StarRating rating={rating} onRate={setRating} size={32} label="Kvalita cesty" />
         </View>
 
         <Text style={styles.label}>Stav cesty</Text>
@@ -607,12 +648,6 @@ function createStyles(colors: AppColors) {
     fontSize: 16,
     fontWeight: '700',
     color: colors.text,
-  },
-  dateButtonMeta: {
-    marginTop: 4,
-    fontSize: 12,
-    color: colors.primaryDark,
-    fontFamily: 'monospace',
   },
   iosDatePickerWrap: {
     backgroundColor: colors.surface,

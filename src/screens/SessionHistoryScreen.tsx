@@ -11,6 +11,7 @@ import {
 } from '../database/sessionRepository';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
+import { formatAscentCount, formatSessionCount } from '../utils/plural';
 import { Screen, SectionLabel } from '../components/Screen';
 import { StatGrid } from '../components/StatGrid';
 import { EmptyState } from '../components/EmptyState';
@@ -169,7 +170,8 @@ export function SessionHistoryScreen() {
                     <View style={styles.monthHeaderCopy}>
                       <Text style={styles.monthTitle}>{section.label}</Text>
                       <Text style={styles.monthMeta}>
-                        {section.sessions.length} session · {section.totalAscents} výstupů
+                        {formatSessionCount(section.sessions.length)} ·{' '}
+                        {formatAscentCount(section.totalAscents)}
                       </Text>
                     </View>
                     <Icon

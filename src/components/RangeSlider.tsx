@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
+  AccessibilityActionEvent,
   LayoutChangeEvent,
   PanResponder,
   StyleSheet,
@@ -11,6 +12,8 @@ import { radius, spacing, typography } from '../theme/tokens';
 
 const THUMB_SIZE = 26;
 
+const ADJUST_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }] as const;
+
 interface RangeSliderProps {
   /** Hodnoty na stupnici, např. stupně obtížnosti od nejlehčího. */
   steps: string[];
@@ -21,6 +24,8 @@ interface RangeSliderProps {
   onChange: (minIndex: number, maxIndex: number) => void;
   /** Popisek nad posuvníkem, když je vybraný celý rozsah. */
   fullRangeLabel?: string;
+  /** Název stupnice pro čtečku obrazovky, např. „Obtížnost“. */
+  label?: string;
 }
 
 /**
@@ -39,6 +44,7 @@ export function RangeSlider({
   maxIndex,
   onChange,
   fullRangeLabel,
+  label = 'Rozsah',
 }: RangeSliderProps) {
   const styles = useThemedStyles(createStyles);
   const [trackWidth, setTrackWidth] = useState(0);
@@ -103,6 +109,28 @@ export function RangeSlider({
   const minResponder = useRef(makeResponder('min')).current;
   const maxResponder = useRef(makeResponder('max')).current;
 
+  const handleMinAction = useCallback(
+    (event: AccessibilityActionEvent) => {
+      const delta = event.nativeEvent.actionName === 'increment' ? 1 : -1;
+      const next = clamp(minIndex + delta, 0, maxIndex);
+      if (next !== minIndex) {
+        onChange(next, maxIndex);
+      }
+    },
+    [maxIndex, minIndex, onChange]
+  );
+
+  const handleMaxAction = useCallback(
+    (event: AccessibilityActionEvent) => {
+      const delta = event.nativeEvent.actionName === 'increment' ? 1 : -1;
+      const next = clamp(maxIndex + delta, minIndex, Math.max(steps.length - 1, 0));
+      if (next !== maxIndex) {
+        onChange(minIndex, next);
+      }
+    },
+    [maxIndex, minIndex, onChange, steps.length]
+  );
+
   const minOffset = minIndex * stepWidth;
   const maxOffset = maxIndex * stepWidth;
   const isFullRange = minIndex === 0 && maxIndex === lastIndex;
@@ -128,9 +156,18 @@ export function RangeSlider({
           />
         ) : null}
 
+        {/* Tahání prstem je pro čtečku obrazovky nedostupné, proto má každý
+            úchyt roli „adjustable“ a akce increment/decrement, kterými se dá
+            hranice posunout po jednom stupni. */}
         <View
           style={[styles.thumb, { left: minOffset }]}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={`${label} – od`}
+          accessibilityValue={{ text: steps[minIndex] }}
+          accessibilityActions={ADJUST_ACTIONS}
+          onAccessibilityAction={handleMinAction}
           {...minResponder.panHandlers}
         >
           <View style={styles.thumbDot} />
@@ -138,6 +175,12 @@ export function RangeSlider({
         <View
           style={[styles.thumb, { left: maxOffset }]}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={`${label} – do`}
+          accessibilityValue={{ text: steps[maxIndex] }}
+          accessibilityActions={ADJUST_ACTIONS}
+          onAccessibilityAction={handleMaxAction}
           {...maxResponder.panHandlers}
         >
           <View style={styles.thumbDot} />

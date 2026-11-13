@@ -41,7 +41,13 @@ export function BottomSheet({ visible, title, subtitle, onClose, children, foote
         // na Androidu to řeší adjustResize, proto jen padding na iOS.
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <TouchableOpacity style={styles.backdrop} onPress={onClose} activeOpacity={1} />
+        <TouchableOpacity
+          style={styles.backdrop}
+          onPress={onClose}
+          activeOpacity={1}
+          accessibilityRole="button"
+          accessibilityLabel="Zavřít panel"
+        />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
           <View style={styles.grabber} />
           <View style={styles.header}>
@@ -49,8 +55,14 @@ export function BottomSheet({ visible, title, subtitle, onClose, children, foote
               <Text style={styles.title}>{title}</Text>
               {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
             </View>
-            <TouchableOpacity style={styles.closeButton} onPress={onClose} activeOpacity={0.6}>
-              <Icon name="plus" size={18} color={colors.textMuted} style={styles.closeGlyph} />
+            <TouchableOpacity
+              style={styles.closeButton}
+              onPress={onClose}
+              activeOpacity={0.6}
+              accessibilityRole="button"
+              accessibilityLabel="Zavřít"
+            >
+              <Icon name="close" size={18} color={colors.textMuted} />
             </TouchableOpacity>
           </View>
           <ScrollView
@@ -122,10 +134,6 @@ function createStyles(colors: AppColors) {
       backgroundColor: colors.surfaceMuted,
       alignItems: 'center',
       justifyContent: 'center',
-    },
-    closeGlyph: {
-      // Plus otočený o 45° dává kříž, takže nepotřebujeme vlastní ikonu.
-      transform: [{ rotate: '45deg' }],
     },
     body: {
       flexGrow: 0,

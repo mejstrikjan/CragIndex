@@ -14,6 +14,7 @@ import { ModerationNotification } from '../types';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
+import { formatRouteCount } from '../utils/plural';
 import { Screen, SectionHint, SectionLabel } from '../components/Screen';
 import { StatGrid } from '../components/StatGrid';
 import { Button } from '../components/Button';
@@ -144,7 +145,7 @@ export function PublishingScreen() {
         </Text>
         <Text style={styles.cardSubtitle}>
           {routeStats.pendingUpdate > 0
-            ? `${routeStats.pendingUpdate} cest má lokální změny, které ještě nejsou v katalogu.`
+            ? `${formatRouteCount(routeStats.pendingUpdate)} má lokální změny, které ještě nejsou v katalogu.`
             : 'Všechny zveřejněné cesty jsou v katalogu aktuální.'}
         </Text>
         <Button

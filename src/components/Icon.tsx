@@ -65,7 +65,15 @@ export function Icon({ name, size = 24, color, style }: IconProps) {
   const box: ViewStyle = { width: size, height: size };
 
   return (
-    <View style={[styles.box, box, style]} pointerEvents="none">
+    // Ikona je vždy dekorace: kresba je z prázdných Views, které by čtečka
+    // ohlásila jako řadu bezejmenných uzlů. Význam nese popisek tlačítka,
+    // ve kterém ikona sedí (accessibilityLabel), ne ikona sama.
+    <View
+      style={[styles.box, box, style]}
+      pointerEvents="none"
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+    >
       {renderGlyph(name, size, tint)}
     </View>
   );

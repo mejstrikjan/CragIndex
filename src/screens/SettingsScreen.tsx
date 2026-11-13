@@ -5,11 +5,17 @@ import Constants from 'expo-constants';
 import { refreshSyncSession } from '../database/syncRepository';
 import { getSyncMode, SyncMode } from '../database/preferencesRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { useAppTheme } from '../theme';
+import { useAppTheme, type ThemePreference } from '../theme';
 import { Screen, SectionLabel } from '../components/Screen';
 import { ListGroup, ListRow } from '../components/ListRow';
 
 const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
+
+const THEME_LABELS: Record<ThemePreference, string> = {
+  system: 'Podle systému',
+  light: 'Světlý',
+  dark: 'Tmavý',
+};
 
 /**
  * Rozcestník nastavení.
@@ -19,7 +25,7 @@ const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
  * a rozcestník ukazuje aktuální hodnotu vpravo u řádku.
  */
 export function SettingsScreen() {
-  const { themePreference } = useAppTheme();
+  const { themePreference, resolvedTheme } = useAppTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [username, setUsername] = useState('');
   const [authenticated, setAuthenticated] = useState(false);
@@ -43,9 +49,9 @@ export function SettingsScreen() {
       <SectionLabel>Aplikace</SectionLabel>
       <ListGroup>
         <ListRow
-          icon={themePreference === 'dark' ? 'moon' : 'sun'}
+          icon={resolvedTheme === 'dark' ? 'moon' : 'sun'}
           title="Vzhled"
-          value={themePreference === 'dark' ? 'Tmavý' : 'Světlý'}
+          value={THEME_LABELS[themePreference]}
           onPress={() => navigation.navigate('AppearanceSettings')}
         />
         <ListRow

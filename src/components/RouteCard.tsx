@@ -8,6 +8,7 @@ import { radius, spacing, typography } from '../theme/tokens';
 import { formatStoredDate } from '../utils/date';
 import { getIndoorColorAppearance } from '../utils/indoorColor';
 import { routeNeedsPublishRefresh } from '../utils/publishState';
+import { describeRouteType } from '../utils/routeType';
 
 interface Props {
   route: ClimbingRoute;
@@ -33,7 +34,7 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
 
   return (
     <View style={styles.card}>
-      <TouchableOpacity onPress={onPress} activeOpacity={0.75}>
+      <TouchableOpacity onPress={onPress} activeOpacity={0.75} accessibilityRole="button">
         {route.photo_uri ? <Image source={{ uri: route.photo_uri }} style={styles.photo} /> : null}
         <View style={styles.content}>
           <View style={styles.header}>
@@ -47,8 +48,8 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
           </View>
 
           <View style={styles.meta}>
-            <Text style={styles.type}>{route.type}</Text>
-            <StarRating rating={route.rating} size={14} readonly />
+            <Text style={styles.type}>{describeRouteType(route.type)}</Text>
+            <StarRating rating={route.rating} size={14} readonly label={`Hodnocení cesty ${route.name}`} />
           </View>
 
           {/* Štítky v jedné zalamované řadě. Dřív se každý kreslil na vlastní
@@ -92,6 +93,13 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
               style={[styles.actionButton, route.favorite && styles.actionButtonActive]}
               onPress={onToggleFavorite}
               activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityState={{ selected: route.favorite }}
+              accessibilityLabel={
+                route.favorite
+                  ? `Odebrat ${route.name} z oblíbených`
+                  : `Přidat ${route.name} do oblíbených`
+              }
             >
               <Icon
                 name="star"
@@ -104,7 +112,13 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
             </TouchableOpacity>
           ) : null}
           {onAddAscent ? (
-            <TouchableOpacity style={styles.actionButtonPrimary} onPress={onAddAscent} activeOpacity={0.85}>
+            <TouchableOpacity
+              style={styles.actionButtonPrimary}
+              onPress={onAddAscent}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel={`Zaznamenat výstup na cestě ${route.name}`}
+            >
               <Icon name="plus" size={14} color={colors.textOnDark} />
               <Text style={styles.actionButtonPrimaryText}>Výstup</Text>
             </TouchableOpacity>

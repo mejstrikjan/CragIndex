@@ -280,13 +280,3 @@ export function toggleRouteStatus(filter: FilterState, status: RouteStatus): Fil
   return { ...filter, statuses };
 }
 
-/** Skloňování počtu cest pro tlačítko „Zobrazit…“. */
-export function formatRouteCount(count: number): string {
-  if (count === 1) {
-    return '1 cestu';
-  }
-  if (count >= 2 && count <= 4) {
-    return `${count} cesty`;
-  }
-  return `${count} cest`;
-}

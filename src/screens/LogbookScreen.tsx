@@ -6,7 +6,7 @@ import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { Ascent, ClimbingRoute } from '../types';
 import { getAllAscents } from '../database/ascentRepository';
-import { getAllRoutes, getRouteById } from '../database/routeRepository';
+import { getAllRoutes } from '../database/routeRepository';
 import { endActiveSession, getActiveSessionSummary, getSessionAnalytics, getSuggestedSessionName, SessionAnalytics, SessionSummary, startSession, updateSession } from '../database/sessionRepository';
 import { AscentCard } from '../components/AscentCard';
 import { BottomSheet } from '../components/BottomSheet';
@@ -17,6 +17,7 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { formatStoredDate } from '../utils/date';
+import { describeRouteType } from '../utils/routeType';
 
 interface AscentWithRoute extends Ascent {
   routeName: string;
@@ -94,21 +95,22 @@ export function LogbookScreen() {
   }, []);
 
   const loadAscents = async () => {
-    const all = await getAllAscents();
-    const routeCache: Record<string, ClimbingRoute | null> = {};
-    const enriched: AscentWithRoute[] = [];
-    for (const a of all) {
-      if (!routeCache[a.route_id]) {
-        routeCache[a.route_id] = await getRouteById(a.route_id);
-      }
-      const r = routeCache[a.route_id];
-      enriched.push({
-        ...a,
-        routeName: r?.name ?? 'Smazaná cesta',
-        routeGrade: r?.grade ?? '',
-      });
-    }
-    setAscents(enriched);
+    // Dřív se tu pro každý výstup čekalo na vlastní getRouteById, takže
+    // otevření deníku se stovkou záznamů znamenalo sto dotazů za sebou.
+    // Cesty se načtou jedním dotazem a spárují v paměti.
+    const [all, routes] = await Promise.all([getAllAscents(), getAllRoutes()]);
+    const routesById = new Map(routes.map((route) => [route.id, route]));
+
+    setAscents(
+      all.map((ascent) => {
+        const route = routesById.get(ascent.route_id);
+        return {
+          ...ascent,
+          routeName: route?.name ?? 'Smazaná cesta',
+          routeGrade: route?.grade ?? '',
+        };
+      })
+    );
   };
 
   const loadSession = async () => {
@@ -259,8 +261,10 @@ export function LogbookScreen() {
                   style={styles.sessionIconButton}
                   onPress={openEditSessionModal}
                   activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel="Upravit session"
                 >
-                  <Icon name="settings" size={18} color={colors.text} />
+                  <Icon name="pencil" size={18} color={colors.text} />
                 </TouchableOpacity>
               ) : null}
               <TouchableOpacity
@@ -304,7 +308,7 @@ export function LogbookScreen() {
                         </Text>
                       </View>
                       <Text style={styles.quickAddCardGrade}>
-                        {route.grade || '?'} · {route.type}
+                        {route.grade || '?'} · {describeRouteType(route.type)}
                       </Text>
                       <Text style={styles.quickAddCardMeta} numberOfLines={1}>
                         {route.last_ascent_date

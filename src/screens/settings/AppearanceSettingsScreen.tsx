@@ -7,13 +7,19 @@ import { Icon, IconName } from '../../components/Icon';
 import { useToast } from '../../ui/toast';
 
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: IconName; hint: string }> = [
+  {
+    value: 'system',
+    label: 'Podle systému',
+    icon: 'sync',
+    hint: 'Přepíná se spolu s nastavením telefonu.',
+  },
   { value: 'light', label: 'Světlý', icon: 'sun', hint: 'Výchozí vzhled, vhodný na denní světlo.' },
   { value: 'dark', label: 'Tmavý', icon: 'moon', hint: 'Tlumené barvy pro lezení za šera a v hale.' },
 ];
 
 /** Volba barevného režimu. */
 export function AppearanceSettingsScreen() {
-  const { colors, themePreference, setThemePreference } = useAppTheme();
+  const { colors, themePreference, resolvedTheme, setThemePreference } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const toast = useToast();
   const [updating, setUpdating] = useState(false);
@@ -49,6 +55,10 @@ export function AppearanceSettingsScreen() {
               onPress={() => handleThemeChange(option.value)}
               disabled={updating}
               activeOpacity={0.8}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: active, disabled: updating }}
+              accessibilityLabel={option.label}
+              accessibilityHint={option.hint}
             >
               <View style={[styles.optionIcon, active && styles.optionIconActive]}>
                 <Icon name={option.icon} size={22} color={active ? colors.textOnDark : colors.primary} />
@@ -65,7 +75,9 @@ export function AppearanceSettingsScreen() {
         })}
       </View>
       <SectionHint>
-        Volba se ukládá do zařízení a platí i po restartu aplikace.
+        {themePreference === 'system'
+          ? `Podle systému je teď zapnutý ${resolvedTheme === 'dark' ? 'tmavý' : 'světlý'} režim.`
+          : 'Volba se ukládá do zařízení a platí i po restartu aplikace.'}
       </SectionHint>
     </Screen>
   );

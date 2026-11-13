@@ -7,6 +7,8 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import { PublicCatalogAreaSummary } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
+import { formatAreaCount, formatRouteCount } from '../utils/plural';
+import { describeRouteType } from '../utils/routeType';
 import { Screen, SectionHint, SectionLabel } from '../components/Screen';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { Icon } from '../components/Icon';
@@ -103,7 +105,7 @@ export function CatalogAreasScreen() {
               key={area.id}
               icon="eye"
               title={area.name}
-              subtitle={`${area.type} · ${area.routeCount} cest`}
+              subtitle={`${describeRouteType(area.type)} · ${formatRouteCount(area.routeCount)}`}
               value={updatingAreaId === area.id ? 'Ukládám...' : 'Sleduji'}
               onPress={() => handleToggleArea(area)}
               disabled={updatingAreaId !== null}
@@ -134,7 +136,7 @@ export function CatalogAreasScreen() {
             <ListRow
               key={area.id}
               title={area.name}
-              subtitle={`${area.type} · ${area.routeCount} cest`}
+              subtitle={`${describeRouteType(area.type)} · ${formatRouteCount(area.routeCount)}`}
               value={updatingAreaId === area.id ? 'Ukládám...' : '+ Sledovat'}
               onPress={() => handleToggleArea(area)}
               disabled={updatingAreaId !== null}
@@ -152,8 +154,8 @@ export function CatalogAreasScreen() {
 
       {!searchQuery.trim() && areas.length > watchedAreas.length + SUGGESTION_LIMIT ? (
         <Text style={styles.moreHint}>
-          Zobrazeno {SUGGESTION_LIMIT} z {areas.length - watchedAreas.length} oblastí. Zbytek najdete
-          hledáním.
+          Zobrazeno {SUGGESTION_LIMIT} z {formatAreaCount(areas.length - watchedAreas.length)}. Zbytek
+          najdete hledáním.
         </Text>
       ) : null}
     </Screen>

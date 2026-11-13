@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { WatchlistItem, WatchlistFeedItem, WatchlistEntityType } from '../types';
@@ -9,6 +9,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon, IconName } from '../components/Icon';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { Screen, SectionLabel } from '../components/Screen';
+import { SkeletonRowList } from '../components/Skeleton';
 import { SegmentedControl } from '../components/Chip';
 import { useToast } from '../ui/toast';
 import {
@@ -121,10 +122,9 @@ export function WatchlistScreen() {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" />
-        <Text style={styles.loadingText}>Načítám sledované...</Text>
-      </View>
+      <Screen>
+        <SkeletonRowList rows={4} />
+      </Screen>
     );
   }
 
@@ -245,17 +245,6 @@ function getActionIcon(action: WatchlistFeedItem['action']): IconName {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    loadingContainer: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.md,
-      backgroundColor: colors.background,
-    },
-    loadingText: {
-      ...typography.caption,
-      color: colors.textMuted,
-    },
     feedList: {
       gap: spacing.sm,
     },

@@ -25,6 +25,7 @@ import { Icon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { elevation, radius, spacing, typography } from '../theme/tokens';
+import { formatAreaCount, formatAreaCountAccusative, formatRouteCount } from '../utils/plural';
 
 type Region = {
   latitude: number;
@@ -123,7 +124,7 @@ export function MapScreen() {
         title: area.name,
         latitude: area.latitude!,
         longitude: area.longitude!,
-        subtitle: `${routesByAreaId.get(area.id) ?? 0} cest`,
+        subtitle: formatRouteCount(routesByAreaId.get(area.id) ?? 0),
         actionLabel: 'Otevřít detail oblasti',
         previewUri: area.preview_uri,
         iconName: ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type)?.icon ?? 'boulder',
@@ -203,13 +204,17 @@ export function MapScreen() {
           <View style={styles.topBarCopy}>
             <Text style={styles.topBarTitle}>Lezecké oblasti</Text>
             <Text style={styles.topBarMeta} numberOfLines={1}>
-              {filteredAreas.length} oblastí · {areasWithLocation.length} s polohou
+              {formatAreaCount(filteredAreas.length)} · {areasWithLocation.length} s polohou
             </Text>
           </View>
           <TouchableOpacity
             style={[styles.iconButton, activeFilterCount > 0 && styles.iconButtonActive]}
             onPress={() => setFilterSheetVisible(true)}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={
+              activeFilterCount > 0 ? `Filtry oblastí, aktivních: ${activeFilterCount}` : 'Filtry oblastí'
+            }
           >
             <Icon
               name="filter"
@@ -316,7 +321,7 @@ export function MapScreen() {
               <Text style={styles.sheetPrimaryText}>
                 {filteredAreas.length === 0
                   ? 'Žádná oblast neodpovídá'
-                  : `Zobrazit ${filteredAreas.length} oblastí`}
+                  : `Zobrazit ${formatAreaCountAccusative(filteredAreas.length)}`}
               </Text>
             </TouchableOpacity>
           </>

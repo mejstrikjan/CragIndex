@@ -1,6 +1,6 @@
 import { getDatabase } from './database';
 
-export type ThemePreference = 'light' | 'dark';
+export type ThemePreference = 'light' | 'dark' | 'system';
 export type SyncMode = 'auto' | 'manual';
 
 const THEME_PREFERENCE_KEY = 'theme_preference';
@@ -14,7 +14,13 @@ export async function getThemePreference(): Promise<ThemePreference> {
     [THEME_PREFERENCE_KEY]
   );
 
-  return row?.value === 'dark' ? 'dark' : 'light';
+  if (row?.value === 'dark' || row?.value === 'light') {
+    return row.value;
+  }
+
+  // Bez uloženého nastavení se řídíme systémem, stejně jako `app.json`
+  // (`userInterfaceStyle: "automatic"`).
+  return 'system';
 }
 
 export async function saveThemePreference(theme: ThemePreference): Promise<void> {

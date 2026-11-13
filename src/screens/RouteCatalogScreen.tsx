@@ -385,6 +385,8 @@ export function RouteCatalogScreen() {
         <TouchableOpacity
           style={styles.fab}
           onPress={() => navigation.navigate('CatalogAreas', { areas: availableAreas, watchedAreaIds })}
+          accessibilityRole="button"
+          accessibilityLabel="Sledované oblasti"
           activeOpacity={0.85}
         >
           <Icon name="eye" size={22} color={colors.textOnDark} />

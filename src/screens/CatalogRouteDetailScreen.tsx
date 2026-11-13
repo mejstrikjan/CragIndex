@@ -393,6 +393,7 @@ export function CatalogRouteDetailScreen() {
             onRate={rating ? undefined : handleRate}
             size={26}
             readonly={!accountConfigured || rating}
+            label="Moje hodnocení cesty"
           />
           <Text style={styles.ratingHint}>
             {rating

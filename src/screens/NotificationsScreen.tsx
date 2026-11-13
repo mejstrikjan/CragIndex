@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Notification } from '../types';
@@ -9,6 +9,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { Screen, SectionHint } from '../components/Screen';
+import { SkeletonRowList } from '../components/Skeleton';
 import { useToast } from '../ui/toast';
 import {
   fetchNotifications,
@@ -148,10 +149,9 @@ export function NotificationsScreen() {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" />
-        <Text style={styles.loadingText}>Načítám notifikace...</Text>
-      </View>
+      <Screen>
+        <SkeletonRowList rows={5} />
+      </Screen>
     );
   }
 
@@ -231,17 +231,6 @@ export function NotificationsScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    loadingContainer: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.md,
-      backgroundColor: colors.background,
-    },
-    loadingText: {
-      ...typography.caption,
-      color: colors.textMuted,
-    },
     list: {
       gap: spacing.sm,
     },

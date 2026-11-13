@@ -28,12 +28,12 @@ import {
   GRADE_SYSTEMS,
   ROUTE_SORT_OPTIONS,
   countActiveRouteFilters,
-  formatRouteCount,
   getTodayFilterDate,
   toggleRouteStatus,
   toggleRouteType,
 } from '../utils/routeFilters';
 import { formatStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
+import { formatRouteCountAccusative } from '../utils/plural';
 
 interface RouteFilterSheetProps {
   visible: boolean;
@@ -199,7 +199,7 @@ export function RouteFilterSheet({
       ? 'Zobrazit výsledky'
       : resultCount === 0
         ? 'Žádná cesta neodpovídá'
-        : `Zobrazit ${formatRouteCount(resultCount)}`;
+        : `Zobrazit ${formatRouteCountAccusative(resultCount)}`;
 
   return (
     <BottomSheet
@@ -297,6 +297,7 @@ export function RouteFilterSheet({
             maxIndex={gradeMaxIndex}
             onChange={handleGradeChange}
             fullRangeLabel="Všechny obtížnosti"
+            label="Obtížnost"
           />
         </View>
       </View>
@@ -315,6 +316,7 @@ export function RouteFilterSheet({
               })
             }
             size={28}
+            label="Minimální hodnocení"
           />
           <Text style={styles.ratingHint}>
             {draftFilter.minRating > 0 ? `${draftFilter.minRating} a výš` : 'Bez omezení'}

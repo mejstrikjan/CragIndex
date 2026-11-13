@@ -70,6 +70,8 @@ export function FilterBar({
                 onPress={() => search.onChange('')}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 activeOpacity={0.6}
+                accessibilityRole="button"
+                accessibilityLabel="Smazat hledaný text"
               >
                 <Icon name="close" size={14} color={colors.textMuted} />
               </TouchableOpacity>
@@ -85,6 +87,12 @@ export function FilterBar({
           ]}
           onPress={onOpenFilters}
           activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={
+            activeCount > 0
+              ? `Filtry, aktivních: ${activeCount}`
+              : 'Filtry'
+          }
         >
           <Icon
             name="filter"
@@ -115,7 +123,12 @@ export function FilterBar({
             <Chip key={chip.key} label={chip.label} active onRemove={chip.onRemove} />
           ))}
           {onClearAll && chips.length > 1 ? (
-            <TouchableOpacity style={styles.clearAll} onPress={onClearAll} activeOpacity={0.7}>
+            <TouchableOpacity
+              style={styles.clearAll}
+              onPress={onClearAll}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+            >
               <Text style={styles.clearAllText}>Zrušit vše</Text>
             </TouchableOpacity>
           ) : null}

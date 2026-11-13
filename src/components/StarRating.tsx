@@ -7,21 +7,47 @@ interface Props {
   onRate?: (rating: number) => void;
   size?: number;
   readonly?: boolean;
+  /** Název hodnocené věci pro čtečku obrazovky. */
+  label?: string;
 }
 
-export function StarRating({ rating, onRate, size = 28, readonly = false }: Props) {
+export function StarRating({ rating, onRate, size = 28, readonly = false, label = 'Hodnocení' }: Props) {
   const { colors } = useAppTheme();
   const activeColor = colors.accent;
   const inactiveColor = colors.border;
 
+  // Jen pro čtení je hodnocení jediná informace, ne pět tlačítek: čtečka ho
+  // ohlásí jako „Hodnocení: 3 z 5“ místo pěti bezejmenných hvězd.
+  if (readonly) {
+    return (
+      <View
+        style={styles.container}
+        accessible
+        accessibilityRole="text"
+        accessibilityLabel={`${label}: ${rating} z 5`}
+      >
+        {[1, 2, 3, 4, 5].map((star) => (
+          <Text
+            key={star}
+            style={[styles.star, { fontSize: size, color: star <= rating ? activeColor : inactiveColor }]}
+          >
+            {star <= rating ? '\u2605' : '\u2606'}
+          </Text>
+        ))}
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.container}>
+    <View style={styles.container} accessibilityLabel={label}>
       {[1, 2, 3, 4, 5].map((star) => (
         <TouchableOpacity
           key={star}
-          disabled={readonly}
           onPress={() => onRate?.(star)}
           style={styles.starButton}
+          accessibilityRole="radio"
+          accessibilityLabel={`${label}: ${star} z 5`}
+          accessibilityState={{ checked: star === rating }}
         >
           <Text style={[styles.star, { fontSize: size, color: star <= rating ? activeColor : inactiveColor }]}>
             {star <= rating ? '\u2605' : '\u2606'}

@@ -53,6 +53,8 @@ export function Chip({
           onPress={onRemove}
           hitSlop={{ top: 10, bottom: 10, left: 6, right: 10 }}
           activeOpacity={0.6}
+          accessibilityRole="button"
+          accessibilityLabel={`Odebrat filtr ${text}`}
         >
           <Icon name="close" size={11} color={active ? colors.textOnDark : colors.textMuted} />
         </TouchableOpacity>
@@ -70,6 +72,8 @@ export function Chip({
       onPress={onPress}
       disabled={disabled}
       activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active, disabled }}
     >
       {content}
     </TouchableOpacity>

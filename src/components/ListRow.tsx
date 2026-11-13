@@ -77,6 +77,8 @@ export function ListRow({
       style={[styles.row, disabled && styles.rowDisabled]}
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
       activeOpacity={0.6}
     >
       {content}

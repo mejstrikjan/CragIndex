@@ -1,5 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, StyleSheet, TouchableOpacity, Alert, Switch, Platform } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import { AscentCategory, AscentStyle, ASCENT_CATEGORIES, ClimbingSession } from '../types';
@@ -7,11 +18,13 @@ import { insertAscent, getAscentById, updateAscent } from '../database/ascentRep
 import { getRouteById } from '../database/routeRepository';
 import { getActiveSessionSummary, getRecentSessions, SessionSummary } from '../database/sessionRepository';
 import { AscentStylePicker } from '../components/AscentStylePicker';
+import { SkeletonForm } from '../components/Skeleton';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { Icon } from '../components/Icon';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
+import { useDirtyTracker, useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 
 export function AddAscentScreen() {
   const { colors } = useAppTheme();
@@ -32,24 +45,32 @@ export function AddAscentScreen() {
   const [availableSessions, setAvailableSessions] = useState<ClimbingSession[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [loaded, setLoaded] = useState(!isEditing);
+  // Formulář je „načtený“ až když má i předvyplněné hodnoty (aktivní session,
+  // její datum). Jinak by se předvyplnění počítalo jako uživatelská změna.
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     getRouteById(routeId).then((r) => {
       if (r) setRouteName(`${r.name} (${r.grade})`);
     });
-    Promise.all([getActiveSessionSummary(), getRecentSessions(5)]).then(([active, recent]) => {
-      setActiveSession(active);
-      setAvailableSessions(
-        recent.filter((session, index, array) => array.findIndex((item) => item.id === session.id) === index)
-      );
-      if (!ascentId) {
-        setSelectedSessionId(active?.id ?? null);
-        if (active?.date) {
-          setDate(active.date);
+    Promise.all([getActiveSessionSummary(), getRecentSessions(5)])
+      .then(([active, recent]) => {
+        setActiveSession(active);
+        setAvailableSessions(
+          recent.filter((session, index, array) => array.findIndex((item) => item.id === session.id) === index)
+        );
+        if (!ascentId) {
+          setSelectedSessionId(active?.id ?? null);
+          if (active?.date) {
+            setDate(active.date);
+          }
         }
-      }
-    });
+      })
+      .finally(() => {
+        if (!ascentId) {
+          setLoaded(true);
+        }
+      });
     if (ascentId) {
       getAscentById(ascentId).then((a) => {
         if (a) {
@@ -76,6 +97,17 @@ export function AddAscentScreen() {
     }
   };
 
+  const dirty = useDirtyTracker(
+    { date, style, category, success, notes, selectedSessionId },
+    loaded
+  );
+  const { markSaved } = useUnsavedChangesGuard({
+    dirty,
+    message: isEditing
+      ? 'Výstup má neuložené úpravy. Když teď odejdete, změny se neuloží.'
+      : 'Rozdělaný záznam výstupu se neuloží. Opravdu chcete odejít?',
+  });
+
   const handleSave = async () => {
     if (!date.trim()) {
       Alert.alert('Chyba', 'Zadejte datum.');
@@ -96,6 +128,7 @@ export function AddAscentScreen() {
           notes: notes.trim(),
         });
       }
+      markSaved();
       navigation.goBack();
     } catch (error) {
       console.error('Save ascent error:', error);
@@ -140,138 +173,151 @@ export function AddAscentScreen() {
 
   if (!loaded) {
     return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <Text style={{ fontSize: 16, color: colors.textMuted }}>Načítání...</Text>
+      <View style={[styles.container, styles.content]}>
+        <SkeletonForm fields={4} />
       </View>
     );
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.routeInfo}>
-        <Text style={styles.routeLabel}>Cesta</Text>
-        <Text style={styles.routeName}>{routeName}</Text>
-      </View>
-      {activeSession ? (
-        <View style={styles.sessionInfo}>
-          <Text style={styles.sessionInfoLabel}>Aktivní session</Text>
-          <Text style={styles.sessionInfoName}>{activeSession.name}</Text>
-          <Text style={styles.sessionInfoMeta}>
-            Nový výstup se přiřadí do této session. Záznamů: {activeSession.ascentCount}
-          </Text>
-          {activeSession.notes ? <Text style={styles.sessionInfoMeta}>{activeSession.notes}</Text> : null}
+    // Bez tohohle klávesnice zakryla poznámky i tlačítko uložit; stejný obal
+    // má i formulář cesty.
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+        <View style={styles.routeInfo}>
+          <Text style={styles.routeLabel}>Cesta</Text>
+          <Text style={styles.routeName}>{routeName}</Text>
         </View>
-      ) : null}
+        {activeSession ? (
+          <View style={styles.sessionInfo}>
+            <Text style={styles.sessionInfoLabel}>Aktivní session</Text>
+            <Text style={styles.sessionInfoName}>{activeSession.name}</Text>
+            <Text style={styles.sessionInfoMeta}>
+              Nový výstup se přiřadí do této session. Záznamů: {activeSession.ascentCount}
+            </Text>
+            {activeSession.notes ? <Text style={styles.sessionInfoMeta}>{activeSession.notes}</Text> : null}
+          </View>
+        ) : null}
 
-      <Text style={styles.label}>Session</Text>
-      <View style={styles.categoryRow}>
+        <Text style={styles.label}>Session</Text>
+        <View style={styles.categoryRow}>
+          <TouchableOpacity
+            style={[styles.categoryChip, selectedSessionId === null && styles.categoryChipActive]}
+            onPress={() => handleSessionSelect(null)}
+          >
+            <Text style={[styles.categoryChipText, selectedSessionId === null && styles.categoryChipTextActive]}>
+              Bez session
+            </Text>
+          </TouchableOpacity>
+          {availableSessions.map((session) => {
+            const active = selectedSessionId === session.id;
+            return (
+              <TouchableOpacity
+                key={session.id}
+                style={[styles.categoryChip, active && styles.categoryChipActive]}
+                onPress={() => handleSessionSelect(session.id)}
+              >
+                <Text style={[styles.categoryChipText, active && styles.categoryChipTextActive]}>
+                  {session.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <Text style={styles.label}>Datum</Text>
         <TouchableOpacity
-          style={[styles.categoryChip, selectedSessionId === null && styles.categoryChipActive]}
-          onPress={() => handleSessionSelect(null)}
+          style={styles.dateButton}
+          onPress={openDatePicker}
+          accessibilityRole="button"
+          accessibilityLabel={`Datum výstupu: ${formatDateForDisplay(selectedDate)}`}
+          accessibilityHint="Otevře výběr data"
         >
-          <Text style={[styles.categoryChipText, selectedSessionId === null && styles.categoryChipTextActive]}>
-            Bez session
+          <Text style={styles.dateButtonLabel}>Vybrané datum</Text>
+          <Text style={styles.dateButtonValue}>{formatDateForDisplay(selectedDate)}</Text>
+        </TouchableOpacity>
+        {Platform.OS === 'ios' && showIosDatePicker ? (
+          <View style={styles.iosDatePickerWrap}>
+            <DateTimePicker
+              value={selectedDate}
+              mode="date"
+              display="inline"
+              onChange={handleDateChange}
+            />
+          </View>
+        ) : null}
+
+        <AscentStylePicker value={style} onChange={setStyle} />
+
+        <Text style={styles.label}>Kategorie</Text>
+        <View style={styles.categoryRow}>
+          {ASCENT_CATEGORIES.map((item) => {
+            const active = category === item.value;
+            return (
+              <TouchableOpacity
+                key={item.value || 'uncategorized'}
+                style={[styles.categoryChip, active && styles.categoryChipActive]}
+                onPress={() => setCategory(item.value)}
+              >
+                <Text style={[styles.categoryChipText, active && styles.categoryChipTextActive]}>
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={styles.switchRow}>
+          <Text style={styles.label}>Slezeno</Text>
+          <Switch
+            value={success}
+            onValueChange={setSuccess}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor={success ? colors.textOnDark : colors.surface}
+          />
+          <View style={styles.switchTextRow}>
+            <Icon
+              name={success ? 'check' : 'sync'}
+              size={14}
+              color={success ? colors.success : colors.textMuted}
+            />
+            <Text style={styles.switchText}>{success ? 'Slezeno' : 'Pokus'}</Text>
+          </View>
+        </View>
+
+        <Text style={styles.label}>Poznámky</Text>
+        <TextInput
+          style={[styles.input, styles.textArea]}
+          value={notes}
+          onChangeText={setNotes}
+          placeholder="Jak to šlo? Klíčové momenty, podmínky..."
+          placeholderTextColor={colors.textMuted}
+          multiline
+          numberOfLines={4}
+          textAlignVertical="top"
+        />
+
+        <TouchableOpacity
+          style={[styles.saveButton, saving && styles.saveButtonDisabled]}
+          onPress={handleSave}
+          disabled={saving}
+        >
+          <Text style={styles.saveButtonText}>
+            {saving ? 'Ukládám...' : isEditing ? 'Uložit změny' : 'Zaznamenat výstup'}
           </Text>
         </TouchableOpacity>
-        {availableSessions.map((session) => {
-          const active = selectedSessionId === session.id;
-          return (
-            <TouchableOpacity
-              key={session.id}
-              style={[styles.categoryChip, active && styles.categoryChipActive]}
-              onPress={() => handleSessionSelect(session.id)}
-            >
-              <Text style={[styles.categoryChipText, active && styles.categoryChipTextActive]}>
-                {session.name}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      <Text style={styles.label}>Datum</Text>
-      <TouchableOpacity style={styles.dateButton} onPress={openDatePicker}>
-        <Text style={styles.dateButtonLabel}>Vybrané datum</Text>
-        <Text style={styles.dateButtonValue}>{formatDateForDisplay(selectedDate)}</Text>
-        <Text style={styles.dateButtonMeta}>{date}</Text>
-      </TouchableOpacity>
-      {Platform.OS === 'ios' && showIosDatePicker ? (
-        <View style={styles.iosDatePickerWrap}>
-          <DateTimePicker
-            value={selectedDate}
-            mode="date"
-            display="inline"
-            onChange={handleDateChange}
-          />
-        </View>
-      ) : null}
-
-      <AscentStylePicker value={style} onChange={setStyle} />
-
-      <Text style={styles.label}>Kategorie</Text>
-      <View style={styles.categoryRow}>
-        {ASCENT_CATEGORIES.map((item) => {
-          const active = category === item.value;
-          return (
-            <TouchableOpacity
-              key={item.value || 'uncategorized'}
-              style={[styles.categoryChip, active && styles.categoryChipActive]}
-              onPress={() => setCategory(item.value)}
-            >
-              <Text style={[styles.categoryChipText, active && styles.categoryChipTextActive]}>
-                {item.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      <View style={styles.switchRow}>
-        <Text style={styles.label}>Slezeno</Text>
-        <Switch
-          value={success}
-          onValueChange={setSuccess}
-          trackColor={{ false: colors.border, true: colors.primary }}
-          thumbColor={success ? colors.textOnDark : colors.surface}
-        />
-        <View style={styles.switchTextRow}>
-          <Icon
-            name={success ? 'check' : 'sync'}
-            size={14}
-            color={success ? colors.success : colors.textMuted}
-          />
-          <Text style={styles.switchText}>{success ? 'Slezeno' : 'Pokus'}</Text>
-        </View>
-      </View>
-
-      <Text style={styles.label}>Poznámky</Text>
-      <TextInput
-        style={[styles.input, styles.textArea]}
-        value={notes}
-        onChangeText={setNotes}
-        placeholder="Jak to šlo? Klíčové momenty, podmínky..."
-        placeholderTextColor={colors.textMuted}
-        multiline
-        numberOfLines={4}
-        textAlignVertical="top"
-      />
-
-      <TouchableOpacity
-        style={[styles.saveButton, saving && styles.saveButtonDisabled]}
-        onPress={handleSave}
-        disabled={saving}
-      >
-        <Text style={styles.saveButtonText}>
-          {saving ? 'Ukládám...' : isEditing ? 'Uložit změny' : 'Zaznamenat výstup'}
-        </Text>
-      </TouchableOpacity>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
+  scroll: { flex: 1 },
   content: { padding: 16, paddingBottom: 40 },
   routeInfo: {
     backgroundColor: colors.surfaceMuted, borderRadius: 10, padding: 12, marginBottom: 16, borderWidth: 1, borderColor: colors.border,
@@ -308,12 +354,6 @@ function createStyles(colors: AppColors) {
     fontSize: 16,
     fontWeight: '700',
     color: colors.text,
-  },
-  dateButtonMeta: {
-    marginTop: 4,
-    fontSize: 12,
-    color: colors.primaryDark,
-    fontFamily: 'monospace',
   },
   iosDatePickerWrap: {
     backgroundColor: colors.surface,

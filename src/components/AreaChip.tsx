@@ -3,6 +3,7 @@ import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Area, ROUTE_TYPE_OPTIONS } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { spacing } from '../theme/tokens';
+import { formatRouteCount } from '../utils/plural';
 import { Icon } from './Icon';
 
 interface Props {
@@ -16,7 +17,7 @@ export function AreaChip({ area, routeCount, onPress, onToggleFavorite }: Props)
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const typeOption = ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type);
-  const meta = [typeOption?.label, `${routeCount} cest`].filter(Boolean).join(' • ');
+  const meta = [typeOption?.label, formatRouteCount(routeCount)].filter(Boolean).join(' • ');
 
   return (
     <View style={styles.card}>

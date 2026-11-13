@@ -1,10 +1,11 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, Switch, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Switch } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { NotificationPreferences } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { Screen, SectionHint, SectionLabel } from '../components/Screen';
+import { SkeletonRowList } from '../components/Skeleton';
 import { useToast } from '../ui/toast';
 import {
   fetchNotificationPreferences,
@@ -145,10 +146,9 @@ export function NotificationPreferencesScreen() {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" />
-        <Text style={styles.loadingText}>Načítám nastavení...</Text>
-      </View>
+      <Screen>
+        <SkeletonRowList rows={5} />
+      </Screen>
     );
   }
 
@@ -211,17 +211,6 @@ export function NotificationPreferencesScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    loadingContainer: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.md,
-      backgroundColor: colors.background,
-    },
-    loadingText: {
-      ...typography.caption,
-      color: colors.textMuted,
-    },
     group: {
       backgroundColor: colors.surface,
       borderRadius: radius.card,

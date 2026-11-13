@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View, ViewStyle, DimensionValue } from 'react-native';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { radius, spacing } from '../theme/tokens';
 
 interface SkeletonProps {
   width?: DimensionValue;
@@ -117,6 +118,83 @@ export function SkeletonCatalogList() {
   );
 }
 
+/**
+ * Obal, který čtečce obrazovky řekne, že se obsah načítá. Samotné kostry jsou
+ * jen obarvené plochy, které by jinak ohlásila jako prázdné uzly.
+ */
+function LoadingRegion({ children }: { children: React.ReactNode }) {
+  return (
+    <View accessible accessibilityLabel="Načítám obsah" accessibilityState={{ busy: true }}>
+      {children}
+    </View>
+  );
+}
+
+/** Kostra seznamu řádků (ikona + dva texty). Pro rozcestníky a seznamy. */
+export function SkeletonRowList({ rows = 4 }: { rows?: number }) {
+  const styles = useThemedStyles(createStyles);
+
+  return (
+    <LoadingRegion>
+      <View style={styles.rowList}>
+        {Array.from({ length: rows }).map((_, index) => (
+          <View key={index} style={styles.row}>
+            <Skeleton width={40} height={40} borderRadius={radius.control} />
+            <View style={styles.rowCopy}>
+              <Skeleton width="60%" height={15} borderRadius={8} />
+              <Skeleton width="85%" height={12} borderRadius={6} style={{ marginTop: spacing.sm }} />
+            </View>
+          </View>
+        ))}
+      </View>
+    </LoadingRegion>
+  );
+}
+
+/** Kostra formuláře: popisek + pole, dole tlačítko. */
+export function SkeletonForm({ fields = 5 }: { fields?: number }) {
+  const styles = useThemedStyles(createStyles);
+
+  return (
+    <LoadingRegion>
+      <View style={styles.form}>
+        {Array.from({ length: fields }).map((_, index) => (
+          <View key={index} style={styles.formField}>
+            <Skeleton width="35%" height={12} borderRadius={6} />
+            <Skeleton
+              width="100%"
+              height={46}
+              borderRadius={radius.control}
+              style={{ marginTop: spacing.sm }}
+            />
+          </View>
+        ))}
+        <Skeleton width="100%" height={52} borderRadius={radius.control} />
+      </View>
+    </LoadingRegion>
+  );
+}
+
+/** Kostra detailu: fotka, nadpis, pár odstavců. */
+export function SkeletonDetail() {
+  const styles = useThemedStyles(createStyles);
+
+  return (
+    <LoadingRegion>
+      <View style={styles.detail}>
+        <Skeleton width="100%" height={180} borderRadius={radius.card} />
+        <Skeleton width="70%" height={24} borderRadius={12} />
+        <Skeleton width="40%" height={14} borderRadius={7} />
+        <View style={styles.detailBlock}>
+          <Skeleton width="100%" height={14} borderRadius={7} />
+          <Skeleton width="92%" height={14} borderRadius={7} />
+          <Skeleton width="60%" height={14} borderRadius={7} />
+        </View>
+      </View>
+    </LoadingRegion>
+  );
+}
+
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
     skeleton: {
@@ -167,6 +245,35 @@ function createStyles(colors: AppColors) {
     statsRow: {
       flexDirection: 'row',
       gap: 10,
+    },
+    rowList: {
+      gap: spacing.md,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      backgroundColor: colors.surface,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: spacing.lg,
+    },
+    rowCopy: {
+      flex: 1,
+    },
+    form: {
+      gap: spacing.lg,
+    },
+    formField: {
+      gap: spacing.xs,
+    },
+    detail: {
+      gap: spacing.md,
+    },
+    detailBlock: {
+      gap: spacing.sm,
+      marginTop: spacing.sm,
     },
   });
 }

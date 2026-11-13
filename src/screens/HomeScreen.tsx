@@ -24,6 +24,7 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { elevation, radius, spacing, typography } from '../theme/tokens';
 import { formatStoredDate } from '../utils/date';
+import { formatRouteCount } from '../utils/plural';
 import {
   DEFAULT_ROUTE_FILTER,
   DEFAULT_ROUTE_SORT,
@@ -211,12 +212,16 @@ export function HomeScreen() {
               style={styles.sectionHeader}
               onPress={() => toggleSection(sectionKey)}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: !collapsed }}
+              accessibilityLabel={`${section.title}, ${formatRouteCount(section.totalCount)}`}
+              accessibilityHint={collapsed ? 'Rozbalí seznam cest' : 'Sbalí seznam cest'}
             >
               <View style={styles.sectionHeaderCopy}>
                 <Text style={styles.sectionTitle} numberOfLines={1}>
                   {section.title}
                 </Text>
-                <Text style={styles.sectionMeta}>{section.totalCount} cest</Text>
+                <Text style={styles.sectionMeta}>{formatRouteCount(section.totalCount)}</Text>
               </View>
               <Icon
                 name="chevron"
@@ -305,6 +310,8 @@ export function HomeScreen() {
         style={styles.fab}
         onPress={() => navigation.navigate('AddRoute')}
         activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel="Přidat cestu"
       >
         <Icon name="plus" size={24} color={colors.textOnDark} />
       </TouchableOpacity>

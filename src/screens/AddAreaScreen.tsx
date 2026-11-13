@@ -15,11 +15,13 @@ import type { RouteProp } from '@react-navigation/native';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { MapLocationPicker } from '../components/MapLocationPicker';
 import { RouteTypePicker } from '../components/RouteTypePicker';
+import { SkeletonForm } from '../components/Skeleton';
 import { deleteArea, getAreaById, insertArea, updateArea } from '../database/areaRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { Icon } from '../components/Icon';
 import type { RouteType } from '../types';
+import { useDirtyTracker, useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 
 export function AddAreaScreen() {
   const { colors } = useAppTheme();
@@ -38,6 +40,17 @@ export function AddAreaScreen() {
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [mapInteracting, setMapInteracting] = useState(false);
+
+  const dirty = useDirtyTracker(
+    { name, type, favorite, previewUri, latitude, longitude },
+    loaded
+  );
+  const { markSaved } = useUnsavedChangesGuard({
+    dirty,
+    message: isEditing
+      ? 'Oblast má neuložené úpravy. Když teď odejdete, změny se neuloží.'
+      : 'Rozdělaná oblast se neuloží. Opravdu chcete odejít?',
+  });
 
   useEffect(() => {
     if (!areaId) {
@@ -103,6 +116,7 @@ export function AddAreaScreen() {
           longitude,
         });
       }
+      markSaved();
       navigation.goBack();
     } catch (error) {
       Alert.alert('Chyba', `Nepodařilo se uložit oblast: ${error}`);
@@ -127,6 +141,7 @@ export function AddAreaScreen() {
           onPress: async () => {
             try {
               await deleteArea(areaId);
+              markSaved();
               navigation.goBack();
             } catch (error) {
               Alert.alert('Chyba', `Nepodařilo se smazat oblast: ${error}`);
@@ -139,8 +154,8 @@ export function AddAreaScreen() {
 
   if (!loaded) {
     return (
-      <View style={styles.loading}>
-        <Text style={styles.loadingText}>Načítání oblasti...</Text>
+      <View style={[styles.container, styles.scrollContent]}>
+        <SkeletonForm fields={4} />
       </View>
     );
   }
@@ -223,8 +238,6 @@ function createStyles(colors: AppColors) {
   container: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
   scrollContent: { padding: 18, paddingBottom: 48 },
-  loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  loadingText: { fontSize: 16, color: colors.textMuted, fontWeight: '500' },
   sectionTitle: {
     fontSize: 17,
     fontWeight: '800',

@@ -6,7 +6,7 @@ import { radius, spacing, typography } from '../theme/tokens';
 import { BottomSheet } from './BottomSheet';
 import { SegmentedControl } from './Chip';
 import { Icon } from './Icon';
-import { formatRouteCount } from '../utils/routeFilters';
+import { formatRouteCountAccusative } from '../utils/plural';
 
 const GRADE_SYSTEM_OPTIONS: GradeSystem[] = ['French', 'Česká', 'UIAA', 'V-scale'];
 
@@ -83,7 +83,7 @@ export function CatalogFilterSheet({
       ? 'Zobrazit výsledky'
       : resultCount === 0
         ? 'Žádná cesta neodpovídá'
-        : `Zobrazit ${formatRouteCount(resultCount)}`;
+        : `Zobrazit ${formatRouteCountAccusative(resultCount)}`;
 
   return (
     <BottomSheet

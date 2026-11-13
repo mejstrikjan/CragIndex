@@ -8,7 +8,10 @@ interface AppThemeContextValue {
   colors: AppColors;
   isDark: boolean;
   isReady: boolean;
+  /** Co si uživatel vybral — včetně „podle systému“. */
   themePreference: ThemePreference;
+  /** Co z volby vyšlo. U „podle systému“ aktuální režim zařízení. */
+  resolvedTheme: 'light' | 'dark';
   navigationTheme: NavigationTheme;
   setThemePreference: (theme: ThemePreference) => Promise<void>;
 }
@@ -16,7 +19,8 @@ interface AppThemeContextValue {
 const AppThemeContext = createContext<AppThemeContextValue | null>(null);
 
 export function AppThemeProvider({ children }: { children: React.ReactNode }) {
-  const [themePreference, setThemePreferenceState] = useState<ThemePreference>(() =>
+  const [themePreference, setThemePreferenceState] = useState<ThemePreference>('system');
+  const [systemScheme, setSystemScheme] = useState<'light' | 'dark'>(() =>
     Appearance.getColorScheme() === 'dark' ? 'dark' : 'light'
   );
   const [isReady, setIsReady] = useState(false);
@@ -24,8 +28,18 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     getThemePreference()
       .then(setThemePreferenceState)
-      .catch(() => setThemePreferenceState(Appearance.getColorScheme() === 'dark' ? 'dark' : 'light'))
+      .catch(() => setThemePreferenceState('system'))
       .finally(() => setIsReady(true));
+  }, []);
+
+  // Bez tohohle posluchače aplikace na přepnutí tmavého režimu v systému
+  // nereagovala, dokud se celá nerestartovala.
+  useEffect(() => {
+    const subscription = Appearance.addChangeListener(({ colorScheme }) => {
+      setSystemScheme(colorScheme === 'dark' ? 'dark' : 'light');
+    });
+
+    return () => subscription.remove();
   }, []);
 
   const setThemePreference = useCallback(async (theme: ThemePreference) => {
@@ -33,8 +47,9 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     await saveThemePreference(theme);
   }, []);
 
-  const colors = themePreference === 'dark' ? darkColors : lightColors;
-  const isDark = themePreference === 'dark';
+  const resolvedTheme = themePreference === 'system' ? systemScheme : themePreference;
+  const colors = resolvedTheme === 'dark' ? darkColors : lightColors;
+  const isDark = resolvedTheme === 'dark';
 
   const navigationTheme = useMemo<NavigationTheme>(() => ({
     ...(isDark ? DarkTheme : DefaultTheme),
@@ -55,9 +70,18 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     isDark,
     isReady,
     themePreference,
+    resolvedTheme,
     navigationTheme,
     setThemePreference,
-  }), [colors, isDark, isReady, navigationTheme, setThemePreference, themePreference]);
+  }), [
+    colors,
+    isDark,
+    isReady,
+    navigationTheme,
+    resolvedTheme,
+    setThemePreference,
+    themePreference,
+  ]);
 
   return <AppThemeContext.Provider value={value}>{children}</AppThemeContext.Provider>;
 }
