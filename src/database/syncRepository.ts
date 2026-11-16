@@ -1,4 +1,6 @@
 import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../config/sync';
+import { appVersionHeaders } from '../config/appVersion';
+import { reportUnsupportedAppVersion } from '../services/appVersionGate';
 import { PublicRouteBundle, SyncAccount, SyncConfig, UserProfile } from '../types';
 import { getDatabase } from './database';
 import {
@@ -780,7 +782,13 @@ async function fetchRemoteJson<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response;
 
   try {
-    response = await fetch(url, init);
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        ...appVersionHeaders(),
+        ...(init?.headers as Record<string, string> | undefined),
+      },
+    });
   } catch (error) {
     throw new Error(`Nepodařilo se spojit se sync serverem na ${url}: ${String(error)}`);
   }
@@ -796,6 +804,12 @@ async function fetchRemoteJson<T>(url: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
+    if (response.status === 426) {
+      reportUnsupportedAppVersion({
+        minVersion: typeof payload?.minVersion === 'string' ? payload.minVersion : null,
+        updateUrl: typeof payload?.updateUrl === 'string' ? payload.updateUrl : null,
+      });
+    }
     throw new Error(typeof payload?.message === 'string' ? payload.message : `HTTP ${response.status}`);
   }
 

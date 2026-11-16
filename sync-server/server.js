@@ -39,6 +39,18 @@ const {
   listCatalogRouteComments,
 } = require('./catalog-comments');
 const {
+  createCatalogPhoto,
+  deleteCatalogPhoto,
+  getCatalogPhotoFile,
+  getCatalogPhotoStorageStats,
+  listCatalogPhotos,
+} = require('./catalog-photos');
+const {
+  MIN_APP_VERSION,
+  enforceMinAppVersion,
+  getAppVersionRequirement,
+} = require('./app-version');
+const {
   listCatalogAreas,
   listUserWatchedAreaIds,
   watchCatalogArea,
@@ -126,6 +138,8 @@ const server = http.createServer(async (request, response) => {
 
     const requestUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
     enforceRateLimit(request, requestUrl);
+    // Starý klient se zastaví tady, ještě než se řeší session nebo databáze.
+    enforceMinAppVersion(request, requestUrl);
 
     if (request.method === 'GET' && ADMIN_FILES[requestUrl.pathname]) {
       await sendStaticFile(response, ADMIN_FILES[requestUrl.pathname]);
@@ -236,6 +250,11 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    if (request.method === 'GET' && requestUrl.pathname === '/app-version') {
+      sendJson(response, 200, getAppVersionRequirement());
+      return;
+    }
+
     if (request.method === 'GET' && requestUrl.pathname === '/health') {
       const store = await readStoreSnapshot();
       const accounts = await listAccounts();
@@ -244,6 +263,7 @@ const server = http.createServer(async (request, response) => {
         status: 'ok',
         service: 'climb-local-sync-server',
         storage: 'postgres',
+        minAppVersion: MIN_APP_VERSION,
         schemaVersion: store.schemaVersion,
         lastMutationId: store.lastMutationId,
         totals: buildEntityTotals(store),
@@ -398,6 +418,71 @@ const server = http.createServer(async (request, response) => {
           catalogRouteId: routeId,
           userId: auth.user.userId,
           comment: body.comment,
+        }),
+      });
+      return;
+    }
+
+    // Bajty fotky. Veřejné a bez autorizace, aby se <Image> obešel bez hlaviček;
+    // obsah je immutable, takže se dá cacheovat nadlouho.
+    if (
+      request.method === 'GET' &&
+      requestUrl.pathname.endsWith('/file') &&
+      requestUrl.pathname.startsWith('/catalog/photos/')
+    ) {
+      const photoId = decodeURIComponent(
+        requestUrl.pathname.replace('/catalog/photos/', '').replace('/file', '')
+      );
+      const variant = requestUrl.searchParams.get('variant') === 'thumb' ? 'thumb' : 'full';
+      const file = await getCatalogPhotoFile(photoId, variant);
+      sendBinary(request, response, file);
+      return;
+    }
+
+    if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/catalog/photos/')) {
+      const photoId = decodeURIComponent(requestUrl.pathname.replace('/catalog/photos/', ''));
+      sendJson(response, 200, {
+        result: await deleteCatalogPhoto({
+          photoId,
+          userId: requireUserAuth(userSession).user.userId,
+        }),
+      });
+      return;
+    }
+
+    if (
+      (request.method === 'GET' || request.method === 'POST') &&
+      requestUrl.pathname.endsWith('/photos') &&
+      (requestUrl.pathname.startsWith('/catalog/areas/') ||
+        requestUrl.pathname.startsWith('/catalog/routes/'))
+    ) {
+      const isArea = requestUrl.pathname.startsWith('/catalog/areas/');
+      const targetKind = isArea ? 'area' : 'route';
+      const targetId = decodeURIComponent(
+        requestUrl.pathname
+          .replace(isArea ? '/catalog/areas/' : '/catalog/routes/', '')
+          .replace('/photos', '')
+      );
+
+      if (request.method === 'GET') {
+        sendJson(response, 200, {
+          items: await listCatalogPhotos({ targetKind, targetId }),
+        });
+        return;
+      }
+
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request, { maxBytes: PHOTO_UPLOAD_MAX_BODY_BYTES });
+      sendJson(response, 201, {
+        item: await createCatalogPhoto({
+          targetKind,
+          targetId,
+          userId: auth.user.userId,
+          imageBase64: body.imageBase64,
+          thumbBase64: body.thumbBase64,
+          width: body.width,
+          height: body.height,
+          caption: body.caption,
         }),
       });
       return;
@@ -717,6 +802,28 @@ const server = http.createServer(async (request, response) => {
       assertAdminRole(auth, ['admin', 'editor', 'moderator']);
       sendJson(response, 200, {
         items: await listCatalogRoutes(),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/admin/api/catalog-photos/storage') {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'editor', 'moderator']);
+      sendJson(response, 200, await getCatalogPhotoStorageStats());
+      return;
+    }
+
+    // Moderátor fotku skryje, nemaže ji — stejná logika jako u nahlášených cest.
+    if (request.method === 'DELETE' && requestUrl.pathname.startsWith('/admin/api/catalog-photos/')) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const photoId = decodeURIComponent(requestUrl.pathname.replace('/admin/api/catalog-photos/', ''));
+      sendJson(response, 200, {
+        result: await deleteCatalogPhoto({
+          photoId,
+          admin: auth.user,
+          reason: requestUrl.searchParams.get('reason') || '',
+        }),
       });
       return;
     }
@@ -1043,11 +1150,22 @@ const server = http.createServer(async (request, response) => {
       response.setHeader('WWW-Authenticate', 'Bearer');
     }
     const payload = {
-      error: statusCode >= 500 ? 'Internal Server Error' : 'Bad Request',
+      error:
+        statusCode >= 500
+          ? 'Internal Server Error'
+          : statusCode === 426
+            ? 'Upgrade Required'
+            : 'Bad Request',
       message: error instanceof Error ? error.message : 'Unknown error',
     };
     if (typeof error?.code === 'string') {
       payload.code = error.code;
+    }
+    if (typeof error?.minVersion === 'string') {
+      payload.minVersion = error.minVersion;
+    }
+    if (typeof error?.updateUrl === 'string') {
+      payload.updateUrl = error.updateUrl;
     }
     if (error?.existingItem) {
       payload.existingItem = error.existingItem;
@@ -1099,6 +1217,33 @@ async function sendStaticFile(response, asset) {
   }
 }
 
+/**
+ * Base64 je ~4/3 bajtů, plus popisek a JSON obálka. Limity na jednotlivé
+ * varianty hlídá catalog-photos.js, tohle je jen strop na celé tělo.
+ */
+const PHOTO_UPLOAD_MAX_BODY_BYTES = 1024 * 1024;
+
+/** Odpověď s binárním obsahem, včetně ETag / 304. */
+function sendBinary(request, response, file) {
+  const ifNoneMatch = request.headers['if-none-match'];
+  if (typeof ifNoneMatch === 'string' && ifNoneMatch.split(',').some((tag) => tag.trim() === file.etag)) {
+    response.writeHead(304, {
+      ETag: file.etag,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
+    response.end();
+    return;
+  }
+
+  response.writeHead(200, {
+    'Content-Type': file.contentType,
+    'Content-Length': file.data.byteLength,
+    ETag: file.etag,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+  });
+  response.end(file.data);
+}
+
 function sendJson(response, statusCode, payload) {
   response.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -1126,10 +1271,19 @@ function parseSince(value) {
   return parsed.toISOString();
 }
 
-async function readJsonBody(request) {
+async function readJsonBody(request, { maxBytes = null } = {}) {
   const chunks = [];
+  let receivedBytes = 0;
 
   for await (const chunk of request) {
+    receivedBytes += chunk.length;
+    if (maxBytes !== null && receivedBytes > maxBytes) {
+      // Dřív, než se celé tělo naparsuje do paměti.
+      throw new SyncRequestError(
+        `Tělo požadavku je větší než limit ${Math.round(maxBytes / 1024)} kB.`,
+        413
+      );
+    }
     chunks.push(chunk);
   }
 

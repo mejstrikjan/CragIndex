@@ -379,7 +379,21 @@ async function setMutationSequence(client, value) {
 }
 
 async function getExistingResetTables(client) {
+  // Pořadí je od závislých tabulek k nadřazeným. Chybějící tabulka tu neznamená
+  // jen zapomenutá data — TRUNCATE spadne, jakmile na mazanou tabulku míří cizí
+  // klíč z tabulky, která v seznamu není.
   const resetTables = [
+    'catalog_photos',
+    'catalog_route_report_history',
+    'catalog_route_reports',
+    'catalog_route_comments',
+    'catalog_route_ratings',
+    'catalog_route_versions',
+    'app_user_watched_areas',
+    'watchlist_items',
+    'notification_devices',
+    'notification_preferences',
+    'notifications',
     'pending_catalog_submission_reviews',
     'pending_catalog_submission_revisions',
     'pending_catalog_submissions',

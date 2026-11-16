@@ -479,6 +479,32 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
   );
 
   if (normalizedRequestedId && normalizedRequestedId !== normalized.id) {
+    // Komunitní fotky patří cestě, ne jejímu ID. Při přeznačení je musíme
+    // přesunout na nové ID — jinak by je vzal s sebou kaskádový DELETE níž.
+    // Případné duplikáty (stejný checksum u obou ID) by narazily na unikátní
+    // index, tak ty staré nejdřív zahodíme.
+    await client.query(
+      `
+        DELETE FROM catalog_photos AS stale
+        WHERE stale.catalog_route_id = $1
+          AND EXISTS (
+            SELECT 1
+            FROM catalog_photos AS kept
+            WHERE kept.catalog_route_id = $2
+              AND kept.checksum = stale.checksum
+          )
+      `,
+      [normalizedRequestedId, normalized.id]
+    );
+    await client.query(
+      `
+        UPDATE catalog_photos
+        SET catalog_route_id = $2,
+            updated_at = NOW()
+        WHERE catalog_route_id = $1
+      `,
+      [normalizedRequestedId, normalized.id]
+    );
     await client.query(`DELETE FROM catalog_routes WHERE id = $1`, [normalizedRequestedId]);
   }
 

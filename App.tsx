@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
@@ -12,6 +12,14 @@ import {
   syncPushNotificationsForCurrentUser,
   unregisterStoredPushNotifications,
 } from './src/services/notificationService';
+import {
+  addAppVersionListener,
+  checkAppVersionRequirement,
+  getAppVersionStatus,
+  type AppVersionStatus,
+} from './src/services/appVersionGate';
+import { getSyncAccount } from './src/database/syncRepository';
+import { UpdateRequiredScreen } from './src/screens/UpdateRequiredScreen';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -50,14 +58,53 @@ function AppShell() {
   return (
     <View style={[styles.appRoot, { backgroundColor: colors.background }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <SyncAuthProvider>
-        <ToastProvider>
-          <PushNotificationBridge />
-          <AppNavigator />
-        </ToastProvider>
-      </SyncAuthProvider>
+      <AppVersionGate>
+        <SyncAuthProvider>
+          <ToastProvider>
+            <PushNotificationBridge />
+            <AppNavigator />
+          </ToastProvider>
+        </SyncAuthProvider>
+      </AppVersionGate>
     </View>
   );
+}
+
+/**
+ * Zeď pro verze, které už server nepodporuje.
+ *
+ * Kontrola na startu je jen kvůli UX — ať uživatel vidí, co se děje, místo
+ * chyby u každé akce. Vynucení drží server (426 Upgrade Required), takže se
+ * tudy nedá nic obejít. Když server neodpoví, aplikace běží dál: je to
+ * offline-first appka a nedostupný server nesmí znamenat zamčenou appku.
+ */
+function AppVersionGate({ children }: { children: React.ReactNode }) {
+  const [status, setStatus] = useState<AppVersionStatus>(getAppVersionStatus);
+
+  useEffect(() => {
+    const unsubscribe = addAppVersionListener(setStatus);
+
+    const check = async () => {
+      try {
+        const account = await getSyncAccount();
+        await checkAppVersionRequirement(account.config.server_url);
+      } catch (error) {
+        console.warn(
+          '[app-version] check failed:',
+          error instanceof Error ? error.message : 'unknown error'
+        );
+      }
+    };
+
+    void check();
+    return unsubscribe;
+  }, []);
+
+  if (!status.supported) {
+    return <UpdateRequiredScreen status={status} />;
+  }
+
+  return <>{children}</>;
 }
 
 function PushNotificationBridge() {

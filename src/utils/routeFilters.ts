@@ -1,4 +1,5 @@
 import {
+  AscentFilter,
   DateAddedPreset,
   FilterState,
   GradeSystem,
@@ -19,6 +20,7 @@ export const DEFAULT_ROUTE_FILTER: FilterState = {
   minRating: 0,
   statuses: [],
   favoritesOnly: false,
+  ascentState: 'all',
   dateAddedPreset: 'any',
   dateAddedFrom: '',
   dateAddedTo: '',
@@ -32,6 +34,29 @@ export const DATE_ADDED_PRESETS: Array<{ value: DateAddedPreset; label: string }
   { value: 'thisYear', label: 'Letos' },
   { value: 'custom', label: 'Vlastní' },
 ];
+
+export const ASCENT_FILTER_OPTIONS: Array<{ value: AscentFilter; label: string }> = [
+  { value: 'all', label: 'Vše' },
+  { value: 'unclimbed', label: 'Nevylezené' },
+  { value: 'climbed', label: 'Vylezené' },
+];
+
+/**
+ * Filtr vylezenosti z FilterState, tolerantně.
+ *
+ * Stejně jako u `resolveDateAddedRange`: filtr poskládaný jinde než z
+ * `DEFAULT_ROUTE_FILTER` pole nemusí mít vůbec, a to nemá shodit dotaz.
+ */
+export function resolveAscentFilter(filter: FilterState): AscentFilter {
+  return filter.ascentState === 'unclimbed' || filter.ascentState === 'climbed'
+    ? filter.ascentState
+    : 'all';
+}
+
+/** Popisek filtru vylezenosti pro štítek v liště. */
+export function describeAscentFilter(value: AscentFilter): string {
+  return ASCENT_FILTER_OPTIONS.find((option) => option.value === value)?.label ?? 'Vše';
+}
 
 export const DEFAULT_ROUTE_SORT: SortState = {
   field: 'updated_at',
@@ -56,6 +81,7 @@ export function countActiveRouteFilters(filter: FilterState): number {
     (filter.minRating > 0 ? 1 : 0) +
     (filter.gradeMin || filter.gradeMax ? 1 : 0) +
     (filter.favoritesOnly ? 1 : 0) +
+    (resolveAscentFilter(filter) !== 'all' ? 1 : 0) +
     (isDateAddedActive(filter) ? 1 : 0)
   );
 }
@@ -224,6 +250,15 @@ export function buildRouteFilterChips(filter: FilterState): RouteFilterChip[] {
       key: 'favorites',
       label: 'Oblíbené',
       clear: (current) => ({ ...current, favoritesOnly: false }),
+    });
+  }
+
+  const ascentState = resolveAscentFilter(filter);
+  if (ascentState !== 'all') {
+    chips.push({
+      key: 'ascentState',
+      label: describeAscentFilter(ascentState),
+      clear: (current) => ({ ...current, ascentState: 'all' }),
     });
   }
 

@@ -26,6 +26,7 @@ import { Button } from '../components/Button';
 import { Chip, ChipRow } from '../components/Chip';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { StarRating } from '../components/StarRating';
+import { PhotoGallery } from '../components/PhotoGallery';
 import { useToast } from '../ui/toast';
 import {
   buildCatalogVersionActorLabel,
@@ -444,6 +445,8 @@ export function CatalogRouteDetailScreen() {
           })}
         </View>
       )}
+
+      <PhotoGallery targetKind="route" targetId={bundle.id} label="Fotky cesty" />
 
       <SectionLabel>Komentáře</SectionLabel>
       {commentsLoading ? (

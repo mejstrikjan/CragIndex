@@ -154,8 +154,12 @@ export function MapyWebView({
         width: 54px;
         height: 54px;
         border-radius: 27px;
-        border: 3px solid #ffffff;
-        background: linear-gradient(180deg, ${colors.primarySoft} 0%, ${colors.accent} 100%);
+        border: 3px solid ${colors.surface};
+        /* Jednolitý tón, ne přechod do oranžové. S fotkou ho překryje img, bez
+           fotky zůstane stejný podklad jako u dlaždic oblastí v appce. Vlastní
+           barvu (vnitřní stěny) dává inline style, který tohle přebije. */
+        background: ${colors.primarySoft};
+        color: ${colors.primary};
         box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
         overflow: hidden;
         display: flex;

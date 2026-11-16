@@ -7,7 +7,6 @@ import {
   TextInput,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
   RefreshControl,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -22,8 +21,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
-import { elevation, radius, spacing, typography } from '../theme/tokens';
-import { formatStoredDate } from '../utils/date';
+import { elevation, spacing, typography } from '../theme/tokens';
 import { formatRouteCount } from '../utils/plural';
 import {
   DEFAULT_ROUTE_FILTER,
@@ -31,6 +29,7 @@ import {
   buildRouteFilterChips,
   countActiveRouteFilters,
   describeRouteSort,
+  resolveAscentFilter,
 } from '../utils/routeFilters';
 
 type RouteSection = {
@@ -43,9 +42,10 @@ type RouteSection = {
 /**
  * Seznam vlastních cest seskupený podle oblastí.
  *
- * Rework: hledání a filtry jsou v jednom kompaktním pásu (filtry se otevírají
- * v bottom sheetu místo trvale rozbaleného panelu) a pás "Naposledy lezené"
- * se zobrazí jen když opravdu něco má.
+ * Hledání a filtry jsou v jednom kompaktním pásu (filtry se otevírají v bottom
+ * sheetu místo trvale rozbaleného panelu), doplněném přepínači „Skrýt
+ * vylezené“ a „Jen oblíbené“ na jedno klepnutí. Nad seznamem schválně nic
+ * dalšího není — obrazovka je seznam cest, ne rozcestník.
  */
 export function HomeScreen() {
   const { colors } = useAppTheme();
@@ -82,15 +82,6 @@ export function HomeScreen() {
     setCollapsedSections((current) => ({ ...current, [sectionKey]: !current[sectionKey] }));
   }, []);
 
-  const recentRoutes = useMemo(
-    () =>
-      [...routes]
-        .filter((route) => route.last_ascent_date)
-        .sort((left, right) => (right.last_ascent_date ?? '').localeCompare(left.last_ascent_date ?? ''))
-        .slice(0, 8),
-    [routes]
-  );
-
   const sections = useMemo(
     () => buildSections(routes, areaNames, collapsedSections),
     [routes, areaNames, collapsedSections]
@@ -98,12 +89,27 @@ export function HomeScreen() {
 
   const activeFilterCount = useMemo(() => countActiveRouteFilters(filter), [filter]);
 
-  const filterChips = useMemo(() => {
-    const chips = buildRouteFilterChips(filter).map((chip) => ({
-      key: chip.key,
-      label: chip.label,
-      onRemove: () => setFilter((current) => chip.clear(current)),
+  const hideClimbed = resolveAscentFilter(filter) === 'unclimbed';
+
+  const handleToggleHideClimbed = useCallback(() => {
+    setFilter((current) => ({
+      ...current,
+      ascentState: resolveAscentFilter(current) === 'unclimbed' ? 'all' : 'unclimbed',
     }));
+  }, []);
+
+  const filterChips = useMemo(() => {
+    const chips = buildRouteFilterChips(filter)
+      // Co má svůj přepínač v liště, nedubluje se ještě jako štítek. Platí to
+      // ale jen pro stav, který ten přepínač umí ukázat — „Vylezené“ se
+      // zapíná jen v panelu, takže štítek je jediné, co na něj upozorní.
+      .filter((chip) => !(chip.key === 'ascentState' && hideClimbed))
+      .filter((chip) => chip.key !== 'favorites')
+      .map((chip) => ({
+        key: chip.key,
+        label: chip.label,
+        onRemove: () => setFilter((current) => chip.clear(current)),
+      }));
 
     // Řazení se dá z lišty vrátit na výchozí, ale nepočítá se do filtrů.
     const sortIsDefault =
@@ -117,7 +123,7 @@ export function HomeScreen() {
     }
 
     return chips;
-  }, [filter, sort]);
+  }, [filter, hideClimbed, sort]);
 
   const handleToggleFavorite = useCallback(
     async (route: ClimbingRoute) => {
@@ -196,6 +202,23 @@ export function HomeScreen() {
         }}
         activeCount={activeFilterCount}
         onOpenFilters={handleOpenFilters}
+        toggles={[
+          {
+            key: 'hideClimbed',
+            label: 'Skrýt vylezené',
+            icon: 'check',
+            active: hideClimbed,
+            onToggle: handleToggleHideClimbed,
+          },
+          {
+            key: 'favoritesOnly',
+            label: 'Jen oblíbené',
+            icon: 'star',
+            active: filter.favoritesOnly,
+            onToggle: () =>
+              setFilter((current) => ({ ...current, favoritesOnly: !current.favoritesOnly })),
+          },
+        ]}
         chips={filterChips}
         onClearAll={handleResetFilters}
       />
@@ -240,40 +263,6 @@ export function HomeScreen() {
             onToggleFavorite={() => handleToggleFavorite(item)}
           />
         )}
-        ListHeaderComponent={
-          recentRoutes.length > 0 ? (
-            <View style={styles.recentPanel}>
-              <Text style={styles.recentTitle}>Naposledy lezené</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.recentList}
-              >
-                {recentRoutes.map((route) => (
-                  <TouchableOpacity
-                    key={route.id}
-                    style={styles.recentCard}
-                    onPress={() => navigation.navigate('RouteDetail', { routeId: route.id })}
-                    activeOpacity={0.75}
-                  >
-                    <View style={styles.recentCardHeader}>
-                      <Text style={styles.recentCardName} numberOfLines={1}>
-                        {route.name}
-                      </Text>
-                      <Text style={styles.recentCardGrade}>{route.grade || '?'}</Text>
-                    </View>
-                    <Text style={styles.recentCardArea} numberOfLines={1}>
-                      {route.area_id ? areaNames[route.area_id] ?? 'Neznámá oblast' : 'Bez oblasti'}
-                    </Text>
-                    <Text style={styles.recentCardDate}>
-                      {route.last_ascent_date ? formatStoredDate(route.last_ascent_date) : 'nedávno'}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-          ) : null
-        }
         ListEmptyComponent={
           <EmptyState
             icon="routes"
@@ -340,55 +329,6 @@ function createStyles(colors: AppColors) {
     },
     emptyList: {
       flexGrow: 1,
-    },
-    recentPanel: {
-      paddingTop: spacing.lg,
-      paddingBottom: spacing.sm,
-    },
-    recentTitle: {
-      ...typography.overline,
-      color: colors.textMuted,
-      textTransform: 'uppercase',
-      marginHorizontal: spacing.lg,
-      marginBottom: spacing.md,
-    },
-    recentList: {
-      paddingHorizontal: spacing.lg,
-      gap: spacing.md,
-    },
-    recentCard: {
-      width: 180,
-      padding: spacing.md,
-      borderRadius: radius.control,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    recentCardHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    recentCardName: {
-      ...typography.rowTitle,
-      color: colors.text,
-      flex: 1,
-    },
-    recentCardGrade: {
-      ...typography.caption,
-      fontWeight: '800',
-      color: colors.primary,
-    },
-    recentCardArea: {
-      ...typography.caption,
-      color: colors.textMuted,
-      marginTop: spacing.xs,
-    },
-    recentCardDate: {
-      fontSize: 11,
-      color: colors.textMuted,
-      marginTop: spacing.sm,
     },
     sectionHeader: {
       flexDirection: 'row',

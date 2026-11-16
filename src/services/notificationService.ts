@@ -15,6 +15,7 @@ import {
   saveStoredPushToken,
 } from '../database/preferencesRepository';
 import { normalizeServerUrl } from '../config/sync';
+import { appVersionHeaders } from '../config/appVersion';
 
 interface NotificationsResponse {
   items: Notification[];
@@ -57,6 +58,7 @@ async function getAuthHeaders(): Promise<HeadersInit> {
     throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
   }
   return {
+    ...appVersionHeaders(),
     Authorization: `Bearer ${account.config.auth_token}`,
     'Content-Type': 'application/json',
   };

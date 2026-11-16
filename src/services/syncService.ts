@@ -4,6 +4,8 @@ import {
   PublicCatalogAreaSummary,
   PublicRouteBundle,
   PublicRouteComment,
+  CatalogPhoto,
+  CatalogPhotoTargetKind,
   PublicRouteReport,
   PublicRouteReportReasonCode,
   RouteType,
@@ -19,6 +21,8 @@ import {
   updateSyncCursor,
 } from '../database/syncRepository';
 import { normalizeServerUrl } from '../config/sync';
+import { appVersionHeaders } from '../config/appVersion';
+import { reportUnsupportedAppVersion } from './appVersionGate';
 import { getAllRoutes, getRouteById, setRoutePublishedState } from '../database/routeRepository';
 import { getAreaById } from '../database/areaRepository';
 import { getCragById } from '../database/cragRepository';
@@ -53,6 +57,14 @@ interface CatalogWatchAreasResponse {
 
 interface CatalogRouteRatingResponse {
   item: PublicRouteBundle;
+}
+
+interface CatalogPhotosResponse {
+  items: CatalogPhoto[];
+}
+
+interface CatalogPhotoResponse {
+  item: CatalogPhoto;
 }
 
 interface CatalogRouteCommentsResponse {
@@ -176,6 +188,29 @@ export class DuplicateCatalogCandidateError extends Error {
     this.existingItem = existingItem;
     this.duplicateMatch = duplicateMatch;
   }
+}
+
+/** Vytáhne z odmítnuté odpovědi minimální verzi a odkaz na aktualizaci. */
+function readAppVersionRejection(payload: unknown): {
+  minVersion: string | null;
+  updateUrl: string | null;
+} {
+  const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+  return {
+    minVersion: typeof record.minVersion === 'string' ? record.minVersion : null,
+    updateUrl: typeof record.updateUrl === 'string' ? record.updateUrl : null,
+  };
+}
+
+/** Přidá k requestu hlavičku s verzí aplikace, ať už headers přišly jakkoli. */
+function withAppVersionHeader(init?: RequestInit): RequestInit {
+  return {
+    ...init,
+    headers: {
+      ...appVersionHeaders(),
+      ...(init?.headers as Record<string, string> | undefined),
+    },
+  };
 }
 
 class SyncRequestError extends Error {
@@ -751,11 +786,121 @@ function keepRemoteUri(value: string | null | undefined): string | null {
   return typeof value === 'string' && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
 }
 
+/**
+ * Komunitní fotky k oblastem a cestám.
+ *
+ * Bajty se nepřenáší v JSONu zpátky — výpis vrací jen metadata a klient si
+ * obrázky natáhne přes `buildCatalogPhotoUri()`. Tím se dá nechat cachování
+ * na `<Image>` a HTTP vrstvě místo toho, aby se base64 vozilo do paměti.
+ */
+function photosEndpoint(serverUrl: string, targetKind: CatalogPhotoTargetKind, targetId: string): string {
+  const segment = targetKind === 'area' ? 'areas' : 'routes';
+  return `${serverUrl}/catalog/${segment}/${encodeURIComponent(targetId)}/photos`;
+}
+
+export async function fetchCatalogPhotos(
+  targetKind: CatalogPhotoTargetKind,
+  targetId: string
+): Promise<CatalogPhoto[]> {
+  if (!targetId.trim()) {
+    return [];
+  }
+
+  const account = await getSyncAccount();
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogPhotosResponse>(
+    photosEndpoint(serverUrl, targetKind, targetId)
+  );
+  return Array.isArray(response.items) ? response.items : [];
+}
+
+export async function uploadCatalogPhoto(
+  targetKind: CatalogPhotoTargetKind,
+  targetId: string,
+  photo: { imageBase64: string; thumbBase64: string; width: number; height: number },
+  caption = ''
+): Promise<CatalogPhoto> {
+  if (!targetId.trim()) {
+    throw new Error('Chybí ID oblasti nebo cesty.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogPhotoResponse>(
+    photosEndpoint(serverUrl, targetKind, targetId),
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+      body: JSON.stringify({
+        imageBase64: photo.imageBase64,
+        thumbBase64: photo.thumbBase64,
+        width: photo.width,
+        height: photo.height,
+        caption,
+      }),
+    }
+  );
+
+  if (!response.item) {
+    throw new Error('Server nevrátil nahranou fotku.');
+  }
+
+  return response.item;
+}
+
+export async function deleteCatalogPhoto(photoId: string): Promise<void> {
+  if (!photoId.trim()) {
+    throw new Error('Chybí ID fotky.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  await fetchJson<{ result?: unknown }>(
+    `${serverUrl}/catalog/photos/${encodeURIComponent(photoId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+    }
+  );
+}
+
+/** Základ URL pro fotky. Drží se stejné adresy jako zbytek sync API. */
+export async function resolveCatalogPhotoBaseUrl(): Promise<string> {
+  const account = await getSyncAccount();
+  return normalizeServerUrl(account.config.server_url);
+}
+
+/**
+ * URL bajtů fotky. Endpoint je veřejný a odpověď `immutable`, takže se dá
+ * strčit přímo do `<Image source>` a nechat ji nacachovat.
+ */
+export function buildCatalogPhotoUri(
+  baseUrl: string,
+  photoId: string,
+  variant: 'thumb' | 'full' = 'full'
+): string {
+  const query = variant === 'thumb' ? '?variant=thumb' : '';
+  return `${normalizeServerUrl(baseUrl)}/catalog/photos/${encodeURIComponent(photoId)}/file${query}`;
+}
+
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response;
 
   try {
-    response = await fetch(url, init);
+    response = await fetch(url, withAppVersionHeader(init));
   } catch (error) {
     throw new Error(`Nepodařilo se spojit se sync serverem na ${url}: ${String(error)}`);
   }
@@ -776,6 +921,12 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
       parsed && typeof parsed === 'object' && 'message' in parsed && typeof parsed.message === 'string'
         ? parsed.message
         : `HTTP ${response.status}`;
+    if (response.status === 426) {
+      // Server nás odmítl jako starou verzi. Ať to ví i zbytek aplikace,
+      // jinak by uživatel viděl jen nicneříkající chybu u každé akce.
+      reportUnsupportedAppVersion(readAppVersionRejection(parsed));
+      throw new SyncRequestError(message, response.status, parsed);
+    }
     if (response.status === 401) {
       throw new SyncRequestError(
         'Přihlášení už neplatí. Přihlaste se prosím v profilu znovu.',

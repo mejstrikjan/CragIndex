@@ -22,6 +22,7 @@ import { AddAreaScreen } from '../screens/AddAreaScreen';
 import { RouteCatalogScreen } from '../screens/RouteCatalogScreen';
 import { CatalogRouteDetailScreen } from '../screens/CatalogRouteDetailScreen';
 import { CatalogAreasScreen } from '../screens/CatalogAreasScreen';
+import { CatalogAreaDetailScreen } from '../screens/CatalogAreaDetailScreen';
 import { AuthScreen } from '../screens/AuthScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { NotificationPreferencesScreen } from '../screens/NotificationPreferencesScreen';
@@ -44,6 +45,7 @@ export type RootStackParamList = {
   AddAscent: { routeId: string; ascentId?: string };
   CatalogRouteDetail: { bundle: PublicRouteBundle; downloaded: boolean };
   CatalogAreas: { areas: PublicCatalogAreaSummary[]; watchedAreaIds: string[] };
+  CatalogAreaDetail: { area: PublicCatalogAreaSummary; watched: boolean };
   Notifications: undefined;
   NotificationPreferences: undefined;
   Watchlist: undefined;
@@ -185,6 +187,11 @@ export function AppNavigator() {
               name="CatalogRouteDetail"
               component={CatalogRouteDetailScreen}
               options={{ title: 'Veřejná cesta' }}
+            />
+            <Stack.Screen
+              name="CatalogAreaDetail"
+              component={CatalogAreaDetailScreen}
+              options={{ title: 'Detail oblasti' }}
             />
             <Stack.Screen
               name="CatalogAreas"

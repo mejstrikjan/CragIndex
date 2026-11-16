@@ -3,13 +3,26 @@ import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { Chip } from './Chip';
-import { Icon } from './Icon';
+import { Icon, IconName } from './Icon';
 
 /** Odebíratelný štítek v liště. */
 export interface FilterBarChip {
   key: string;
   label: string;
   onRemove: () => void;
+}
+
+/**
+ * Přepínač na jedno klepnutí přímo v liště, bez otevírání panelu filtrů.
+ * Je pro ty podmínky, které se zapínají a vypínají pořád — u seznamu cest
+ * „Skrýt vylezené“.
+ */
+export interface FilterBarToggle {
+  key: string;
+  label: string;
+  icon?: IconName;
+  active: boolean;
+  onToggle: () => void;
 }
 
 interface FilterBarProps {
@@ -23,6 +36,8 @@ interface FilterBarProps {
   /** Počet aktivních filtrů na odznaku tlačítka. */
   activeCount: number;
   onOpenFilters: () => void;
+  /** Přepínače na jedno klepnutí, nad pásem štítků. */
+  toggles?: FilterBarToggle[];
   /** Aktivní filtry jako štítky s křížkem. */
   chips: FilterBarChip[];
   onClearAll?: () => void;
@@ -42,6 +57,7 @@ export function FilterBar({
   search,
   activeCount,
   onOpenFilters,
+  toggles,
   chips,
   onClearAll,
   statusText,
@@ -49,6 +65,7 @@ export function FilterBar({
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const hasChips = chips.length > 0;
+  const hasToggles = Boolean(toggles && toggles.length > 0);
 
   return (
     <View style={styles.container}>
@@ -111,6 +128,33 @@ export function FilterBar({
           ) : null}
         </TouchableOpacity>
       </View>
+
+      {hasToggles ? (
+        <View style={styles.toggleRow}>
+          {toggles!.map((toggle) => (
+            <TouchableOpacity
+              key={toggle.key}
+              style={[styles.toggle, toggle.active && styles.toggleActive]}
+              onPress={toggle.onToggle}
+              activeOpacity={0.8}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: toggle.active }}
+              accessibilityLabel={toggle.label}
+            >
+              {toggle.icon ? (
+                <Icon
+                  name={toggle.icon}
+                  size={14}
+                  color={toggle.active ? colors.textOnDark : colors.textMuted}
+                />
+              ) : null}
+              <Text style={[styles.toggleText, toggle.active && styles.toggleTextActive]}>
+                {toggle.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : null}
 
       {hasChips ? (
         <ScrollView
@@ -212,6 +256,36 @@ function createStyles(colors: AppColors) {
       fontSize: 11,
       fontWeight: '800',
       color: colors.primary,
+    },
+    toggleRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+    },
+    toggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    toggleActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    toggleText: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.textMuted,
+    },
+    toggleTextActive: {
+      color: colors.textOnDark,
     },
     chipRow: {
       flexDirection: 'row',

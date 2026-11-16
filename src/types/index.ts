@@ -259,6 +259,31 @@ export interface PublicRouteComment {
   verifiedAt: string | null;
 }
 
+export type CatalogPhotoTargetKind = 'area' | 'route';
+
+/** Komunitní fotka u oblasti nebo cesty. Bajty se tahají zvlášť přes URL. */
+export interface CatalogPhoto {
+  id: string;
+  targetKind: CatalogPhotoTargetKind;
+  catalogAreaId: string | null;
+  catalogRouteId: string | null;
+  userId: string;
+  username: string;
+  caption: string;
+  contentType: string;
+  width: number;
+  height: number;
+  /** Velikost detailní varianty v bajtech. */
+  byteSize: number;
+  /** Velikost náhledu v bajtech. */
+  thumbByteSize: number;
+  status: 'visible' | 'hidden';
+  createdAt: string | null;
+  updatedAt: string | null;
+  verificationStatus: VerificationStatus;
+  verifiedAt: string | null;
+}
+
 export interface PublicCatalogAreaSummary {
   id: string;
   name: string;
@@ -350,6 +375,14 @@ export function getGradeIndex(grade: string, system: GradeSystem): number {
  */
 export type DateAddedPreset = 'any' | 'last7' | 'last30' | 'last90' | 'thisYear' | 'custom';
 
+/**
+ * Filtr podle toho, jestli je cesta vylezená.
+ *
+ * `unclimbed` je to, čemu se v UI říká „skrýt vylezené“ — zůstanou jen cesty
+ * bez zapsaného výstupu.
+ */
+export type AscentFilter = 'all' | 'unclimbed' | 'climbed';
+
 export interface FilterState {
   types: RouteType[];
   gradeMin: string;
@@ -358,6 +391,7 @@ export interface FilterState {
   minRating: number;
   statuses: RouteStatus[];
   favoritesOnly: boolean;
+  ascentState: AscentFilter;
   dateAddedPreset: DateAddedPreset;
   /** Jen pro předvolbu 'custom', ve formátu YYYY-MM-DD. */
   dateAddedFrom: string;

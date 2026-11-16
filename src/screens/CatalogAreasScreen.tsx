@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { loadCatalogMetadata } from '../services/catalogService';
 import { unwatchPublicCatalogArea, watchPublicCatalogArea } from '../services/syncService';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -28,6 +29,7 @@ const SEARCH_RESULT_LIMIT = 24;
 export function CatalogAreasScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { params } = useRoute<RouteProp<RootStackParamList, 'CatalogAreas'>>();
   const toast = useToast();
 
@@ -94,7 +96,7 @@ export function CatalogAreasScreen() {
     <Screen onRefresh={handleRefresh} refreshing={refreshing}>
       <SectionHint>
         Sledované oblasti určují, co se načítá v režimu „Moje oblasti“ a o čem dostáváte
-        notifikace.
+        notifikace. Klepnutím na sledovanou oblast se dostanete na její detail s fotkami.
       </SectionHint>
 
       <SectionLabel>{`Sleduji (${watchedAreas.length})`}</SectionLabel>
@@ -106,10 +108,8 @@ export function CatalogAreasScreen() {
               icon="eye"
               title={area.name}
               subtitle={`${describeRouteType(area.type)} · ${formatRouteCount(area.routeCount)}`}
-              value={updatingAreaId === area.id ? 'Ukládám...' : 'Sleduji'}
-              onPress={() => handleToggleArea(area)}
-              disabled={updatingAreaId !== null}
-              hideChevron
+              value="Sleduji"
+              onPress={() => navigation.navigate('CatalogAreaDetail', { area, watched: true })}
             />
           ))}
         </ListGroup>

@@ -10,11 +10,18 @@ Current scope:
 - admin auth with roles `admin` and `editor`
 - normalized public catalog tables `catalog_areas`, `catalog_crags`, `catalog_sectors`, `catalog_routes`
 - `GET /health`
+- `GET /app-version`
 - `POST /accounts/upsert`
 - `GET /accounts/:userId`
 - `POST /sync/push`
 - `GET /sync/pull`
 - `GET /catalog/routes`
+- `GET /catalog/areas/:areaId/photos`
+- `POST /catalog/areas/:areaId/photos`
+- `GET /catalog/routes/:routeId/photos`
+- `POST /catalog/routes/:routeId/photos`
+- `GET /catalog/photos/:photoId/file?variant=thumb|full`
+- `DELETE /catalog/photos/:photoId`
 - `POST /admin/api/auth/login`
 - `GET /admin/api/auth/me`
 - `POST /admin/api/auth/logout`
@@ -25,6 +32,8 @@ Current scope:
 - `POST /admin/api/catalog/routes`
 - `PUT /admin/api/catalog/routes/:id`
 - `DELETE /admin/api/catalog/routes/:id`
+- `GET /admin/api/catalog-photos/storage`
+- `DELETE /admin/api/catalog-photos/:photoId`
 - `GET /admin/api/admin-users`
 - `POST /admin/api/admin-users`
 - `PUT /admin/api/admin-users/:id`
@@ -95,6 +104,8 @@ Optional env vars:
 - `SYNC_POSTGRES_DB` default: `climbapp_sync`
 - `SYNC_POSTGRES_USER` default: `climbapp`
 - `SYNC_POSTGRES_PASSWORD` default: `climbapp`
+- `SYNC_MIN_APP_VERSION` default: `2.2.0` (`0.0.0` turns the check off)
+- `SYNC_APP_UPDATE_URL` default: `https://play.google.com/store/apps/details?id=app.cragindex.mobile`
 - `SYNC_ADMIN_EMAIL` default: `admin@local`
 - `SYNC_ADMIN_PASSWORD` default: `admin1234`
 - `SYNC_ADMIN_NAME` default: `Local Admin`
@@ -244,6 +255,84 @@ Search example:
 
 ```bash
 curl "http://localhost:4000/catalog/routes?q=labak"
+```
+
+## Minimum app version
+
+The app sends its version in an `X-App-Version` header on every request. The
+server rejects anything older than the minimum with **426 Upgrade Required**,
+so an outdated client cannot talk to a newer contract (sync, catalog, photos).
+
+```bash
+SYNC_MIN_APP_VERSION=2.2.0   # default; 0.0.0 turns the check off
+
+# Where the client sends the user to update. Defaults to Play, so a Railway
+# deploy works without setting it. Override it to point somewhere else
+# (another store, a direct APK) without shipping a new app version.
+SYNC_APP_UPDATE_URL=https://play.google.com/store/apps/details?id=app.cragindex.mobile
+```
+
+`GET /app-version` reports `{ minVersion, enforced, updateUrl, versionHeader }`,
+and `/health` carries `minAppVersion`. The app queries it on startup and shows
+an "update required" screen instead of failing at every action; the server
+enforces it per request, so the client check is UX only, not the gate.
+
+A missing header counts as too old — versions released before this check do not
+send one, and those are exactly the clients to stop. Comparison ignores
+pre-release suffixes (`2.2.0-beta.1` passes as `2.2.0`) and treats missing parts
+as zero (`2.2` == `2.2.0`).
+
+**Exempt paths**, each for a reason:
+
+| path | why |
+| --- | --- |
+| `GET /health`, `GET /app-version` | an old client must be able to ask |
+| `/admin…`, `/privacy…`, `/delete-account…` | browser pages, no header |
+| `POST /auth/login`, `DELETE /auth/account` | the public account-deletion page uses these; deleting an account must work from an old app |
+| `GET /catalog/photos/:id/file` | `<Image>` loads the bytes and cannot send custom headers |
+
+Everything else — sync, catalog, photo lists, notifications, watchlist,
+`/auth/register`, `/auth/me` — is enforced.
+
+## Community photos
+
+Users can attach photos to catalog **areas** and **routes**, and everyone sees
+them. Bytes live in Postgres (`catalog_photos`), so the sizes are capped hard.
+
+The client resizes and compresses before uploading (`src/services/imageCompression.ts`)
+and sends two JPEG variants as base64:
+
+| variant | longest edge | client target | server limit |
+| --- | --- | --- | --- |
+| `image` | 1440 px | 380 kB | 420 kB |
+| `thumb` | 400 px | 80 kB | 90 kB |
+
+The server only validates — it never re-encodes. It rejects anything that is
+not JPEG, is outside 160–2200 px, or is over the limit, and caps the whole
+request body at 1 MB. Re-encoding on the client also strips EXIF, so GPS
+coordinates do not get published with the photo.
+
+Quotas: 12 photos per area, 8 per route, 4 per user per place, 40 uploads per
+user per 24 h. The same photo cannot be uploaded twice to one place (dedup by
+SHA-256 checksum).
+
+List endpoints return metadata only. The bytes come from
+`GET /catalog/photos/:photoId/file`, which is public, sends `ETag` plus
+`Cache-Control: immutable`, and answers `304` on `If-None-Match` — so `<Image>`
+can point straight at it.
+
+The author can delete their own photo (bytes are removed from the DB); an
+admin or moderator hides it instead via `DELETE /admin/api/catalog-photos/:photoId`,
+which keeps it auditable. `GET /admin/api/catalog-photos/storage` reports how
+much space the photos take.
+
+Upload example:
+
+```bash
+curl -X POST "http://localhost:4000/catalog/areas/open-area-labak/photos" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <user-token>" \
+  -d '{"imageBase64":"<jpeg-base64>","thumbBase64":"<jpeg-base64>","width":1440,"height":1080,"caption":"Hlavni stena"}'
 ```
 
 ## Admin web

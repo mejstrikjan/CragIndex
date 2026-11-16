@@ -22,6 +22,7 @@ import { Icon } from './Icon';
 import { RangeSlider } from './RangeSlider';
 import { StarRating } from './StarRating';
 import {
+  ASCENT_FILTER_OPTIONS,
   DATE_ADDED_PRESETS,
   DEFAULT_ROUTE_FILTER,
   DEFAULT_ROUTE_SORT,
@@ -29,6 +30,7 @@ import {
   ROUTE_SORT_OPTIONS,
   countActiveRouteFilters,
   getTodayFilterDate,
+  resolveAscentFilter,
   toggleRouteStatus,
   toggleRouteType,
 } from '../utils/routeFilters';
@@ -410,6 +412,20 @@ export function RouteFilterSheet({
             />
           ))}
         </ChipRow>
+      </View>
+
+      <View style={styles.divider} />
+
+      <View>
+        <Text style={styles.groupLabel}>Vylezené</Text>
+        <SegmentedControl
+          options={ASCENT_FILTER_OPTIONS}
+          value={resolveAscentFilter(draftFilter)}
+          onChange={(value) => updateFilter({ ...draftFilter, ascentState: value })}
+        />
+        <Text style={styles.groupHint}>
+          „Nevylezené“ schová cesty, na kterých už máte zapsaný výstup.
+        </Text>
       </View>
 
       <View style={styles.divider} />

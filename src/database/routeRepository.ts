@@ -1,6 +1,6 @@
 import { getDatabase } from './database';
 import { ClimbingRoute, FilterState, SortState, getGradeIndex } from '../types';
-import { resolveDateAddedRange } from '../utils/routeFilters';
+import { resolveAscentFilter, resolveDateAddedRange } from '../utils/routeFilters';
 import {
   buildRouteNameUniquenessParams,
   DUPLICATE_ROUTE_NAME_MESSAGE,
@@ -117,6 +117,15 @@ export async function getFilteredRoutes(
 
   if (filter.favoritesOnly) {
     conditions.push('routes.favorite = 1');
+  }
+
+  // Vylezenost se bere z JOINu route_stats, ne z uloženého pole — výstupy
+  // se dají přidávat i mazat a tenhle počet je vždycky aktuální.
+  const ascentState = resolveAscentFilter(filter);
+  if (ascentState === 'unclimbed') {
+    conditions.push('COALESCE(route_stats.ascent_count, 0) = 0');
+  } else if (ascentState === 'climbed') {
+    conditions.push('COALESCE(route_stats.ascent_count, 0) > 0');
   }
 
   // created_at je ISO string v UTC, takže se dá porovnávat lexikograficky.
