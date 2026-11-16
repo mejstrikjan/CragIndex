@@ -81,6 +81,12 @@ export function SettingsScreen() {
       <SectionLabel>Ostatní</SectionLabel>
       <ListGroup>
         <ListRow
+          icon="warning"
+          title="Nahlásit chybu nebo napsat zpětnou vazbu"
+          subtitle="Co nefunguje, co chybí, co by šlo líp"
+          onPress={() => navigation.navigate('Feedback')}
+        />
+        <ListRow
           icon="info"
           title="O aplikaci"
           value={`v${APP_VERSION}`}

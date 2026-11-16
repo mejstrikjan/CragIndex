@@ -29,6 +29,11 @@ const state = {
   catalogQualityFilter: 'all',
   catalogRouteReportQuery: '',
   catalogRouteReportStatusFilter: 'open',
+  feedbackItems: [],
+  feedbackStats: null,
+  feedbackQuery: '',
+  feedbackStatusFilter: 'new',
+  selectedFeedbackId: null,
   adminUserQuery: '',
   pendingSubmissionQuery: '',
   pendingSubmissionStatusFilter: 'pending',
@@ -59,6 +64,7 @@ document.addEventListener('DOMContentLoaded', () => {
   createNewAccount();
   createNewAdminUser();
   clearCatalogRouteReportSelection();
+  clearFeedbackSelection();
   clearPendingSubmissionSelection();
   hydrateSession();
 });
@@ -80,6 +86,7 @@ function cacheElements() {
   elements.tabPanels = {
     catalog: document.getElementById('catalog-panel'),
     'catalog-route-reports': document.getElementById('catalog-route-reports-panel'),
+    feedback: document.getElementById('feedback-panel'),
     'pending-submissions': document.getElementById('pending-submissions-panel'),
     accounts: document.getElementById('accounts-panel'),
     'admin-users': document.getElementById('admin-users-panel'),
@@ -113,6 +120,27 @@ function cacheElements() {
   elements.catalogRouteReportResolveButton = document.getElementById('catalog-route-report-resolve-button');
   elements.catalogRouteReportRejectButton = document.getElementById('catalog-route-report-reject-button');
   elements.catalogRouteReportHistory = document.getElementById('catalog-route-report-history');
+  elements.feedbackSearch = document.getElementById('feedback-search');
+  elements.feedbackStatusFilter = document.getElementById('feedback-status-filter');
+  elements.feedbackTableBody = document.getElementById('feedback-table-body');
+  elements.feedbackEditorTitle = document.getElementById('feedback-editor-title');
+  elements.feedbackTriageButton = document.getElementById('feedback-triage-button');
+  elements.feedbackResolveButton = document.getElementById('feedback-resolve-button');
+  elements.feedbackRejectButton = document.getElementById('feedback-reject-button');
+  elements.feedbackFields = {
+    message: document.getElementById('feedback-message'),
+    kind: document.getElementById('feedback-kind'),
+    status: document.getElementById('feedback-status'),
+    user: document.getElementById('feedback-user'),
+    contact: document.getElementById('feedback-contact'),
+    appVersion: document.getElementById('feedback-app-version'),
+    platform: document.getElementById('feedback-platform'),
+    osVersion: document.getElementById('feedback-os-version'),
+    device: document.getElementById('feedback-device'),
+    createdAt: document.getElementById('feedback-created-at'),
+    resolvedAt: document.getElementById('feedback-resolved-at'),
+    adminNote: document.getElementById('feedback-admin-note'),
+  };
   elements.pendingSubmissionSearch = document.getElementById('pending-submission-search');
   elements.pendingSubmissionStatusFilter = document.getElementById('pending-submission-status-filter');
   elements.pendingSubmissionTableBody = document.getElementById('pending-submission-table-body');
@@ -300,6 +328,28 @@ function bindEvents() {
   elements.catalogRouteReportReviewingButton.addEventListener('click', () => handleCatalogRouteReportStatusChange('reviewing'));
   elements.catalogRouteReportResolveButton.addEventListener('click', () => handleCatalogRouteReportStatusChange('resolved'));
   elements.catalogRouteReportRejectButton.addEventListener('click', () => handleCatalogRouteReportStatusChange('rejected'));
+
+  elements.feedbackSearch.addEventListener('input', (event) => {
+    state.feedbackQuery = event.target.value;
+    renderFeedbackTable();
+  });
+  elements.feedbackStatusFilter.addEventListener('change', async (event) => {
+    state.feedbackStatusFilter = event.target.value || 'new';
+    await refreshAll();
+  });
+  elements.feedbackTriageButton.addEventListener('click', () => handleFeedbackStatusChange('triaged'));
+  elements.feedbackResolveButton.addEventListener('click', () => handleFeedbackStatusChange('resolved'));
+  elements.feedbackRejectButton.addEventListener('click', () => handleFeedbackStatusChange('rejected'));
+  elements.feedbackTableBody.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-feedback-id]');
+    if (!button) {
+      return;
+    }
+    const item = state.feedbackItems.find((entry) => entry.id === button.dataset.feedbackId);
+    if (item) {
+      loadFeedback(item);
+    }
+  });
   elements.accountSearch.addEventListener('input', (event) => {
     state.accountQuery = event.target.value;
     renderAccountTable();
@@ -477,6 +527,12 @@ async function refreshAll() {
       );
     }
     if (canReviewReports) {
+      requestMap.feedback = fetchJson(
+        `/admin/api/feedback?${new URLSearchParams({
+          status: state.feedbackStatusFilter,
+          q: state.feedbackQuery || '',
+        })}`
+      );
       requestMap.catalogRouteReports = fetchJson(
         `/admin/api/catalog-route-reports?${new URLSearchParams({
           status: state.catalogRouteReportStatusFilter,
@@ -494,6 +550,9 @@ async function refreshAll() {
     state.catalogItems = Array.isArray(responses.catalog?.items) ? responses.catalog.items : [];
     state.catalogRouteReports =
       canReviewReports && Array.isArray(responses.catalogRouteReports?.items) ? responses.catalogRouteReports.items : [];
+    state.feedbackItems =
+      canReviewReports && Array.isArray(responses.feedback?.items) ? responses.feedback.items : [];
+    state.feedbackStats = canReviewReports ? responses.feedback?.stats || null : null;
     state.pendingSubmissions =
       canReviewSubmissions && Array.isArray(responses.pendingSubmissions?.items) ? responses.pendingSubmissions.items : [];
     state.accounts = isAdmin && Array.isArray(responses.accounts?.items) ? responses.accounts.items : [];
@@ -508,6 +567,7 @@ async function refreshAll() {
     applyRoleVisibility();
     renderCatalogTable();
     renderCatalogRouteReportTable();
+    renderFeedbackTable();
     renderPendingSubmissionTable();
     renderAccountTable();
     renderAdminUserTable();
@@ -526,6 +586,15 @@ function restoreSelectionAfterRefresh() {
       loadCatalogEntry(item, { silent: true });
     } else {
       createNewCatalogEntry();
+    }
+  }
+
+  if (state.selectedFeedbackId) {
+    const item = state.feedbackItems.find((entry) => entry.id === state.selectedFeedbackId);
+    if (item) {
+      loadFeedback(item, { silent: true });
+    } else {
+      clearFeedbackSelection();
     }
   }
 
@@ -3087,6 +3156,165 @@ function getVisibleTabNames() {
 function canCurrentUserReviewSubmissions() {
   const role = state.session?.user?.role || '';
   return role === 'admin' || role === 'moderator';
+}
+
+const FEEDBACK_KIND_LABELS = {
+  bug: 'Chyba',
+  idea: 'Nápad',
+  other: 'Jiné',
+};
+
+const FEEDBACK_STATUS_LABELS = {
+  new: 'Nové',
+  triaged: 'Rozpracované',
+  resolved: 'Vyřešené',
+  rejected: 'Zamítnuté',
+};
+
+function formatFeedbackKind(kind) {
+  return FEEDBACK_KIND_LABELS[kind] || kind || '—';
+}
+
+function formatFeedbackStatus(status) {
+  return FEEDBACK_STATUS_LABELS[status] || status || '—';
+}
+
+function matchesFeedbackQuery(item, query) {
+  if (!query.trim()) {
+    return true;
+  }
+  const needle = query.trim().toLowerCase();
+  return [
+    item.id,
+    item.message,
+    item.username,
+    item.userId,
+    item.contactEmail,
+    item.appVersion,
+    item.platform,
+    item.deviceModel,
+  ]
+    .filter(Boolean)
+    .some((value) => String(value).toLowerCase().includes(needle));
+}
+
+function renderFeedbackTable() {
+  if (!canCurrentUserReviewCatalogRouteReports()) {
+    elements.feedbackTableBody.innerHTML = emptyStateRow(
+      7,
+      'Pro zpětnou vazbu je potřeba role admin nebo moderator.'
+    );
+    return;
+  }
+
+  const items = state.feedbackItems.filter((item) => matchesFeedbackQuery(item, state.feedbackQuery));
+  if (items.length === 0) {
+    elements.feedbackTableBody.innerHTML = emptyStateRow(7, 'Žádné hlášení neodpovídá filtru.');
+    return;
+  }
+
+  elements.feedbackTableBody.innerHTML = items
+    .map(
+      (item) => `
+    <tr>
+      <td>
+        <span class="row-title">${escapeHtml(truncateText(item.message, 70))}</span>
+        <span class="row-subtitle">${escapeHtml(item.adminNote || 'Bez poznámky')}</span>
+      </td>
+      <td>${escapeHtml(formatFeedbackKind(item.kind))}</td>
+      <td>
+        <span class="row-title">${escapeHtml(item.username || item.userId || 'Anonymně')}</span>
+        <span class="row-subtitle">${escapeHtml(item.contactEmail || 'Bez kontaktu')}</span>
+      </td>
+      <td>
+        <span class="row-title">${escapeHtml(item.appVersion || '—')}</span>
+        <span class="row-subtitle">${escapeHtml(item.platform || '—')}</span>
+      </td>
+      <td>${escapeHtml(formatFeedbackStatus(item.status))}</td>
+      <td>${escapeHtml(formatTimestamp(item.createdAt || ''))}</td>
+      <td>
+        <div class="row-actions">
+          <button class="button button-ghost" type="button" data-feedback-id="${escapeHtml(item.id)}">Detail</button>
+        </div>
+      </td>
+    </tr>
+  `
+    )
+    .join('');
+}
+
+function truncateText(value, maxLength) {
+  const normalized = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  if (normalized.length <= maxLength) {
+    return normalized || '—';
+  }
+  return `${normalized.slice(0, maxLength - 1)}…`;
+}
+
+function clearFeedbackSelection() {
+  state.selectedFeedbackId = null;
+  elements.feedbackEditorTitle.textContent = 'Vyber hlášení';
+  Object.values(elements.feedbackFields).forEach((field) => {
+    field.value = '';
+  });
+  elements.feedbackTriageButton.disabled = true;
+  elements.feedbackResolveButton.disabled = true;
+  elements.feedbackRejectButton.disabled = true;
+}
+
+function loadFeedback(item, options = {}) {
+  state.selectedFeedbackId = item.id;
+  elements.feedbackEditorTitle.textContent = `${formatFeedbackKind(item.kind)}: ${truncateText(item.message, 40)}`;
+  elements.feedbackFields.message.value = item.message || '';
+  elements.feedbackFields.kind.value = formatFeedbackKind(item.kind);
+  elements.feedbackFields.status.value = formatFeedbackStatus(item.status);
+  elements.feedbackFields.user.value = item.username || item.userId || 'Anonymně';
+  elements.feedbackFields.contact.value = item.contactEmail || 'Bez kontaktu';
+  elements.feedbackFields.appVersion.value = item.appVersion || '—';
+  elements.feedbackFields.platform.value = item.platform || '—';
+  elements.feedbackFields.osVersion.value = item.osVersion || '—';
+  elements.feedbackFields.device.value = item.deviceModel || '—';
+  elements.feedbackFields.createdAt.value = formatTimestamp(item.createdAt || '');
+  elements.feedbackFields.resolvedAt.value = item.resolvedAt
+    ? `${formatTimestamp(item.resolvedAt)}${item.resolvedByAdminName ? ` · ${item.resolvedByAdminName}` : ''}`
+    : '—';
+  elements.feedbackFields.adminNote.value = item.adminNote || '';
+
+  elements.feedbackTriageButton.disabled = item.status === 'triaged';
+  elements.feedbackResolveButton.disabled = item.status === 'resolved';
+  elements.feedbackRejectButton.disabled = item.status === 'rejected';
+
+  if (!options.silent) {
+    switchTab('feedback');
+  }
+}
+
+async function handleFeedbackStatusChange(status) {
+  if (!state.selectedFeedbackId) {
+    return;
+  }
+
+  try {
+    const response = await fetchJson(
+      `/admin/api/feedback/${encodeURIComponent(state.selectedFeedbackId)}/status`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status,
+          adminNote: elements.feedbackFields.adminNote.value || '',
+        }),
+      }
+    );
+
+    showFlash('success', `Hlášení je ve stavu „${formatFeedbackStatus(status)}".`, 'app');
+    await refreshAll();
+    if (response.item) {
+      loadFeedback(response.item, { silent: true });
+    }
+  } catch (error) {
+    showFlash('error', String(error), 'app');
+  }
 }
 
 function canCurrentUserReviewCatalogRouteReports() {

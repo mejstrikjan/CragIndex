@@ -51,6 +51,12 @@ const {
   getAppVersionRequirement,
 } = require('./app-version');
 const {
+  createFeedback,
+  getFeedbackStats,
+  listFeedback,
+  updateFeedbackStatus,
+} = require('./feedback');
+const {
   listCatalogAreas,
   listUserWatchedAreaIds,
   watchCatalogArea,
@@ -246,6 +252,28 @@ const server = http.createServer(async (request, response) => {
       await logoutAdmin(token);
       sendJson(response, 200, {
         loggedOut: true,
+      });
+      return;
+    }
+
+    // Zpětná vazba jde i bez přihlášení. Kdo narazí na chybu, nemá kvůli
+    // jejímu nahlášení nejdřív zakládat účet.
+    if (request.method === 'POST' && requestUrl.pathname === '/feedback') {
+      const body = await readJsonBody(request, { maxBytes: FEEDBACK_MAX_BODY_BYTES });
+      sendJson(response, 201, {
+        item: await createFeedback({
+          kind: body.kind,
+          message: body.message,
+          contactEmail: body.contactEmail,
+          userId: userSession?.user?.userId || null,
+          username: userSession?.user?.username || '',
+          appVersion: body.appVersion,
+          platform: body.platform,
+          osVersion: body.osVersion,
+          deviceModel: body.deviceModel,
+          appScreen: body.appScreen,
+          requestIp: getRequestIp(request),
+        }),
       });
       return;
     }
@@ -806,6 +834,41 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    if (request.method === 'GET' && requestUrl.pathname === '/admin/api/feedback') {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      sendJson(response, 200, {
+        items: await listFeedback({
+          status: requestUrl.searchParams.get('status') || 'new',
+          queryText: requestUrl.searchParams.get('q') || '',
+        }),
+        stats: await getFeedbackStats(),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'POST' &&
+      requestUrl.pathname.endsWith('/status') &&
+      requestUrl.pathname.startsWith('/admin/api/feedback/')
+    ) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const feedbackId = decodeURIComponent(
+        requestUrl.pathname.replace('/admin/api/feedback/', '').replace('/status', '')
+      );
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        item: await updateFeedbackStatus({
+          feedbackId,
+          status: body.status,
+          adminNote: body.adminNote,
+          actorAdminId: auth.user.id,
+        }),
+      });
+      return;
+    }
+
     if (request.method === 'GET' && requestUrl.pathname === '/admin/api/catalog-photos/storage') {
       const auth = requireAdminAuth(adminSession);
       assertAdminRole(auth, ['admin', 'editor', 'moderator']);
@@ -1222,6 +1285,9 @@ async function sendStaticFile(response, asset) {
  * varianty hlídá catalog-photos.js, tohle je jen strop na celé tělo.
  */
 const PHOTO_UPLOAD_MAX_BODY_BYTES = 1024 * 1024;
+
+/** Text zpětné vazby je omezený na 4000 znaků, tohle je strop na celé tělo. */
+const FEEDBACK_MAX_BODY_BYTES = 32 * 1024;
 
 /** Odpověď s binárním obsahem, včetně ETag / 304. */
 function sendBinary(request, response, file) {

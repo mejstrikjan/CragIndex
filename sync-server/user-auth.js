@@ -5,6 +5,7 @@ const {
   hashSessionToken,
   verifyPasswordHash,
 } = require('./auth-crypto');
+const { anonymizeFeedbackForUser } = require('./feedback');
 const { nextMutationId, query, withTransaction } = require('./db');
 
 const DEFAULT_SESSION_DAYS = Number(process.env.SYNC_USER_SESSION_DAYS || 365);
@@ -451,6 +452,11 @@ async function deleteUserAuthIdentity(client, userId) {
   if (typeof userId !== 'string' || !userId.trim()) {
     return;
   }
+
+  // Cizí klíč sám odpojí `user_id`, ale kontaktní e-mail a jméno u zpětné
+  // vazby jsou taky osobní údaje a po smazání účtu v DB nemají co dělat.
+  // Musí to proběhnout před DELETE, dokud řádky ještě ukazují na uživatele.
+  await anonymizeFeedbackForUser(client, userId);
 
   await client.query(
     `

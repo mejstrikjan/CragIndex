@@ -35,6 +35,7 @@ import { AppearanceSettingsScreen } from '../screens/settings/AppearanceSettings
 import { SyncSettingsScreen } from '../screens/settings/SyncSettingsScreen';
 import { AccountSettingsScreen } from '../screens/settings/AccountSettingsScreen';
 import { AboutScreen } from '../screens/settings/AboutScreen';
+import { FeedbackScreen } from '../screens/FeedbackScreen';
 
 export type RootStackParamList = {
   Auth: undefined;
@@ -56,6 +57,7 @@ export type RootStackParamList = {
   AppearanceSettings: undefined;
   SyncSettings: undefined;
   AccountSettings: undefined;
+  Feedback: undefined;
   About: undefined;
 };
 
@@ -216,6 +218,11 @@ export function AppNavigator() {
 
             {/* Nastavení a jeho substránky */}
             <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Nastavení' }} />
+            <Stack.Screen
+              name="Feedback"
+              component={FeedbackScreen}
+              options={{ title: 'Nahlásit chybu' }}
+            />
             <Stack.Screen
               name="AppearanceSettings"
               component={AppearanceSettingsScreen}

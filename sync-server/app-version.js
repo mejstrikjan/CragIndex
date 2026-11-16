@@ -39,6 +39,8 @@ const APP_VERSION_HEADER = 'x-app-version';
  *    pro smazání účtu. Zrušení účtu musí jít i ze staré aplikace.
  *  - `GET /catalog/photos/:id/file` — bajty fotek tahá `<Image>`, kterému se
  *    vlastní hlavičky přidávají těžko a zabily by cachování.
+ *  - `POST /feedback` — hlášení chyby musí projít právě i ze staré verze.
+ *    Typicky je ta stará verze důvod, proč uživatel píše.
  */
 function isVersionCheckExempt(method, pathname) {
   if (method === 'OPTIONS') {
@@ -60,6 +62,9 @@ function isVersionCheckExempt(method, pathname) {
     return true;
   }
   if (method === 'DELETE' && pathname === '/auth/account') {
+    return true;
+  }
+  if (method === 'POST' && pathname === '/feedback') {
     return true;
   }
   if (

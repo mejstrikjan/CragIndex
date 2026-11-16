@@ -11,6 +11,7 @@ Current scope:
 - normalized public catalog tables `catalog_areas`, `catalog_crags`, `catalog_sectors`, `catalog_routes`
 - `GET /health`
 - `GET /app-version`
+- `POST /feedback`
 - `POST /accounts/upsert`
 - `GET /accounts/:userId`
 - `POST /sync/push`
@@ -32,6 +33,8 @@ Current scope:
 - `POST /admin/api/catalog/routes`
 - `PUT /admin/api/catalog/routes/:id`
 - `DELETE /admin/api/catalog/routes/:id`
+- `GET /admin/api/feedback`
+- `POST /admin/api/feedback/:id/status`
 - `GET /admin/api/catalog-photos/storage`
 - `DELETE /admin/api/catalog-photos/:photoId`
 - `GET /admin/api/admin-users`
@@ -256,6 +259,49 @@ Search example:
 ```bash
 curl "http://localhost:4000/catalog/routes?q=labak"
 ```
+
+## Feedback and bug reports
+
+The app has a "report a bug / send feedback" entry in Settings. It posts to
+`POST /feedback`, which is **public**: someone who hit a bug should not have to
+create an account first to report it. A logged-in client sends its token too,
+and the server links the report to that account from the token — the client
+never sends identity itself.
+
+The app attaches diagnostics automatically (app version, platform, OS version,
+device), because a bug report without them is usually unusable and nobody
+types them from memory. The feedback screen lists exactly what gets sent.
+
+Limits: 5–4000 characters, 32 kB request body, 10 reports per IP per hour for
+anonymous senders and 20 per hour per account. `kind` is `bug`, `idea` or
+`other`, and anything unknown falls back to `bug`. An invalid `contactEmail` is
+dropped rather than failing the report — it is optional and a broken address is
+useless anyway.
+
+`POST /feedback` is exempt from the app-version check on purpose: a report has
+to get through precisely from an old version, since that version is usually why
+the user is writing.
+
+Admins and moderators triage it in the **Zpětná vazba** tab of the admin web, or
+over the API:
+
+```bash
+curl "http://localhost:4000/admin/api/feedback?status=new" \
+  -H "Authorization: Bearer <admin-token>"
+
+curl -X POST "http://localhost:4000/admin/api/feedback/<id>/status" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <admin-token>" \
+  -d '{"status":"triaged","adminNote":"see issue #42"}'
+```
+
+Statuses are `new`, `triaged`, `resolved` and `rejected`; moving to a closed
+state stamps who closed it and when, and moving back clears that stamp.
+
+**Account deletion**: deleting an account clears `contact_email` and `username`
+on that user's feedback and detaches `user_id`, so no personal data is left
+behind. The message text survives — it is an operational record of a bug, not a
+user profile.
 
 ## Minimum app version
 

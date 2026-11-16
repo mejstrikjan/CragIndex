@@ -83,6 +83,7 @@
         <button class="tab-button is-active" data-tab="catalog" type="button">Otevřená databáze</button>
         <button class="tab-button" data-tab="pending-submissions" data-roles="admin,moderator" type="button">Review fronta</button>
         <button class="tab-button" data-tab="catalog-route-reports" data-roles="admin,moderator" type="button">Reporty</button>
+        <button class="tab-button" data-tab="feedback" data-roles="admin,moderator" type="button">Zpětná vazba</button>
         <button class="tab-button" data-tab="accounts" data-roles="admin" type="button">Uživatelské účty</button>
         <button class="tab-button" data-tab="admin-users" data-roles="admin" type="button">Admin uživatelé</button>
       </nav>
@@ -699,6 +700,136 @@
                 <button id="catalog-route-report-resolve-button" class="button button-primary" type="button" disabled>Označit jako resolved</button>
                 <button id="catalog-route-report-reject-button" class="button button-danger" type="button" disabled>Označit jako rejected</button>
               </div>
+            </form>
+          </article>
+        </div>
+      </section>
+
+      <section id="feedback-panel" class="tab-panel">
+        <div class="workspace">
+          <article class="card list-card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Hlášení z aplikace</p>
+                <h2>Zpětná vazba a chyby</h2>
+              </div>
+            </div>
+            <div class="toolbar toolbar-stack">
+              <input id="feedback-search" class="search-input" type="search" placeholder="Hledat v textu, uživateli, e-mailu nebo verzi" />
+              <div class="toolbar-inline">
+                <label class="field compact-field">
+                  <span>Stav</span>
+                  <select id="feedback-status-filter">
+                    <option value="new">Nové</option>
+                    <option value="triaged">Rozpracované</option>
+                    <option value="all">Vše</option>
+                    <option value="resolved">Vyřešené</option>
+                    <option value="rejected">Zamítnuté</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Zpráva</th>
+                    <th>Typ</th>
+                    <th>Od</th>
+                    <th>Verze</th>
+                    <th>Stav</th>
+                    <th>Přišlo</th>
+                    <th>Akce</th>
+                  </tr>
+                </thead>
+                <tbody id="feedback-table-body"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card editor-card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Detail hlášení</p>
+                <h2 id="feedback-editor-title">Vyber hlášení</h2>
+              </div>
+            </div>
+
+            <form id="feedback-form" class="form-layout">
+              <section class="form-section">
+                <h3>Zpráva</h3>
+                <label class="field">
+                  <span>Text</span>
+                  <textarea id="feedback-message" rows="8" readonly></textarea>
+                </label>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Typ</span>
+                    <input id="feedback-kind" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Stav</span>
+                    <input id="feedback-status" type="text" readonly />
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Od</span>
+                    <input id="feedback-user" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Kontakt na odpověď</span>
+                    <input id="feedback-contact" type="text" readonly />
+                  </label>
+                </div>
+              </section>
+
+              <section class="form-section">
+                <h3>Diagnostika</h3>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Verze aplikace</span>
+                    <input id="feedback-app-version" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Platforma</span>
+                    <input id="feedback-platform" type="text" readonly />
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Verze systému</span>
+                    <input id="feedback-os-version" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Zařízení</span>
+                    <input id="feedback-device" type="text" readonly />
+                  </label>
+                </div>
+                <div class="field-grid field-grid-double">
+                  <label class="field">
+                    <span>Přišlo</span>
+                    <input id="feedback-created-at" type="text" readonly />
+                  </label>
+                  <label class="field">
+                    <span>Vyřešeno</span>
+                    <input id="feedback-resolved-at" type="text" readonly />
+                  </label>
+                </div>
+              </section>
+
+              <section class="form-section">
+                <h3>Zpracování</h3>
+                <label class="field">
+                  <span>Interní poznámka</span>
+                  <textarea id="feedback-admin-note" rows="3" placeholder="Co s tím, kam to vede, číslo issue…"></textarea>
+                </label>
+                <div class="row-actions">
+                  <button id="feedback-triage-button" class="button button-ghost" type="button" disabled>Rozpracovat</button>
+                  <button id="feedback-resolve-button" class="button button-primary" type="button" disabled>Vyřešeno</button>
+                  <button id="feedback-reject-button" class="button button-ghost" type="button" disabled>Zamítnout</button>
+                </div>
+              </section>
             </form>
           </article>
         </div>

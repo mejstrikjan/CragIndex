@@ -383,6 +383,7 @@ async function getExistingResetTables(client) {
   // jen zapomenutá data — TRUNCATE spadne, jakmile na mazanou tabulku míří cizí
   // klíč z tabulky, která v seznamu není.
   const resetTables = [
+    'app_feedback',
     'catalog_photos',
     'catalog_route_report_history',
     'catalog_route_reports',
