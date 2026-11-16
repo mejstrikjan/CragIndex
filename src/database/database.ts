@@ -6,7 +6,7 @@ import {
 } from './routeNameUniqueness';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 24;
+const SCHEMA_VERSION = 25;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -194,6 +194,25 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       created_at TEXT NOT NULL,
       read_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS feedback_queue (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL DEFAULT 'bug',
+      message TEXT NOT NULL,
+      contact_email TEXT NOT NULL DEFAULT '',
+      app_screen TEXT NOT NULL DEFAULT '',
+      app_version TEXT NOT NULL DEFAULT '',
+      platform TEXT NOT NULL DEFAULT '',
+      os_version TEXT NOT NULL DEFAULT '',
+      device_model TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      last_attempt_at TEXT,
+      last_error TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_feedback_queue_created
+      ON feedback_queue(created_at);
   `);
 
   await ensureSchemaVersion(database);
@@ -436,6 +455,32 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
+    `);
+  }
+
+  if (currentVersion < 25) {
+    // Fronta neodeslané zpětné vazby. Appka je offline-first a na chybu se
+    // narazí klidně na skále bez signálu, takže hlášení musí přežít v zařízení
+    // a odejít, až bude síť.
+    await database.execAsync(`
+    CREATE TABLE IF NOT EXISTS feedback_queue (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL DEFAULT 'bug',
+      message TEXT NOT NULL,
+      contact_email TEXT NOT NULL DEFAULT '',
+      app_screen TEXT NOT NULL DEFAULT '',
+      app_version TEXT NOT NULL DEFAULT '',
+      platform TEXT NOT NULL DEFAULT '',
+      os_version TEXT NOT NULL DEFAULT '',
+      device_model TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      last_attempt_at TEXT,
+      last_error TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_feedback_queue_created
+      ON feedback_queue(created_at);
     `);
   }
 

@@ -282,6 +282,18 @@ useless anyway.
 to get through precisely from an old version, since that version is usually why
 the user is writing.
 
+**Offline queue**: the app writes every report into a local SQLite queue
+(`feedback_queue`) *before* trying to send it, so a report survives being
+written at a crag with no signal. The queue is flushed on app start and
+whenever the app returns to the foreground, and the feedback screen shows how
+many reports are still waiting plus a manual retry.
+
+Only `400`, `413` and `422` drop a report from the queue — those mean the
+payload itself is permanently invalid. Everything else, including `426`
+(outdated app), `401` and `404`, keeps it queued, because losing a user's bug
+report is worse than one extra request per launch. A `426` report goes out by
+itself once the user updates.
+
 Admins and moderators triage it in the **Zpětná vazba** tab of the admin web, or
 over the API:
 

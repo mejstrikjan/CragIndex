@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { Icon } from './src/components/Icon';
@@ -20,6 +20,7 @@ import {
 } from './src/services/appVersionGate';
 import { getSyncAccount } from './src/database/syncRepository';
 import { UpdateRequiredScreen } from './src/screens/UpdateRequiredScreen';
+import { flushFeedbackQueue } from './src/services/feedbackService';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -62,6 +63,7 @@ function AppShell() {
         <SyncAuthProvider>
           <ToastProvider>
             <PushNotificationBridge />
+            <FeedbackQueueBridge />
             <AppNavigator />
           </ToastProvider>
         </SyncAuthProvider>
@@ -105,6 +107,43 @@ function AppVersionGate({ children }: { children: React.ReactNode }) {
   }
 
   return <>{children}</>;
+}
+
+/**
+ * Dosílá zpětnou vazbu, která zůstala v lokální frontě.
+ *
+ * Zkouší to při startu a při každém návratu aplikace do popředí — tedy právě
+ * ve chvílích, kdy se nejčastěji obnoví připojení. Chyby jsou tiché: zpráva
+ * zůstává ve frontě a zkusí se znovu, uživatele tím nemá smysl otravovat.
+ */
+function FeedbackQueueBridge() {
+  useEffect(() => {
+    const flush = async () => {
+      try {
+        const result = await flushFeedbackQueue();
+        if (result.sent > 0) {
+          console.log(`[feedback] odesláno z fronty: ${result.sent}`);
+        }
+      } catch (error) {
+        console.warn(
+          '[feedback] flush failed:',
+          error instanceof Error ? error.message : 'unknown error'
+        );
+      }
+    };
+
+    void flush();
+
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void flush();
+      }
+    });
+
+    return () => subscription.remove();
+  }, []);
+
+  return null;
 }
 
 function PushNotificationBridge() {

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
@@ -13,8 +13,11 @@ import {
   FEEDBACK_MAX_MESSAGE_LENGTH,
   FeedbackKind,
   collectDiagnostics,
-  sendFeedback,
+  flushFeedbackQueue,
+  getPendingFeedbackCount,
+  submitFeedback,
 } from '../services/feedbackService';
+import { pluralize } from '../utils/plural';
 
 const KIND_OPTIONS: Array<{ value: FeedbackKind; label: string; hint: string }> = [
   {
@@ -51,8 +54,17 @@ export function FeedbackScreen() {
   const [message, setMessage] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [sending, setSending] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [retrying, setRetrying] = useState(false);
 
   const diagnostics = useMemo(() => collectDiagnostics(), []);
+
+  // Z předchozí návštěvy tu mohou ležet neodeslané zprávy.
+  useEffect(() => {
+    getPendingFeedbackCount()
+      .then(setPendingCount)
+      .catch(() => setPendingCount(0));
+  }, []);
   const activeOption = KIND_OPTIONS.find((option) => option.value === kind) ?? KIND_OPTIONS[0];
   const trimmedMessage = message.trim();
 
@@ -73,22 +85,42 @@ export function FeedbackScreen() {
 
     setSending(true);
     try {
-      await sendFeedback({ kind, message: trimmedMessage, contactEmail, appScreen: 'settings' });
+      const result = await submitFeedback({
+        kind,
+        message: trimmedMessage,
+        contactEmail,
+        appScreen: 'settings',
+      });
+
       // Guard musí povolit odchod ještě před navigací, jinak se zeptá na
       // neuloženou zprávu, kterou jsme právě odeslali.
       markSaved();
-      toast.show({
-        title: 'Děkujeme!',
-        message: contactEmail.trim()
-          ? 'Zprávu jsme dostali. Kdyby bylo potřeba, ozveme se na zadaný e-mail.'
-          : 'Zprávu jsme dostali.',
-        variant: 'success',
-        durationMs: 4600,
-      });
+      setPendingCount(result.pendingCount);
+
+      if (result.delivered) {
+        toast.show({
+          title: 'Děkujeme!',
+          message: contactEmail.trim()
+            ? 'Zprávu jsme dostali. Kdyby bylo potřeba, ozveme se na zadaný e-mail.'
+            : 'Zprávu jsme dostali.',
+          variant: 'success',
+          durationMs: 4600,
+        });
+      } else {
+        // Zpráva je uložená v zařízení, takže tohle není chyba uživatele —
+        // odejde sama, až bude signál.
+        toast.show({
+          title: 'Zpráva je uložená',
+          message: 'Teď se ji nepovedlo odeslat, pošleme ji sami, až bude připojení.',
+          variant: 'info',
+          durationMs: 5200,
+        });
+      }
+
       navigation.goBack();
     } catch (error) {
       toast.show({
-        title: 'Zprávu se nepovedlo odeslat',
+        title: 'Zprávu se nepovedlo uložit',
         message: error instanceof Error ? error.message : String(error),
         variant: 'error',
         durationMs: 5600,
@@ -98,8 +130,63 @@ export function FeedbackScreen() {
     }
   }, [contactEmail, kind, markSaved, navigation, toast, trimmedMessage]);
 
+  const handleRetry = useCallback(async () => {
+    setRetrying(true);
+    try {
+      const result = await flushFeedbackQueue();
+      setPendingCount(result.pendingCount);
+
+      if (result.sent > 0) {
+        toast.show({
+          title: `Odesláno: ${result.sent}`,
+          message: 'Děkujeme za trpělivost.',
+          variant: 'success',
+        });
+      } else if (result.rejected > 0) {
+        toast.show({
+          title: 'Zprávu server nepřijal',
+          message: 'Nešla uložit ani po opakování, tak jsme ji z fronty odebrali.',
+          variant: 'error',
+          durationMs: 5200,
+        });
+      } else {
+        toast.show({
+          title: 'Zatím to nejde',
+          message: 'Server není dostupný. Zkusíme to znovu sami při dalším spuštění.',
+          variant: 'info',
+          durationMs: 4600,
+        });
+      }
+    } finally {
+      setRetrying(false);
+    }
+  }, [toast]);
+
   return (
     <Screen>
+      {pendingCount > 0 ? (
+        <View style={styles.pendingCard}>
+          <View style={styles.pendingHeader}>
+            <Icon name="cloud" size={16} color={colors.warning} />
+            <Text style={styles.pendingTitle}>
+              {`${pendingCount} ${pluralize(pendingCount, 'zpráva čeká', 'zprávy čekají', 'zpráv čeká')} na odeslání`}
+            </Text>
+          </View>
+          <Text style={styles.pendingBody}>
+            Zprávy jsou uložené v zařízení a odejdou samy, až bude připojení. Můžete to
+            zkusit i hned.
+          </Text>
+          <Button
+            title="Zkusit odeslat"
+            variant="secondary"
+            onPress={handleRetry}
+            loading={retrying}
+            fullWidth
+            style={styles.pendingButton}
+          />
+        </View>
+      ) : null}
+
       <SectionLabel>O co jde</SectionLabel>
       <ChipRow>
         {KIND_OPTIONS.map((option) => (
@@ -190,6 +277,32 @@ function DiagnosticRow({ label, value }: { label: string; value: string }) {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
+    pendingCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: colors.warning,
+      padding: spacing.lg,
+      gap: spacing.xs,
+    },
+    pendingHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    pendingTitle: {
+      ...typography.rowTitle,
+      color: colors.text,
+      flexShrink: 1,
+    },
+    pendingBody: {
+      ...typography.caption,
+      color: colors.textMuted,
+      lineHeight: 19,
+    },
+    pendingButton: {
+      marginTop: spacing.sm,
+    },
     messageInput: {
       minHeight: 160,
       borderRadius: radius.control,
