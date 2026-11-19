@@ -57,18 +57,49 @@ Výstup najdete typicky v:
 
 Poznámka: pro podepsaný release build je potřeba mít nastavené signing konfigurace (`keystore`) v Android projektu.
 
-### Varianta B: EAS Build (pokud používáte Expo Application Services)
+### Varianta B: EAS Build + automatický release do Google Play (doporučeno)
 
-1. Nainstalujte EAS CLI:
+Jednorázové nastavení:
 
-```bash
-npm i -g eas-cli
-```
-
-2. Spusťte build:
+1. Nainstalujte závislosti (EAS CLI je už v devDependencies):
 
 ```bash
-eas build -p android --profile production
+npm install
+npx eas login
+npx eas init   # propojí projekt s EAS (zapíše extra.eas.projectId do app.json)
 ```
 
-Výsledek stáhnete z výstupu EAS (link v terminálu).
+2. V Google Play Console vytvořte **service account** s přístupem k aplikaci:
+   - Google Cloud Console → IAM → Service Accounts → nový účet → vytvořit JSON klíč.
+   - Play Console → *Users and permissions* → *Invite new user* → e-mail service accountu →
+     oprávnění minimálně *Release to testing tracks* / *Release apps to production* pro CragIndex.
+3. JSON klíč uložte do `credentials/google-play-service-account.json`
+   (složka je v `.gitignore`, klíč nikdy necommitovat).
+4. První verzi je potřeba do Play Console nahrát ručně — Google nepřijme `eas submit`,
+   dokud daná aplikace nemá alespoň jeden release vytvořený přes web.
+
+Release pak znamená jediný příkaz:
+
+```bash
+npm run release:android
+```
+
+Co se stane:
+
+- `versionCode` v `app.json` se automaticky zvýší (`autoIncrement`),
+- EAS postaví podepsaný `.aab` v cloudu,
+- hotový build se sám odešle do Google Play na track `internal` (viz `eas.json` → `submit.production`).
+
+Další příkazy:
+
+```bash
+npm run release:android:build    # jen build, bez odeslání
+npm run release:android:submit   # odešle poslední hotový build do Play
+npm run release:preview          # interní APK na testování mimo Play
+```
+
+Pozn.: `version` (`2.2.0`) v `app.json` i `package.json` zvyšujte ručně při změně marketingové verze —
+automaticky se posouvá jen `versionCode`. Text „Co je nového“ pro Play `eas submit` neumí nastavit;
+ten se vyplňuje v Play Console (nebo přes fastlane `supply`).
+
+Track změníte v `eas.json` (`internal` → `alpha` / `beta` / `production`).

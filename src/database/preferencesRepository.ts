@@ -2,11 +2,13 @@ import { getDatabase } from './database';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type SyncMode = 'auto' | 'manual';
+export type LoginMethod = 'password' | 'google';
 
 const THEME_PREFERENCE_KEY = 'theme_preference';
 const PUSH_TOKEN_KEY = 'push_token';
 const SYNC_MODE_KEY = 'sync_mode';
 const LAST_SEEN_VERSION_KEY = 'last_seen_version';
+const LOGIN_METHOD_KEY = 'login_method';
 
 export async function getThemePreference(): Promise<ThemePreference> {
   const db = await getDatabase();
@@ -110,4 +112,33 @@ export async function saveLastSeenVersion(version: string): Promise<void> {
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     [LAST_SEEN_VERSION_KEY, normalizedVersion]
   );
+}
+
+/**
+ * Jak se uživatel naposledy přihlásil. Google účet nemá heslo, takže podle
+ * tohoto klíče se v nastavení skrývá volba "Změnit heslo".
+ */
+export async function getLoginMethod(): Promise<LoginMethod> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM app_preferences WHERE key = ?',
+    [LOGIN_METHOD_KEY]
+  );
+
+  return row?.value === 'google' ? 'google' : 'password';
+}
+
+export async function saveLoginMethod(method: LoginMethod): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO app_preferences (key, value)
+     VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [LOGIN_METHOD_KEY, method]
+  );
+}
+
+export async function clearLoginMethod(): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM app_preferences WHERE key = ?', [LOGIN_METHOD_KEY]);
 }

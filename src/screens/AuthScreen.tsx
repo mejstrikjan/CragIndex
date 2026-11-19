@@ -1,7 +1,14 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
-import { loginSyncAccount, registerSyncAccount, saveSyncServerUrl } from '../database/syncRepository';
+import { IS_GOOGLE_SIGN_IN_CONFIGURED } from '../config/googleAuth';
+import {
+  loginSyncAccount,
+  loginWithGoogleSyncAccount,
+  registerSyncAccount,
+  saveSyncServerUrl,
+} from '../database/syncRepository';
+import { GoogleSignInCancelledError, signInWithGoogle } from '../services/googleAuth';
 import { useSyncAuth } from '../auth/SyncAuthContext';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { Icon } from '../components/Icon';
@@ -21,6 +28,8 @@ export function AuthScreen() {
   const [serverUrl, setServerUrl] = useState(DEFAULT_SYNC_SERVER_URL);
   const [showServerSettings, setShowServerSettings] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const busy = submitting || googleSubmitting;
 
   const title = useMemo(
     () => (mode === 'login' ? 'Přihlaste se ke svému účtu' : 'Vytvořte si účet'),
@@ -66,6 +75,29 @@ export function AuthScreen() {
     }
   }, [email, mode, password, reloadAuthState, serverUrl, toast, username]);
 
+  const handleGoogleSignIn = useCallback(async () => {
+    setGoogleSubmitting(true);
+    try {
+      await saveSyncServerUrl(serverUrl);
+      const idToken = await signInWithGoogle();
+      await loginWithGoogleSyncAccount({ idToken, serverUrl });
+      await reloadAuthState();
+    } catch (error) {
+      // Zrušení dialogu není chyba, kterou by bylo potřeba uživateli hlásit.
+      if (error instanceof GoogleSignInCancelledError) {
+        return;
+      }
+
+      toast.show({
+        title: 'Přihlášení přes Google selhalo',
+        message: error instanceof Error ? error.message : String(error),
+        variant: 'error',
+      });
+    } finally {
+      setGoogleSubmitting(false);
+    }
+  }, [reloadAuthState, serverUrl, toast]);
+
   return (
     <View style={styles.container}>
       <View style={styles.card}>
@@ -87,7 +119,7 @@ export function AuthScreen() {
                 key={value}
                 style={[styles.modeButton, active && styles.modeButtonActive]}
                 onPress={() => setMode(value)}
-                disabled={submitting}
+                disabled={busy}
               >
                 <Text style={[styles.modeButtonText, active && styles.modeButtonTextActive]}>{label}</Text>
               </TouchableOpacity>
@@ -133,7 +165,7 @@ export function AuthScreen() {
         <TouchableOpacity
           style={styles.advancedToggle}
           onPress={() => setShowServerSettings((current) => !current)}
-          disabled={submitting}
+          disabled={busy}
         >
           <Text style={styles.advancedToggleText}>
             {showServerSettings ? 'Skrýt serverové nastavení' : 'Použít vlastní sync server'}
@@ -154,7 +186,7 @@ export function AuthScreen() {
           </>
         ) : null}
 
-        <TouchableOpacity style={[styles.submitButton, submitting && styles.submitButtonDisabled]} onPress={handleSubmit} disabled={submitting}>
+        <TouchableOpacity style={[styles.submitButton, busy && styles.submitButtonDisabled]} onPress={handleSubmit} disabled={busy}>
           <Text style={styles.submitButtonText}>
             {submitting
               ? mode === 'register'
@@ -165,6 +197,33 @@ export function AuthScreen() {
                 : 'Přihlásit se'}
           </Text>
         </TouchableOpacity>
+
+        {IS_GOOGLE_SIGN_IN_CONFIGURED ? (
+          <>
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>nebo</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.googleButton, busy && styles.submitButtonDisabled]}
+              onPress={handleGoogleSignIn}
+              disabled={busy}
+            >
+              {/*
+                TODO: pro plnou shodu s brand guidelines Googlu sem patří
+                oficiální "G" logo jako <Image source={require('../../assets/google-logo.png')} />.
+              */}
+              <View style={styles.googleBadge}>
+                <Text style={styles.googleBadgeText}>G</Text>
+              </View>
+              <Text style={styles.googleButtonText}>
+                {googleSubmitting ? 'Přihlašuji přes Google...' : 'Pokračovat s Googlem'}
+              </Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
 
         <Text style={styles.footerText}>
           Přihlášení v zařízení zůstane aktivní, dokud se z profilu sami neodhlásíte.
@@ -277,6 +336,57 @@ function createStyles(colors: AppColors) {
     },
     submitButtonDisabled: {
       opacity: 0.6,
+    },
+    dividerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginTop: 14,
+    },
+    dividerLine: {
+      flex: 1,
+      height: 1,
+      backgroundColor: colors.border,
+    },
+    dividerText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.textMuted,
+      textTransform: 'uppercase',
+      letterSpacing: 0.8,
+    },
+    googleButton: {
+      marginTop: 12,
+      borderRadius: 16,
+      paddingVertical: 13,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+      backgroundColor: '#FFFFFF',
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    googleBadge: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: '#FFFFFF',
+      borderWidth: 1,
+      borderColor: '#DADCE0',
+    },
+    googleBadgeText: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: '#4285F4',
+    },
+    googleButtonText: {
+      fontSize: 15,
+      fontWeight: '800',
+      // Google vyžaduje tmavý text na bílém tlačítku i v dark mode.
+      color: '#1F1F1F',
     },
     submitButtonText: {
       color: colors.textOnDark,

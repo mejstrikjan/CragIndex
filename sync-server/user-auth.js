@@ -6,9 +6,25 @@ const {
   verifyPasswordHash,
 } = require('./auth-crypto');
 const { anonymizeFeedbackForUser } = require('./feedback');
+const { verifyGoogleIdToken } = require('./google-auth');
 const { nextMutationId, query, withTransaction } = require('./db');
 
 const DEFAULT_SESSION_DAYS = Number(process.env.SYNC_USER_SESSION_DAYS || 365);
+
+const USER_COLUMNS = `
+  user_id,
+  email,
+  username,
+  password_hash,
+  google_sub,
+  avatar_url,
+  active,
+  verification_status,
+  verified_at,
+  verified_by_admin_id,
+  created_at,
+  updated_at
+`;
 
 class UserAuthError extends Error {
   constructor(message, statusCode = 401) {
@@ -48,6 +64,9 @@ async function registerUser({ email, username, password }) {
           user_id,
           email,
           username,
+          password_hash,
+          google_sub,
+          avatar_url,
           active,
           verification_status,
           verified_at,
@@ -78,6 +97,8 @@ async function loginUser({ email, password }) {
           email,
           username,
           password_hash,
+          google_sub,
+          avatar_url,
           active,
           verification_status,
           verified_at,
@@ -91,8 +112,125 @@ async function loginUser({ email, password }) {
     );
 
     const user = userResult.rows[0];
+
+    // Účet vytvořený přes Google heslo nemá - ať uživatel neháda, proč mu nic nefunguje.
+    if (user && user.active && !user.password_hash && user.google_sub) {
+      throw new UserAuthError(
+        'Tento účet používá přihlášení přes Google. Přihlaste se tlačítkem "Pokračovat s Googlem".',
+        409
+      );
+    }
+
     if (!user || !user.active || !verifyPasswordHash(normalizedPassword, user.password_hash)) {
       throw new UserAuthError('Neplatný e-mail nebo heslo.', 401);
+    }
+
+    await upsertUserProfileSyncRecord(client, user);
+    return createUserSessionResponse(client, user);
+  });
+}
+
+/**
+ * Přihlášení/registrace přes Google.
+ *
+ * Párování účtu je dvoustupňové:
+ *  1. podle `google_sub` (stabilní ID Google účtu - nemění se ani při změně e-mailu),
+ *  2. podle e-mailu - tím se Google připojí k už existujícímu účtu se stejným
+ *     e-mailem, protože `user_id` v celé databázi JE lowercase e-mail.
+ * Linkování podle e-mailu je bezpečné jen proto, že `verifyGoogleIdToken`
+ * odmítne token s neověřeným e-mailem.
+ */
+async function loginWithGoogle({ idToken }) {
+  const profile = await verifyGoogleIdToken(idToken);
+
+  return withTransaction(async (client) => {
+    await purgeExpiredSessions(client);
+
+    const bySubResult = await client.query(
+      `
+        SELECT ${USER_COLUMNS}
+        FROM app_users
+        WHERE google_sub = $1
+      `,
+      [profile.googleSub]
+    );
+
+    let user = bySubResult.rows[0] || null;
+
+    if (!user) {
+      const byEmailResult = await client.query(
+        `
+          SELECT ${USER_COLUMNS}
+          FROM app_users
+          WHERE LOWER(email) = LOWER($1)
+        `,
+        [profile.email]
+      );
+      const existing = byEmailResult.rows[0] || null;
+
+      if (existing && existing.google_sub && existing.google_sub !== profile.googleSub) {
+        throw new UserAuthError(
+          `E-mail "${profile.email}" už je propojený s jiným Google účtem.`,
+          409
+        );
+      }
+
+      if (existing) {
+        // Připojíme Google k existujícímu účtu; heslo mu necháváme, ať se může
+        // přihlásit i po starém.
+        const linkedResult = await client.query(
+          `
+            UPDATE app_users
+            SET google_sub = $2,
+                avatar_url = COALESCE($3, avatar_url),
+                updated_at = NOW()
+            WHERE user_id = $1
+            RETURNING ${USER_COLUMNS}
+          `,
+          [existing.user_id, profile.googleSub, profile.avatarUrl]
+        );
+        user = linkedResult.rows[0];
+      } else {
+        const createdResult = await client.query(
+          `
+            INSERT INTO app_users (
+              user_id,
+              email,
+              username,
+              password_hash,
+              google_sub,
+              avatar_url,
+              active
+            )
+            VALUES ($1, $2, $3, NULL, $4, $5, TRUE)
+            RETURNING ${USER_COLUMNS}
+          `,
+          [
+            profile.email,
+            profile.email,
+            requireUsername(profile.displayName),
+            profile.googleSub,
+            profile.avatarUrl,
+          ]
+        );
+        user = createdResult.rows[0];
+      }
+    } else if (profile.avatarUrl && profile.avatarUrl !== user.avatar_url) {
+      const refreshedResult = await client.query(
+        `
+          UPDATE app_users
+          SET avatar_url = $2,
+              updated_at = NOW()
+          WHERE user_id = $1
+          RETURNING ${USER_COLUMNS}
+        `,
+        [user.user_id, profile.avatarUrl]
+      );
+      user = refreshedResult.rows[0];
+    }
+
+    if (!user.active) {
+      throw new UserAuthError('Účet je deaktivovaný.', 403);
     }
 
     await upsertUserProfileSyncRecord(client, user);
@@ -116,6 +254,9 @@ async function getUserSession(token, { touch = true } = {}) {
           app_user.user_id,
           app_user.email,
           app_user.username,
+          app_user.password_hash,
+          app_user.google_sub,
+          app_user.avatar_url,
           app_user.active,
           app_user.verification_status,
           app_user.verified_at,
@@ -186,7 +327,7 @@ async function changeUserPassword({ userId, currentPassword, nextPassword }) {
 
     const result = await client.query(
       `
-        SELECT user_id, password_hash
+        SELECT user_id, password_hash, google_sub
         FROM app_users
         WHERE user_id = $1
       `,
@@ -196,6 +337,13 @@ async function changeUserPassword({ userId, currentPassword, nextPassword }) {
     const user = result.rows[0];
     if (!user) {
       throw new UserAuthError('Účet nebyl nalezen.', 404);
+    }
+
+    if (!user.password_hash) {
+      throw new UserAuthError(
+        'Tento účet se přihlašuje přes Google a žádné heslo nemá, takže ho nelze změnit.',
+        409
+      );
     }
 
     if (!verifyPasswordHash(normalizedCurrentPassword, user.password_hash)) {
@@ -338,6 +486,9 @@ async function setUserVerificationStatus({ userId, verificationStatus, actorAdmi
           user_id,
           email,
           username,
+          password_hash,
+          google_sub,
+          avatar_url,
           active,
           verification_status,
           verified_at,
@@ -567,6 +718,10 @@ function sanitizeUserRow(row) {
     email: requireEmail(row.email),
     username: requireUsername(row.username),
     active: Boolean(row.active),
+    // Klient podle toho schovává "změnit heslo" u Google účtů.
+    hasPassword: Boolean(row.password_hash),
+    hasGoogleLogin: Boolean(row.google_sub),
+    avatarUrl: row.avatar_url || null,
     verificationStatus: requireVerificationStatus(row.verification_status || 'unverified'),
     verifiedAt: toIsoString(row.verified_at),
     verifiedByAdminId: row.verified_by_admin_id || null,
@@ -641,6 +796,7 @@ module.exports = {
   deleteUserAuthIdentity,
   getUserSession,
   loginUser,
+  loginWithGoogle,
   logoutUser,
   registerUser,
   setUserVerificationStatus,

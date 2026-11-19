@@ -1,4 +1,6 @@
 import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../config/sync';
+import { clearLoginMethod, saveLoginMethod } from './preferencesRepository';
+import { signOutFromGoogle } from '../services/googleAuth';
 import { appVersionHeaders } from '../config/appVersion';
 import { reportUnsupportedAppVersion } from '../services/appVersionGate';
 import { PublicRouteBundle, SyncAccount, SyncConfig, UserProfile } from '../types';
@@ -53,6 +55,9 @@ interface RemoteAuthSessionResponse {
       createdAt?: string | null;
       updatedAt?: string | null;
       active?: boolean;
+      hasPassword?: boolean;
+      hasGoogleLogin?: boolean;
+      avatarUrl?: string | null;
     };
   };
 }
@@ -249,6 +254,25 @@ export async function loginSyncAccount(input: {
   });
 }
 
+/**
+ * Přihlášení Google ID tokenem. Server token ověří u Googlu a vrátí úplně
+ * stejnou session jako `/auth/login`, takže sync, katalog i publikování
+ * fungují dál bez jakékoli změny.
+ */
+export async function loginWithGoogleSyncAccount(input: {
+  idToken: string;
+  serverUrl: string;
+}): Promise<SyncAccount> {
+  const idToken = input.idToken.trim();
+  if (!idToken) {
+    throw new Error('Google nevrátil ID token.');
+  }
+
+  const serverUrl = assertSyncServerUrl(input.serverUrl);
+
+  return postAuthRequest(serverUrl, '/auth/google', { idToken });
+}
+
 export async function logoutSyncAccount(): Promise<SyncAccount> {
   const account = await getSyncAccount();
 
@@ -265,6 +289,8 @@ export async function logoutSyncAccount(): Promise<SyncAccount> {
     }
   }
 
+  await signOutFromGoogle();
+  await clearLoginMethod();
   await clearStoredSession(account);
 
   return getSyncAccount();
@@ -312,7 +338,7 @@ async function authenticateSyncAccount(
 ): Promise<SyncAccount> {
   const email = normalizeEmail(input.email);
   const password = input.password.trim();
-  const serverUrl = normalizeServerUrl(input.serverUrl || DEFAULT_SYNC_SERVER_URL);
+  const serverUrl = assertSyncServerUrl(input.serverUrl);
 
   if (!email) {
     throw new Error('Zadejte email sync účtu.');
@@ -320,19 +346,30 @@ async function authenticateSyncAccount(
   if (!password) {
     throw new Error('Zadejte heslo.');
   }
-  if (!/^https?:\/\//.test(serverUrl)) {
-    throw new Error('URL sync serveru musí začínat na http:// nebo https://.');
-  }
 
+  return postAuthRequest(
+    serverUrl,
+    endpoint,
+    endpoint === '/auth/register' ? { username: input.username, email, password } : { email, password },
+    email
+  );
+}
+
+/**
+ * Společný konec všech přihlašovacích cest: odeslat tělo, ověřit session,
+ * zkontrolovat, že si nepřepisujeme lokální data jiného uživatele, a uložit.
+ */
+async function postAuthRequest(
+  serverUrl: string,
+  endpoint: '/auth/register' | '/auth/login' | '/auth/google',
+  body: Record<string, unknown>,
+  fallbackEmail?: string
+): Promise<SyncAccount> {
   const existingAccount = await getSyncAccount();
   const response = await fetchRemoteJson<RemoteAuthSessionResponse>(`${serverUrl}${endpoint}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(
-      endpoint === '/auth/register'
-        ? { username: input.username, email, password }
-        : { email, password }
-    ),
+    body: JSON.stringify(body),
   });
 
   const sessionUser = response.session?.user;
@@ -341,10 +378,12 @@ async function authenticateSyncAccount(
     throw new Error('Sync server nevrátil platnou session.');
   }
 
-  const userId = buildSyncUserId(sessionUser.userId || email);
+  const userId = buildSyncUserId(sessionUser.userId || fallbackEmail || '');
   assertCompatibleLocalAccount(existingAccount, userId);
 
-  const db = await getDatabase();
+  // Google účet nemá heslo - nastavení podle toho skrývá "Změnit heslo".
+  await saveLoginMethod(endpoint === '/auth/google' ? 'google' : 'password');
+
   return persistAuthenticatedAccountState(
     {
       ...existingAccount,
@@ -355,6 +394,14 @@ async function authenticateSyncAccount(
     },
     response
   );
+}
+
+function assertSyncServerUrl(value: string): string {
+  const serverUrl = normalizeServerUrl(value || DEFAULT_SYNC_SERVER_URL);
+  if (!/^https?:\/\//.test(serverUrl)) {
+    throw new Error('URL sync serveru musí začínat na http:// nebo https://.');
+  }
+  return serverUrl;
 }
 
 export async function buildPendingSyncPayload(): Promise<{

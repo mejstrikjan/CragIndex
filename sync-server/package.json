@@ -8,6 +8,7 @@
     "reset": "node reset-store.js"
   },
   "dependencies": {
+    "google-auth-library": "^10.5.0",
     "pg": "^8.16.3"
   }
 }

@@ -4,6 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSyncAuth } from '../../auth/SyncAuthContext';
 import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../../config/sync';
 import { changeSyncPassword, logoutSyncAccount, refreshSyncSession } from '../../database/syncRepository';
+import { getLoginMethod, LoginMethod } from '../../database/preferencesRepository';
 import { AppColors, useAppTheme, useThemedStyles } from '../../theme';
 import { radius, spacing, typography } from '../../theme/tokens';
 import { Screen, SectionHint, SectionLabel } from '../../components/Screen';
@@ -36,6 +37,9 @@ export function AccountSettingsScreen() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  const [loginMethod, setLoginMethod] = useState<LoginMethod>('password');
+  // Google účet se zakládá bez hesla, takže není co měnit.
+  const isGoogleAccount = loginMethod === 'google';
 
   const loadAccount = useCallback(async () => {
     try {
@@ -46,6 +50,7 @@ export function AccountSettingsScreen() {
       setVerificationStatus(account.profile?.verification_status === 'verified' ? 'verified' : 'unverified');
       setSessionExpiresAt(account.config.auth_expires_at);
       setServerUrl(account.config.server_url || DEFAULT_SYNC_SERVER_URL);
+      setLoginMethod(await getLoginMethod());
     } catch (error) {
       toast.show({ title: 'Chyba', message: String(error), variant: 'error' });
     }
@@ -155,13 +160,23 @@ export function AccountSettingsScreen() {
 
       <SectionLabel>Přihlášení</SectionLabel>
       <ListGroup>
-        <ListRow
-          icon="lock"
-          title="Změnit heslo"
-          subtitle="Po změně budete odhlášeni"
-          onPress={() => setPasswordSheetVisible(true)}
-          disabled={!authenticated}
-        />
+        {isGoogleAccount ? (
+          <ListRow
+            icon="lock"
+            title="Přihlášení přes Google"
+            subtitle="Účet nemá heslo, spravuje se u Googlu"
+            hideChevron
+            disabled
+          />
+        ) : (
+          <ListRow
+            icon="lock"
+            title="Změnit heslo"
+            subtitle="Po změně budete odhlášeni"
+            onPress={() => setPasswordSheetVisible(true)}
+            disabled={!authenticated}
+          />
+        )}
         <ListRow
           icon="profile"
           title={loggingOut ? 'Odhlašuji...' : 'Odhlásit se'}

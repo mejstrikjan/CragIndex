@@ -20,10 +20,12 @@ const {
   UserAuthError,
   getUserSession,
   loginUser,
+  loginWithGoogle,
   logoutUser,
   registerUser,
   setUserVerificationStatus,
 } = require('./user-auth');
+const { isGoogleAuthConfigured } = require('./google-auth');
 const {
   deleteCatalogRoute,
   getCatalogRoute,
@@ -128,6 +130,7 @@ const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_BUCKETS = {
   'POST:/auth/register': { limit: 8, windowMs: RATE_LIMIT_WINDOW_MS },
   'POST:/auth/login': { limit: 15, windowMs: RATE_LIMIT_WINDOW_MS },
+  'POST:/auth/google': { limit: 15, windowMs: RATE_LIMIT_WINDOW_MS },
   'POST:/admin/api/auth/login': { limit: 20, windowMs: RATE_LIMIT_WINDOW_MS },
 };
 const rateLimitState = new Map();
@@ -180,6 +183,28 @@ const server = http.createServer(async (request, response) => {
       });
       sendJson(response, 200, {
         session,
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/auth/google') {
+      const body = await readJsonBody(request);
+      const session = await loginWithGoogle({
+        idToken: body.idToken,
+      });
+      sendJson(response, 200, {
+        session,
+      });
+      return;
+    }
+
+    // Klient se ptá před zobrazením tlačítka, aby nenabízel login, který server neumí.
+    if (request.method === 'GET' && requestUrl.pathname === '/auth/providers') {
+      sendJson(response, 200, {
+        providers: {
+          password: true,
+          google: isGoogleAuthConfigured(),
+        },
       });
       return;
     }
@@ -1205,7 +1230,7 @@ const server = http.createServer(async (request, response) => {
     sendJson(response, 404, {
       error: 'Not Found',
       message:
-        'Use GET /admin, GET /health, POST /auth/register, POST /auth/login, GET /auth/me, POST /auth/change-password, GET /sync/pull, POST /sync/push, GET /catalog/routes or POST /catalog/publish.',
+        'Use GET /admin, GET /health, POST /auth/register, POST /auth/login, POST /auth/google, GET /auth/providers, GET /auth/me, POST /auth/change-password, GET /sync/pull, POST /sync/push, GET /catalog/routes or POST /catalog/publish.',
     });
   } catch (error) {
     const statusCode = typeof error?.statusCode === 'number' ? error.statusCode : 500;
