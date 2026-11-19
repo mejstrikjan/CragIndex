@@ -41,6 +41,12 @@
       ],
       "expo-sharing",
       "@react-native-google-signin/google-signin"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "5b7b03f2-c7b4-48a0-8f91-515f5602b9e7"
+      }
+    },
+    "owner": "h0nziq"
   }
 }
