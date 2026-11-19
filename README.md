@@ -2,6 +2,8 @@
 
 Offline-first mobilní aplikace pro lezce (Expo / React Native).
 
+Plánované featury a dluh: [docs/roadmap.md](docs/roadmap.md)
+
 ## Požadavky
 
 - Node.js + npm
