@@ -25,7 +25,7 @@
     "production": {
       "android": {
         "serviceAccountKeyPath": "./credentials/google-play-service-account.json",
-        "track": "internal",
+        "track": "alpha",
         "releaseStatus": "completed",
         "changesNotSentForReview": false
       }

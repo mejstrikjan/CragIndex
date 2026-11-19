@@ -14,6 +14,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ClimbingRoute, FilterState, SortState } from '../types';
 import { getFilteredRoutes, updateRoute } from '../database/routeRepository';
 import { getAllAreas } from '../database/areaRepository';
+import { getAllSectors } from '../database/sectorRepository';
+import { getAllCrags } from '../database/cragRepository';
 import { RouteCard } from '../components/RouteCard';
 import { RouteFilterSheet } from '../components/RouteFilterSheet';
 import { FilterBar } from '../components/FilterBar';
@@ -52,6 +54,9 @@ export function HomeScreen() {
   const styles = useThemedStyles(createStyles);
   const [routes, setRoutes] = useState<ClimbingRoute[]>([]);
   const [areaNames, setAreaNames] = useState<Record<string, string>>({});
+  const [sectorOptions, setSectorOptions] = useState<
+    Array<{ id: string; name: string; parentName: string | null }>
+  >([]);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterState>(DEFAULT_ROUTE_FILTER);
@@ -73,8 +78,34 @@ export function HomeScreen() {
   );
 
   const loadRoutes = useCallback(async () => {
-    const [data, areas] = await Promise.all([getFilteredRoutes(search, filter, sort), getAllAreas()]);
+    const [data, areas, sectors, crags] = await Promise.all([
+      getFilteredRoutes(search, filter, sort),
+      getAllAreas(),
+      getAllSectors(),
+      getAllCrags(),
+    ]);
+
     setAreaNames(Object.fromEntries(areas.map((area) => [area.id, area.name])));
+
+    // Sektory se napříč skalami jmenují stejně ("Stěna A"), takže k nim patří
+    // i jméno nadřazené skály nebo oblasti, aby šly v nabídce rozeznat.
+    const parentNames: Record<string, string> = {
+      ...Object.fromEntries(areas.map((area) => [area.id, area.name])),
+      ...Object.fromEntries(crags.map((crag) => [crag.id, crag.name])),
+    };
+    setSectorOptions(
+      sectors
+        .map((sector) => ({
+          id: sector.id,
+          name: sector.name,
+          parentName:
+            (sector.crag_id ? parentNames[sector.crag_id] : null) ??
+            (sector.area_id ? parentNames[sector.area_id] : null) ??
+            null,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'cs'))
+    );
+
     setRoutes(data);
   }, [search, filter, sort]);
 
@@ -99,7 +130,10 @@ export function HomeScreen() {
   }, []);
 
   const filterChips = useMemo(() => {
-    const chips = buildRouteFilterChips(filter)
+    const chips = buildRouteFilterChips(
+      filter,
+      Object.fromEntries(sectorOptions.map((option) => [option.id, option.name]))
+    )
       // Co má svůj přepínač v liště, nedubluje se ještě jako štítek. Platí to
       // ale jen pro stav, který ten přepínač umí ukázat — „Vylezené“ se
       // zapíná jen v panelu, takže štítek je jediné, co na něj upozorní.
@@ -123,7 +157,7 @@ export function HomeScreen() {
     }
 
     return chips;
-  }, [filter, hideClimbed, sort]);
+  }, [filter, hideClimbed, sectorOptions, sort]);
 
   const handleToggleFavorite = useCallback(
     async (route: ClimbingRoute) => {
@@ -310,6 +344,7 @@ export function HomeScreen() {
         filter={filter}
         sort={sort}
         resultCount={draftResultCount}
+        sectorOptions={sectorOptions}
         onDraftChange={handleDraftChange}
         onApply={handleApplyFilters}
         onClose={() => setFilterSheetVisible(false)}

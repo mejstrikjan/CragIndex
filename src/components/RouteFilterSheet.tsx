@@ -14,6 +14,7 @@ import {
   SortState,
   getGradesForSystem,
 } from '../types';
+import { resolveSectorIds } from '../utils/routeFilters';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { BottomSheet } from './BottomSheet';
@@ -47,6 +48,11 @@ interface RouteFilterSheetProps {
    * databází, aby šlo tlačítko popsat konkrétním číslem.
    */
   resultCount: number | null;
+  /**
+   * Sektory, které jde vybrat. Rodič je načítá z databáze, panel je jen
+   * zobrazuje. Prázdný seznam sekci schová.
+   */
+  sectorOptions: Array<{ id: string; name: string; parentName: string | null }>;
   /** Hlásí rozpracovaný stav nahoru, aby mohl rodič spočítat `resultCount`. */
   onDraftChange: (filter: FilterState, sort: SortState) => void;
   onApply: (filter: FilterState, sort: SortState) => void;
@@ -66,6 +72,7 @@ export function RouteFilterSheet({
   filter,
   sort,
   resultCount,
+  sectorOptions,
   onDraftChange,
   onApply,
   onClose,
@@ -250,6 +257,39 @@ export function RouteFilterSheet({
           Opakovaným klepnutím na aktivní řazení přepnete směr.
         </Text>
       </View>
+
+      {sectorOptions.length > 0 ? (
+        <>
+          <View style={styles.divider} />
+
+          <View>
+            <Text style={styles.groupLabel}>Sektor</Text>
+            <ChipRow>
+              {sectorOptions.map((option) => {
+                const selected = resolveSectorIds(draftFilter).includes(option.id);
+                return (
+                  <Chip
+                    key={option.id}
+                    label={option.parentName ? `${option.name} · ${option.parentName}` : option.name}
+                    active={selected}
+                    onPress={() =>
+                      updateFilter({
+                        ...draftFilter,
+                        sectorIds: selected
+                          ? resolveSectorIds(draftFilter).filter((item) => item !== option.id)
+                          : [...resolveSectorIds(draftFilter), option.id],
+                      })
+                    }
+                  />
+                );
+              })}
+            </ChipRow>
+            <Text style={styles.groupHint}>
+              Bez výběru se zobrazují cesty ze všech sektorů.
+            </Text>
+          </View>
+        </>
+      ) : null}
 
       <View style={styles.divider} />
 

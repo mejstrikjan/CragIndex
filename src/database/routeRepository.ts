@@ -1,6 +1,6 @@
 import { getDatabase } from './database';
 import { ClimbingRoute, FilterState, SortState, getGradeIndex } from '../types';
-import { resolveAscentFilter, resolveDateAddedRange } from '../utils/routeFilters';
+import { resolveAscentFilter, resolveDateAddedRange, resolveSectorIds } from '../utils/routeFilters';
 import {
   buildRouteNameUniquenessParams,
   DUPLICATE_ROUTE_NAME_MESSAGE,
@@ -87,6 +87,12 @@ export async function getFilteredRoutes(
   if (filter.types.length > 0) {
     conditions.push(`routes.type IN (${filter.types.map(() => '?').join(', ')})`);
     params.push(...filter.types);
+  }
+
+  const sectorIds = resolveSectorIds(filter);
+  if (sectorIds.length > 0) {
+    conditions.push(`routes.sector_id IN (${sectorIds.map(() => '?').join(', ')})`);
+    params.push(...sectorIds);
   }
 
   if (filter.minRating > 0) {

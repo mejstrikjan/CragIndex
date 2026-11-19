@@ -14,6 +14,7 @@ import { formatStoredDate, parseStoredDate, toStoredDate } from './date';
 
 export const DEFAULT_ROUTE_FILTER: FilterState = {
   types: [],
+  sectorIds: [],
   gradeMin: '',
   gradeMax: '',
   gradeSystem: 'French',
@@ -74,9 +75,21 @@ export const ROUTE_SORT_OPTIONS: Array<{ field: SortField; label: string }> = [
 export const GRADE_SYSTEMS: GradeSystem[] = ['French', 'Česká', 'UIAA', 'V-scale'];
 
 /** Počet aktivních filtrů pro odznak na tlačítku. Řazení se nepočítá. */
+/**
+ * Vybrané sektory, tolerantně.
+ *
+ * Stejný důvod jako u `resolveDateAddedRange`: filtr poskládaný jinde než
+ * z `DEFAULT_ROUTE_FILTER` tohle pole mít nemusí (třeba uložený ze starší
+ * verze aplikace) a to nesmí shodit dotaz.
+ */
+export function resolveSectorIds(filter: FilterState): string[] {
+  return Array.isArray(filter.sectorIds) ? filter.sectorIds : [];
+}
+
 export function countActiveRouteFilters(filter: FilterState): number {
   return (
     filter.types.length +
+    resolveSectorIds(filter).length +
     filter.statuses.length +
     (filter.minRating > 0 ? 1 : 0) +
     (filter.gradeMin || filter.gradeMax ? 1 : 0) +
@@ -202,8 +215,23 @@ export interface RouteFilterChip {
 }
 
 /** Aktivní filtry jako štítky, v pořadí odpovídajícím sekcím v panelu. */
-export function buildRouteFilterChips(filter: FilterState): RouteFilterChip[] {
+export function buildRouteFilterChips(
+  filter: FilterState,
+  /** Jména sektorů podle ID, ať štítek neukazuje UUID. */
+  sectorNames: Record<string, string> = {}
+): RouteFilterChip[] {
   const chips: RouteFilterChip[] = [];
+
+  resolveSectorIds(filter).forEach((sectorId) => {
+    chips.push({
+      key: `sector-${sectorId}`,
+      label: sectorNames[sectorId] ?? 'Sektor',
+      clear: (current) => ({
+        ...current,
+        sectorIds: resolveSectorIds(current).filter((item) => item !== sectorId),
+      }),
+    });
+  });
 
   filter.types.forEach((type) => {
     const label = ROUTE_TYPE_OPTIONS.find((option) => option.value === type)?.label ?? type;

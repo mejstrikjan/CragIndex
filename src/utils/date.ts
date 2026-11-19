@@ -48,3 +48,36 @@ export function formatStoredDate(
 ): string {
   return formatDateForDisplay(parseStoredDate(value), options);
 }
+
+/** Čas z ISO timestampu, např. `9:05`. */
+export function formatTimeOfDay(isoTimestamp: string | null | undefined): string {
+  if (!isoTimestamp) {
+    return '';
+  }
+
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) {
+    return '';
+  }
+
+  return parsed.toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' });
+}
+
+/**
+ * Rozsah session, např. `9:05–11:40`.
+ *
+ * Bez času se dvě session ve stejný den a oblasti tváří jako jeden záznam -
+ * uživatel pak nepozná ranní od odpolední.
+ */
+export function formatSessionTimeRange(
+  startedAt: string,
+  endedAt: string | null | undefined
+): string {
+  const start = formatTimeOfDay(startedAt);
+  if (!start) {
+    return '';
+  }
+
+  const end = formatTimeOfDay(endedAt);
+  return end && end !== start ? `${start}–${end}` : start;
+}

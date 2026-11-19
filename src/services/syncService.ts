@@ -158,11 +158,31 @@ interface DuplicateCandidateResponse {
   duplicateMatch?: DuplicateMatchSummary | null;
 }
 
+/** Důvody, proč se cesta při hromadném zveřejnění přeskočila. */
+export type SkipReason =
+  | 'no_area'
+  | 'pending_review'
+  | 'needs_changes'
+  | 'already_published';
+
+export const SKIP_REASON_LABELS: Record<SkipReason, string> = {
+  no_area: 'Chybí oblast',
+  pending_review: 'Už čeká na schválení',
+  needs_changes: 'Moderátor si vyžádal úpravy',
+  already_published: 'Už zveřejněno bez změn',
+};
+
 export interface PublishAllRoutesSummary {
   created: number;
   updated: number;
   submitted: number;
   skipped: number;
+  /**
+   * Které cesty se přeskočily a proč. Samotný počet uživateli nestačí -
+   * „Přeskočeno: 5“ mu neřekne, jestli má pět cest bez oblasti, nebo jen
+   * pět už zveřejněných bez změny.
+   */
+  skippedRoutes: Array<{ routeId: string; routeName: string; reason: SkipReason }>;
   failed: Array<{ routeId: string; routeName: string; reason: string }>;
 }
 
@@ -572,27 +592,33 @@ export async function publishAllRoutesToCatalog(): Promise<PublishAllRoutesSumma
     updated: 0,
     submitted: 0,
     skipped: 0,
+    skippedRoutes: [],
     failed: [],
+  };
+
+  const skip = (route: { id: string; name: string }, reason: SkipReason): void => {
+    summary.skipped += 1;
+    summary.skippedRoutes.push({ routeId: route.id, routeName: route.name, reason });
   };
 
   for (const route of routes) {
     if (!route.area_id) {
-      summary.skipped += 1;
+      skip(route, 'no_area');
       continue;
     }
 
     if (hasPendingPublishSubmission(route) && !routeNeedsSubmissionRefresh(route)) {
-      summary.skipped += 1;
+      skip(route, 'pending_review');
       continue;
     }
 
     if ((hasChangesRequestedPublishSubmission(route) || hasRejectedPublishSubmission(route)) && !routeNeedsSubmissionRefresh(route)) {
-      summary.skipped += 1;
+      skip(route, 'needs_changes');
       continue;
     }
 
     if (route.catalog_route_id && !routeNeedsPublishRefresh(route) && !hasPendingPublishSubmission(route)) {
-      summary.skipped += 1;
+      skip(route, 'already_published');
       continue;
     }
 

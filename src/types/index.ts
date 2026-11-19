@@ -385,6 +385,13 @@ export type AscentFilter = 'all' | 'unclimbed' | 'climbed';
 
 export interface FilterState {
   types: RouteType[];
+  /**
+   * Omezení na vybrané sektory. Prázdné pole = bez omezení.
+   *
+   * Drží se ID, ne jména - sektor se dá přejmenovat, aniž by filtr přestal
+   * platit.
+   */
+  sectorIds: string[];
   gradeMin: string;
   gradeMax: string;
   gradeSystem: GradeSystem;

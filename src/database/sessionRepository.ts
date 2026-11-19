@@ -1,6 +1,6 @@
 import { getDatabase } from './database';
 import { ClimbingSession, AscentStyle, GradeSystem, getGradesForSystem } from '../types';
-import { formatStoredDate, getTodayStoredDate } from '../utils/date';
+import { formatStoredDate, formatTimeOfDay, getTodayStoredDate } from '../utils/date';
 
 function generateId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -23,7 +23,7 @@ export interface SessionAnalytics {
 }
 
 export function getSuggestedSessionName(date = getTodayStoredDate()): string {
-  return buildAutoSessionName(date);
+  return buildAutoSessionName(date, null, new Date().toISOString());
 }
 
 export async function getActiveSession(): Promise<ClimbingSession | null> {
@@ -38,7 +38,9 @@ export async function startSession(config?: { name?: string; notes?: string; aut
   const now = new Date().toISOString();
   const date = getTodayStoredDate();
   const autoName = config?.autoName ?? !config?.name?.trim();
-  const label = autoName ? buildAutoSessionName(date) : config?.name?.trim() || buildAutoSessionName(date);
+  const label = autoName
+    ? buildAutoSessionName(date, null, now)
+    : config?.name?.trim() || buildAutoSessionName(date, null, now);
   const notes = config?.notes?.trim() ?? '';
 
   await db.withTransactionAsync(async () => {
@@ -248,7 +250,10 @@ export async function getSessionAnalytics(sessionId: string): Promise<SessionAna
 
 export async function refreshSessionAutoName(sessionId: string): Promise<void> {
   const db = await getDatabase();
-  const session = await db.getFirstAsync<any>('SELECT id, date, auto_name FROM sessions WHERE id = ?', [sessionId]);
+  const session = await db.getFirstAsync<any>(
+    'SELECT id, date, auto_name, started_at FROM sessions WHERE id = ?',
+    [sessionId]
+  );
 
   if (!session || session.auto_name !== 1) {
     return;
@@ -266,7 +271,11 @@ export async function refreshSessionAutoName(sessionId: string): Promise<void> {
     [sessionId]
   );
 
-  const nextName = buildAutoSessionName(session.date, dominantArea?.name ?? null);
+  const nextName = buildAutoSessionName(
+    session.date,
+    dominantArea?.name ?? null,
+    session.started_at
+  );
   await db.runAsync(
     `UPDATE sessions
      SET name = ?, updated_at = ?, synced = 0
@@ -298,7 +307,17 @@ function mapSummaryRow(row: any): SessionSummary {
   };
 }
 
-function buildAutoSessionName(date: string, areaName?: string | null): string {
-  const dateLabel = formatStoredDate(date);
-  return areaName?.trim() ? `${dateLabel} · ${areaName.trim()}` : dateLabel;
+/**
+ * Jméno pro automaticky pojmenovanou session.
+ *
+ * Čas začátku tu je schválně: bez něj mají dvě session ve stejný den a
+ * oblasti úplně stejný popisek a v seznamu je nejde od sebe odlišit.
+ */
+function buildAutoSessionName(
+  date: string,
+  areaName?: string | null,
+  startedAt?: string | null
+): string {
+  const parts = [formatStoredDate(date), formatTimeOfDay(startedAt), areaName?.trim() || ''];
+  return parts.filter(Boolean).join(' · ');
 }

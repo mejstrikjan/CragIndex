@@ -16,7 +16,7 @@ import { Screen, SectionLabel } from '../components/Screen';
 import { StatGrid } from '../components/StatGrid';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
-import { formatStoredDate } from '../utils/date';
+import { formatSessionTimeRange, formatStoredDate } from '../utils/date';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -194,7 +194,14 @@ export function SessionHistoryScreen() {
                               <Text style={styles.sessionName} numberOfLines={1}>
                                 {session.name}
                               </Text>
-                              <Text style={styles.sessionDate}>{formatStoredDate(session.date)}</Text>
+                              <Text style={styles.sessionDate}>
+                                {[
+                                  formatStoredDate(session.date),
+                                  formatSessionTimeRange(session.started_at, session.ended_at),
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </Text>
                             </View>
                             <View style={styles.barTrack}>
                               <View style={[styles.barFill, { width }]} />

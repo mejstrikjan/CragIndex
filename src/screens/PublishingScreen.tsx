@@ -9,7 +9,7 @@ import {
 } from '../database/moderationNotificationRepository';
 import { getAllRoutes } from '../database/routeRepository';
 import { refreshSyncSession } from '../database/syncRepository';
-import { publishAllRoutesToCatalog } from '../services/syncService';
+import { publishAllRoutesToCatalog, SKIP_REASON_LABELS } from '../services/syncService';
 import { ModerationNotification } from '../types';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
@@ -95,8 +95,25 @@ export function PublishingScreen() {
         `Nově zveřejněno: ${result.created}`,
         `Aktualizováno: ${result.updated}`,
         `Odesláno ke schválení: ${result.submitted}`,
-        `Přeskočeno: ${result.skipped}`,
       ];
+
+      if (result.skipped > 0) {
+        lines.push(`Přeskočeno: ${result.skipped}`);
+
+        // Jmenovitý rozpis, ne jen číslo - uživatel musí poznat, kterých cest
+        // se to týká, jinak s tím nemůže nic udělat.
+        const byReason = new Map<string, string[]>();
+        for (const item of result.skippedRoutes) {
+          const label = SKIP_REASON_LABELS[item.reason];
+          byReason.set(label, [...(byReason.get(label) ?? []), item.routeName]);
+        }
+
+        for (const [label, names] of byReason) {
+          const shown = names.slice(0, 4).join(', ');
+          const rest = names.length > 4 ? ` a ${names.length - 4} dalších` : '';
+          lines.push(`• ${label} (${names.length}): ${shown}${rest}`);
+        }
+      }
 
       if (result.failed.length > 0) {
         lines.push(`Chyby: ${result.failed.length}`);
