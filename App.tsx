@@ -21,6 +21,9 @@ import {
 import { getSyncAccount } from './src/database/syncRepository';
 import { UpdateRequiredScreen } from './src/screens/UpdateRequiredScreen';
 import { flushFeedbackQueue } from './src/services/feedbackService';
+import { resolveReleaseNotesOnStartup } from './src/services/releaseNotesService';
+import { ReleaseNotesSheet } from './src/components/ReleaseNotesSheet';
+import type { ReleaseNote } from './src/config/releaseNotes';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -64,6 +67,7 @@ function AppShell() {
           <ToastProvider>
             <PushNotificationBridge />
             <FeedbackQueueBridge />
+            <ReleaseNotesBridge />
             <AppNavigator />
           </ToastProvider>
         </SyncAuthProvider>
@@ -107,6 +111,32 @@ function AppVersionGate({ children }: { children: React.ReactNode }) {
   }
 
   return <>{children}</>;
+}
+
+/**
+ * Ukáže jednou po aktualizaci panel s novinkami.
+ *
+ * Rozhodnutí i zápis „tuhle verzi už viděl" dělá `releaseNotesService`, tady
+ * zůstává jen zobrazení. Čerstvá instalace nic nedostane.
+ */
+function ReleaseNotesBridge() {
+  const [note, setNote] = useState<ReleaseNote | null>(null);
+
+  useEffect(() => {
+    resolveReleaseNotesOnStartup()
+      .then((decision) => setNote(decision.note))
+      .catch((error) => {
+        // Novinky jsou ozdoba. Když se nepovedou, appka jede dál.
+        console.warn(
+          '[release-notes] check failed:',
+          error instanceof Error ? error.message : 'unknown error'
+        );
+      });
+  }, []);
+
+  return (
+    <ReleaseNotesSheet visible={note !== null} note={note} onClose={() => setNote(null)} />
+  );
 }
 
 /**

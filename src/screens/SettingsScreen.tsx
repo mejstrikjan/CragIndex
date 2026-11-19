@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Constants from 'expo-constants';
@@ -8,6 +8,8 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import { useAppTheme, type ThemePreference } from '../theme';
 import { Screen, SectionLabel } from '../components/Screen';
 import { ListGroup, ListRow } from '../components/ListRow';
+import { ReleaseNotesSheet } from '../components/ReleaseNotesSheet';
+import { getCurrentReleaseNote } from '../services/releaseNotesService';
 
 const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
 
@@ -30,6 +32,10 @@ export function SettingsScreen() {
   const [username, setUsername] = useState('');
   const [authenticated, setAuthenticated] = useState(false);
   const [syncMode, setSyncMode] = useState<SyncMode>('auto');
+  const [releaseNotesVisible, setReleaseNotesVisible] = useState(false);
+
+  // Novinky k aktuální verzi. Když pro ni žádné nejsou, řádek se nenabídne.
+  const releaseNote = useMemo(() => getCurrentReleaseNote(), []);
 
   const loadOverview = useCallback(async () => {
     const [account, mode] = await Promise.all([refreshSyncSession(), getSyncMode()]);
@@ -86,6 +92,14 @@ export function SettingsScreen() {
           subtitle="Co nefunguje, co chybí, co by šlo líp"
           onPress={() => navigation.navigate('Feedback')}
         />
+        {releaseNote ? (
+          <ListRow
+            icon="bolt"
+            title="Co je nového"
+            subtitle={releaseNote.title}
+            onPress={() => setReleaseNotesVisible(true)}
+          />
+        ) : null}
         <ListRow
           icon="info"
           title="O aplikaci"
@@ -93,6 +107,12 @@ export function SettingsScreen() {
           onPress={() => navigation.navigate('About')}
         />
       </ListGroup>
+
+      <ReleaseNotesSheet
+        visible={releaseNotesVisible}
+        note={releaseNote}
+        onClose={() => setReleaseNotesVisible(false)}
+      />
     </Screen>
   );
 }
