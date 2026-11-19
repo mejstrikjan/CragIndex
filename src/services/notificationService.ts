@@ -212,8 +212,15 @@ export async function registerPushNotifications(): Promise<string> {
     throw new Error('Push notifikace nejsou v zařízení povolené.');
   }
 
-  const tokenResponse = await Notifications.getExpoPushTokenAsync();
-  const expoPushToken = tokenResponse.data;
+  let expoPushToken: string;
+  try {
+    const tokenResponse = await Notifications.getExpoPushTokenAsync();
+    expoPushToken = tokenResponse.data;
+  } catch (error) {
+    // Technický detail si necháme v logu, uživateli ukážeme česky a srozumitelně.
+    console.warn('[notifications] Získání push tokenu selhalo:', error);
+    throw new Error(describePushTokenError(error));
+  }
 
   if (!expoPushToken) {
     throw new Error('Nepodařilo se získat push token zařízení.');
@@ -438,4 +445,46 @@ export function formatNotificationTime(createdAt: string): string {
   if (diffDays < 7) return `před ${diffDays} dny`;
 
   return date.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'short' });
+}
+
+/**
+ * Přeloží chyby z `expo-notifications` do českých zpráv.
+ *
+ * Bez tohohle se uživateli v toastu zobrazí surová anglická věta včetně odkazu
+ * na dokumentaci Expa - viz `PushTokenModule.kt` a `getExpoPushTokenAsync.ts`,
+ * které chybu formulují pro vývojáře, ne pro uživatele.
+ */
+function describePushTokenError(error: unknown): string {
+  const code = typeof (error as { code?: unknown })?.code === 'string'
+    ? ((error as { code: string }).code)
+    : '';
+  const message = error instanceof Error ? error.message : String(error);
+
+  switch (code) {
+    // Chybí `projectId` v manifestu, případně FCM konfigurace na straně Expa.
+    case 'ERR_NOTIFICATIONS_NO_EXPERIENCE_ID':
+    case 'ERR_NOTIFICATIONS_NO_APPLICATION_ID':
+    case 'ERR_NOTIFICATIONS_SERVER_ERROR':
+      return 'Push notifikace nejsou v této verzi aplikace správně nastavené. Zkuste to prosím znovu po aktualizaci aplikace.';
+
+    case 'ERR_NOTIFICATIONS_NETWORK_ERROR':
+      return 'Nepodařilo se spojit s notifikační službou. Zkontrolujte připojení k internetu a zkuste to znovu.';
+
+    case 'E_REGISTRATION_FAILED':
+      // Firebase není v buildu inicializovaný (chybí google-services.json).
+      if (message.includes('fcm-credentials') || message.includes('FirebaseApp')) {
+        return 'Push notifikace nejsou v této verzi aplikace k dispozici. Budou fungovat po aktualizaci z Google Play.';
+      }
+      // Jinak se token nepodařilo vyzvednout z Google Play services.
+      return 'Zařízení se nepodařilo zaregistrovat pro push notifikace. Zkontrolujte, že máte aktuální Google Play services a připojení k internetu.';
+
+    default:
+      break;
+  }
+
+  if (message.includes('Google Play')) {
+    return 'Na tomto zařízení chybí Google Play services, bez kterých push notifikace nefungují.';
+  }
+
+  return 'Push notifikace se nepodařilo zapnout. Zkuste to prosím znovu později.';
 }

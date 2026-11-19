@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "651355801474",
+    "project_id": "cragindex",
+    "storage_bucket": "cragindex.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:651355801474:android:5b580253bf21b8cc72319b",
+        "android_client_info": {
+          "package_name": "app.cragindex.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCFXwJ5xceWmW_DrW7i7mPvnJwzWOP2V2c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
