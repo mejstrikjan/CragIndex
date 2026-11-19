@@ -2,6 +2,7 @@ import { AppState, AppStateStatus } from 'react-native';
 import { getSyncMode, SyncMode } from '../database/preferencesRepository';
 import { getSyncAccount } from '../database/syncRepository';
 import { syncNow, SyncRunSummary } from './syncService';
+import { getAppVersionStatus } from './appVersionGate';
 
 type SyncListener = (summary: SyncRunSummary | null, error: Error | null) => void;
 
@@ -89,6 +90,12 @@ export async function performManualPull(): Promise<SyncRunSummary> {
 }
 
 async function performSyncIfNeeded(): Promise<void> {
+  // Nepodporovanou verzi server odmítne s 426. Zkoušet to na pozadí znovu a
+  // znovu by uživateli jen chrlilo chyby, aniž by se cokoli synchronizovalo.
+  if (!getAppVersionStatus().supported) {
+    return;
+  }
+
   const now = Date.now();
   if (now - lastSyncTimestamp < MIN_SYNC_INTERVAL_MS) {
     return;
@@ -100,6 +107,12 @@ async function performSyncIfNeeded(): Promise<void> {
 async function performSyncNow(): Promise<SyncRunSummary> {
   if (isSyncing) {
     throw new Error('Synchronizace už probíhá.');
+  }
+
+  if (!getAppVersionStatus().supported) {
+    throw new Error(
+      'Synchronizace vyžaduje aktuální verzi aplikace. Aktualizujte ji z Google Play.'
+    );
   }
 
   const account = await getSyncAccount();

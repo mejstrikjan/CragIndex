@@ -19,7 +19,7 @@ import {
   type AppVersionStatus,
 } from './src/services/appVersionGate';
 import { getSyncAccount } from './src/database/syncRepository';
-import { UpdateRequiredScreen } from './src/screens/UpdateRequiredScreen';
+import { UpdateRequiredSheet } from './src/components/UpdateRequiredSheet';
 import { flushFeedbackQueue } from './src/services/feedbackService';
 import { resolveReleaseNotesOnStartup } from './src/services/releaseNotesService';
 import { ReleaseNotesSheet } from './src/components/ReleaseNotesSheet';
@@ -77,15 +77,20 @@ function AppShell() {
 }
 
 /**
- * Zeď pro verze, které už server nepodporuje.
+ * Upozornění na verzi, kterou už server nepodporuje.
  *
- * Kontrola na startu je jen kvůli UX — ať uživatel vidí, co se děje, místo
- * chyby u každé akce. Vynucení drží server (426 Upgrade Required), takže se
- * tudy nedá nic obejít. Když server neodpoví, aplikace běží dál: je to
- * offline-first appka a nedostupný server nesmí znamenat zamčenou appku.
+ * Není to zeď: appka běží dál v offline režimu nad lokální SQLite. Server si
+ * svoje stejně ohlídá sám (426 Upgrade Required), takže se nic neobchází —
+ * jen uživatele neodstřihneme od vlastního deníku, když je pod skalami bez
+ * signálu a aktualizovat ani nemůže.
+ *
+ * Panel se ukáže jednou za spuštění. Po zavření se znovu neotevírá, aby
+ * neskákal přes obrazovku při každém dalším requestu, kterému server odpoví
+ * 426.
  */
 function AppVersionGate({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AppVersionStatus>(getAppVersionStatus);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     const unsubscribe = addAppVersionListener(setStatus);
@@ -106,11 +111,16 @@ function AppVersionGate({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, []);
 
-  if (!status.supported) {
-    return <UpdateRequiredScreen status={status} />;
-  }
-
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <UpdateRequiredSheet
+        visible={!status.supported && !dismissed}
+        status={status}
+        onClose={() => setDismissed(true)}
+      />
+    </>
+  );
 }
 
 /**
