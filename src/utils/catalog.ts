@@ -1,6 +1,8 @@
 import {
   PublicRouteBundle,
+  PublicRouteCommunitySignals,
   PublicRouteQualityMetadata,
+  PublicRouteValidationSignal,
   ROUTE_TYPE_OPTIONS,
 } from '../types';
 import type { PublicRouteVersion } from '../services/syncService';
@@ -193,8 +195,10 @@ export function buildRouteQualityBadges(quality: PublicRouteQualityMetadata): Ar
 }> {
   const badges: Array<{ label: string; tone: 'success' | 'warning' | 'primary' }> = [];
   const lastCheckAgeDays = calculateAgeInDays(quality.last_quality_check_at);
+  const validationCount = quality.community_validation_count ?? 0;
+  const disputeCount = quality.community_dispute_count ?? 0;
 
-  if (quality.community_confirmation_count >= 1) {
+  if (quality.community_confirmation_count >= 1 || validationCount >= 1) {
     badges.push({ label: 'Potvrzeno komunitou', tone: 'success' });
   }
   if (quality.publisher_verification_status === 'verified') {
@@ -203,11 +207,99 @@ export function buildRouteQualityBadges(quality: PublicRouteQualityMetadata): Ar
   if (lastCheckAgeDays !== null && lastCheckAgeDays <= 120) {
     badges.push({ label: 'Nedávno upraveno', tone: 'success' });
   }
-  if (badges.length === 0 || lastCheckAgeDays === null || lastCheckAgeDays > 365) {
+  // Rozpor od komunity je silnější signál než stáří poslední kontroly:
+  // záznam, který někdo aktivně rozporuje, potřebuje kontrolu vždycky.
+  if (
+    disputeCount > 0 ||
+    badges.length === 0 ||
+    lastCheckAgeDays === null ||
+    lastCheckAgeDays > 365
+  ) {
     badges.push({ label: 'Potřebuje kontrolu', tone: 'warning' });
   }
 
   return badges;
+}
+
+const EMPTY_COMMUNITY_SIGNALS: PublicRouteCommunitySignals = {
+  signals: {
+    existence: { confirm_count: 0, dispute_count: 0, my_verdict: null, my_note: null },
+    grade: { confirm_count: 0, dispute_count: 0, my_verdict: null, my_note: null },
+    location: { confirm_count: 0, dispute_count: 0, my_verdict: null, my_note: null },
+  },
+  confirm_total: 0,
+  dispute_total: 0,
+  disputed: false,
+};
+
+/**
+ * Komunitní signály bundlu s doplněnými nulami.
+ *
+ * Starší server ani starší záznam v lokální cache katalogu signály neposílá,
+ * takže UI nesmí spoléhat na to, že v bundlu jsou.
+ */
+export function getCommunitySignals(bundle: PublicRouteBundle): PublicRouteCommunitySignals {
+  const raw = bundle.community_signals;
+  if (!raw || !raw.signals) {
+    return EMPTY_COMMUNITY_SIGNALS;
+  }
+
+  return {
+    signals: {
+      existence: { ...EMPTY_COMMUNITY_SIGNALS.signals.existence, ...raw.signals.existence },
+      grade: { ...EMPTY_COMMUNITY_SIGNALS.signals.grade, ...raw.signals.grade },
+      location: { ...EMPTY_COMMUNITY_SIGNALS.signals.location, ...raw.signals.location },
+    },
+    confirm_total: raw.confirm_total ?? 0,
+    dispute_total: raw.dispute_total ?? 0,
+    disputed: Boolean(raw.disputed),
+  };
+}
+
+/** Texty pro tlačítka lehké validace v detailu veřejné cesty. */
+export const COMMUNITY_SIGNAL_LABELS: Record<
+  PublicRouteValidationSignal,
+  { title: string; confirm: string; dispute: string }
+> = {
+  existence: {
+    title: 'Existence cesty',
+    confirm: 'Cesta tam je',
+    dispute: 'Cestu jsem nenašel',
+  },
+  grade: {
+    title: 'Obtížnost',
+    confirm: 'Obtížnost sedí',
+    dispute: 'Obtížnost nesedí',
+  },
+  location: {
+    title: 'Lokace',
+    confirm: 'Lokace sedí',
+    dispute: 'Lokace nesedí',
+  },
+};
+
+export const COMMUNITY_SIGNAL_ORDER: PublicRouteValidationSignal[] = [
+  'existence',
+  'grade',
+  'location',
+];
+
+/** Jednořádkový souhrn hlasů u jednoho signálu. */
+export function formatCommunitySignalMeta(
+  summary: { confirm_count: number; dispute_count: number }
+): string {
+  if (summary.confirm_count === 0 && summary.dispute_count === 0) {
+    return 'Zatím bez hlasů';
+  }
+
+  const parts: string[] = [];
+  if (summary.confirm_count > 0) {
+    parts.push(`${summary.confirm_count}× potvrzeno`);
+  }
+  if (summary.dispute_count > 0) {
+    parts.push(`${summary.dispute_count}× rozpor`);
+  }
+  return parts.join(' · ');
 }
 
 export function buildRouteQualitySummary(quality: PublicRouteQualityMetadata): string {
@@ -225,6 +317,18 @@ export function buildRouteQualitySummary(quality: PublicRouteQualityMetadata): s
         ? '1 schválená katalogová úprava'
         : `${quality.approved_edit_count} schválené katalogové úpravy`
     );
+  }
+
+  const validationCount = quality.community_validation_count ?? 0;
+  if (validationCount > 0) {
+    parts.push(
+      validationCount === 1 ? '1 potvrzení od komunity' : `${validationCount} potvrzení od komunity`
+    );
+  }
+
+  const disputeCount = quality.community_dispute_count ?? 0;
+  if (disputeCount > 0) {
+    parts.push(disputeCount === 1 ? '1 rozpor' : `${disputeCount} rozpory`);
   }
 
   if (quality.last_quality_check_at) {

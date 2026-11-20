@@ -18,6 +18,15 @@ import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { formatStoredDate } from '../utils/date';
 import { describeRouteType } from '../utils/routeType';
+import { syncSessionIdleReminder } from '../services/sessionGuardService';
+import {
+  describeNearestArea,
+  findNearestAreas,
+  type NearestArea,
+} from '../services/nearestAreaService';
+import { getAllAreas } from '../database/areaRepository';
+import { clearDismissedSessionAreaContext } from '../database/preferencesRepository';
+import { Chip, ChipRow } from '../components/Chip';
 
 interface AscentWithRoute extends Ascent {
   routeName: string;
@@ -40,6 +49,11 @@ export function LogbookScreen() {
   const [newSessionNotes, setNewSessionNotes] = useState('');
   const [suggestedSessionName, setSuggestedSessionName] = useState('');
   const [sessionModalMode, setSessionModalMode] = useState<'create' | 'edit'>('create');
+  const [sessionAreaId, setSessionAreaId] = useState<string | null>(null);
+  const [areaOptions, setAreaOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [nearestAreas, setNearestAreas] = useState<NearestArea[]>([]);
+  const [locating, setLocating] = useState(false);
+  const [locationHint, setLocationHint] = useState('');
   const [endedSessionSummary, setEndedSessionSummary] = useState<SessionAnalytics | null>(null);
   const [sessionSummaryVisible, setSessionSummaryVisible] = useState(false);
   const [quickAddRoutes, setQuickAddRoutes] = useState<ClimbingRoute[]>([]);
@@ -126,6 +140,9 @@ export function LogbookScreen() {
   const handleSessionAction = async () => {
     if (activeSession) {
       await endActiveSession();
+      // Připomínka „Lezeš ještě?" se musí zrušit hned, ne až při dalším
+      // probuzení aplikace.
+      await syncSessionIdleReminder();
       const summary = await getSessionAnalytics(activeSession.id);
       if (summary) {
         setEndedSessionSummary(summary);
@@ -139,10 +156,21 @@ export function LogbookScreen() {
     setSuggestedSessionName(suggestedName);
     setNewSessionName(suggestedName);
     setNewSessionNotes('');
+    setSessionAreaId(null);
+    setNearestAreas([]);
+    setLocationHint('');
+    setAreaOptions(
+      (await getAllAreas())
+        .map((area) => ({ id: area.id, name: area.name }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'cs'))
+    );
     setSessionModalVisible(true);
+    // Nabídku „jsem tady" spustíme hned - uživatel pod skalami tak většinou
+    // jen potvrdí, co mu appka nabídne.
+    void handleLocateAreas();
   };
 
-  const openEditSessionModal = () => {
+  const openEditSessionModal = async () => {
     if (!activeSession) {
       return;
     }
@@ -151,8 +179,37 @@ export function LogbookScreen() {
     setSuggestedSessionName(activeSession.name);
     setNewSessionName(activeSession.name);
     setNewSessionNotes(activeSession.notes);
+    setSessionAreaId(activeSession.area_id ?? null);
+    setNearestAreas([]);
+    setLocationHint('');
+    setAreaOptions(
+      (await getAllAreas())
+        .map((area) => ({ id: area.id, name: area.name }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'cs'))
+    );
     setSessionModalVisible(true);
   };
+
+  /**
+   * „Jsem tady" podle GPS.
+   *
+   * Nabídne nejbližší oblasti podle souřadnic. Chybějící oprávnění ani vypnutá
+   * poloha není chyba - zůstane ruční výběr ze seznamu.
+   */
+  const handleLocateAreas = useCallback(async () => {
+    setLocating(true);
+    try {
+      const result = await findNearestAreas(5);
+      setNearestAreas(result.items);
+      setLocationHint(result.message ?? '');
+      // Nejbližší oblast se předvybere, ať to jde odklepnout jedním tapnutím.
+      if (result.items.length > 0) {
+        setSessionAreaId((current) => current ?? result.items[0].area.id);
+      }
+    } finally {
+      setLocating(false);
+    }
+  }, []);
 
   const handleSaveSession = async () => {
     Keyboard.dismiss();
@@ -167,16 +224,25 @@ export function LogbookScreen() {
         name: trimmedName,
         notes: newSessionNotes,
         autoName: trimmedName === suggestedSessionName,
+        areaId: sessionAreaId,
       });
     } else if (activeSession) {
       await updateSession(activeSession.id, {
         name: trimmedName,
         notes: newSessionNotes,
         auto_name: trimmedName === activeSession.name ? activeSession.auto_name : false,
+        area_id: sessionAreaId,
       });
+
+      // Změna oblasti je nový kontext, takže dřívější zrušení omezení už
+      // neplatí - jinak by se nová oblast na seznam nikdy nenasadila.
+      if ((activeSession.area_id ?? null) !== sessionAreaId) {
+        await clearDismissedSessionAreaContext();
+      }
     }
 
     setSessionModalVisible(false);
+    await syncSessionIdleReminder();
     await loadData();
   };
 
@@ -388,6 +454,68 @@ export function LogbookScreen() {
             placeholder="Název session"
             placeholderTextColor={colors.textMuted}
           />
+        </View>
+        <View>
+          <View style={styles.areaHeader}>
+            <Text style={styles.inputLabel}>Oblast</Text>
+            <TouchableOpacity
+              onPress={handleLocateAreas}
+              disabled={locating}
+              accessibilityRole="button"
+              accessibilityLabel="Najít nejbližší oblast podle polohy"
+            >
+              <Text style={[styles.areaLocateAction, locating && styles.areaLocateActionDisabled]}>
+                {locating ? 'Hledám…' : 'Jsem tady'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {nearestAreas.length > 0 ? (
+            <>
+              <ChipRow>
+                {nearestAreas.map((item) => (
+                  <Chip
+                    key={item.area.id}
+                    label={`${item.area.name} · ${describeNearestArea(item)}`}
+                    active={sessionAreaId === item.area.id}
+                    onPress={() =>
+                      setSessionAreaId(sessionAreaId === item.area.id ? null : item.area.id)
+                    }
+                  />
+                ))}
+              </ChipRow>
+              <Text style={styles.areaHint}>Nejbližší oblasti podle polohy.</Text>
+            </>
+          ) : null}
+
+          {locationHint ? <Text style={styles.areaHint}>{locationHint}</Text> : null}
+
+          {areaOptions.length > 0 ? (
+            <>
+              <ChipRow>
+                <Chip
+                  label="Bez oblasti"
+                  active={sessionAreaId === null}
+                  onPress={() => setSessionAreaId(null)}
+                />
+                {areaOptions
+                  .filter((option) => !nearestAreas.some((item) => item.area.id === option.id))
+                  .map((option) => (
+                    <Chip
+                      key={option.id}
+                      label={option.name}
+                      active={sessionAreaId === option.id}
+                      onPress={() =>
+                        setSessionAreaId(sessionAreaId === option.id ? null : option.id)
+                      }
+                    />
+                  ))}
+              </ChipRow>
+              <Text style={styles.areaHint}>
+                Podle oblasti se pak sám omezí seznam cest, dokud session běží.
+              </Text>
+            </>
+          ) : null}
         </View>
         <View>
           <Text style={styles.inputLabel}>Poznámka</Text>
@@ -618,6 +746,26 @@ function createStyles(colors: AppColors) {
     fontWeight: '700',
     color: colors.text,
     marginBottom: spacing.sm,
+  },
+  areaHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  areaLocateAction: {
+    ...typography.caption,
+    fontWeight: '800',
+    color: colors.primary,
+    marginBottom: spacing.sm,
+  },
+  areaLocateActionDisabled: {
+    color: colors.textMuted,
+  },
+  areaHint: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
   },
   sheetButton: {
     flex: 1,

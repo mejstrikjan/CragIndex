@@ -1,13 +1,14 @@
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, Switch } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { NotificationPreferences } from '../types';
+import { NotificationChannels, NotificationPreferences } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { Screen, SectionHint, SectionLabel } from '../components/Screen';
 import { SkeletonRowList } from '../components/Skeleton';
 import { useToast } from '../ui/toast';
 import {
+  fetchNotificationChannels,
   fetchNotificationPreferences,
   registerPushNotifications,
   unregisterStoredPushNotifications,
@@ -76,7 +77,12 @@ const PREFERENCE_ITEMS: PreferenceItem[] = [
     label: 'E-mailové notifikace',
     description: 'Dostávat důležité notifikace také e-mailem',
     category: 'channels',
-    disabled: true,
+  },
+  {
+    key: 'emailWeeklyDigest',
+    label: 'Týdenní souhrn e-mailem',
+    description: 'Jeden e-mail za týden s novými cestami ve sledovaných oblastech',
+    category: 'channels',
   },
 ];
 
@@ -86,13 +92,20 @@ export function NotificationPreferencesScreen() {
   const toast = useToast();
 
   const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
+  const [channels, setChannels] = useState<NotificationChannels | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
 
   const loadPreferences = useCallback(async () => {
     try {
-      const prefs = await fetchNotificationPreferences();
+      const [prefs, availableChannels] = await Promise.all([
+        fetchNotificationPreferences(),
+        // Nedostupnost téhle informace nesmí zablokovat celou obrazovku:
+        // bez ní se e-mailové přepínače jen nechají zamčené.
+        fetchNotificationChannels().catch(() => null),
+      ]);
       setPreferences(prefs);
+      setChannels(availableChannels);
     } catch (error) {
       toast.show({
         title: 'Chyba',
@@ -152,8 +165,16 @@ export function NotificationPreferencesScreen() {
     );
   }
 
+  const emailConfigured = channels?.email.configured === true;
   const notificationItems = PREFERENCE_ITEMS.filter((item) => item.category === 'notifications');
-  const channelItems = PREFERENCE_ITEMS.filter((item) => item.category === 'channels');
+  const channelItems = PREFERENCE_ITEMS.filter((item) => item.category === 'channels').map((item) =>
+    // E-mailové kanály se zamknou, dokud server nemá providera; jinak by
+    // přepínač vypadal funkčně a žádný e-mail by nepřišel.
+    item.key === 'emailEnabled' || item.key === 'emailWeeklyDigest'
+      ? { ...item, disabled: item.disabled || !emailConfigured }
+      : item
+  );
+  const weeklyDigestLocked = !preferences?.emailEnabled;
 
   return (
     <Screen>
@@ -194,7 +215,11 @@ export function NotificationPreferencesScreen() {
               <Switch
                 value={(preferences?.[item.key] as boolean) ?? false}
                 onValueChange={(value) => handleToggle(item.key, value)}
-                disabled={item.disabled || updating === item.key}
+                disabled={
+                  item.disabled ||
+                  updating === item.key ||
+                  (item.key === 'emailWeeklyDigest' && weeklyDigestLocked)
+                }
                 trackColor={{ false: colors.border, true: colors.primary }}
                 thumbColor={colors.surface}
               />
@@ -203,7 +228,9 @@ export function NotificationPreferencesScreen() {
         ))}
       </View>
       <SectionHint>
-        Push notifikace můžete zapnout hned. E-mailové notifikace zatím připravujeme.
+        {emailConfigured
+          ? 'Z e-mailů se dá odhlásit i odkazem přímo v e-mailu.'
+          : 'Push notifikace můžete zapnout hned. E-mailové notifikace nemá tenhle server nastavené.'}
       </SectionHint>
     </Screen>
   );

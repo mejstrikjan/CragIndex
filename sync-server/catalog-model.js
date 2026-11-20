@@ -30,6 +30,41 @@ function buildCatalogSelectQuery(whereClause = '', options = {}) {
       ON my_rating.catalog_route_id = route.id
      AND my_rating.user_id = ${options.myRatingParam}`
       : '';
+  // O6: vlastní komunitní signály se přibalí k bundlu, aby mobil nemusel
+  // dělat druhý request jen kvůli tomu, co uživatel u cesty už odklikl.
+  const myValidationSelect =
+    options.myRatingParam
+      ? `
+      my_validations.my_existence_verdict,
+      my_validations.my_grade_verdict,
+      my_validations.my_location_verdict,
+      my_validations.my_existence_note,
+      my_validations.my_grade_note,
+      my_validations.my_location_note`
+      : `
+      NULL::TEXT AS my_existence_verdict,
+      NULL::TEXT AS my_grade_verdict,
+      NULL::TEXT AS my_location_verdict,
+      NULL::TEXT AS my_existence_note,
+      NULL::TEXT AS my_grade_note,
+      NULL::TEXT AS my_location_note`;
+  const myValidationJoin =
+    options.myRatingParam
+      ? `
+    LEFT JOIN (
+      SELECT
+        catalog_route_id,
+        MAX(verdict) FILTER (WHERE signal = 'existence') AS my_existence_verdict,
+        MAX(verdict) FILTER (WHERE signal = 'grade') AS my_grade_verdict,
+        MAX(verdict) FILTER (WHERE signal = 'location') AS my_location_verdict,
+        MAX(note) FILTER (WHERE signal = 'existence') AS my_existence_note,
+        MAX(note) FILTER (WHERE signal = 'grade') AS my_grade_note,
+        MAX(note) FILTER (WHERE signal = 'location') AS my_location_note
+      FROM catalog_route_validations
+      WHERE user_id = ${options.myRatingParam}
+      GROUP BY catalog_route_id
+    ) my_validations ON my_validations.catalog_route_id = route.id`
+      : '';
   return `
     SELECT
       route.id,
@@ -67,6 +102,13 @@ function buildCatalogSelectQuery(whereClause = '', options = {}) {
       quality_versions.approved_edit_count,
       quality_versions.last_quality_check_at,
       quality_submissions.community_confirmation_count,
+      validation_stats.existence_confirm_count,
+      validation_stats.existence_dispute_count,
+      validation_stats.grade_confirm_count,
+      validation_stats.grade_dispute_count,
+      validation_stats.location_confirm_count,
+      validation_stats.location_dispute_count,
+      ${myValidationSelect},
       area.id AS area_id,
       area.name AS area_name,
       area.type AS area_type,
@@ -118,6 +160,19 @@ function buildCatalogSelectQuery(whereClause = '', options = {}) {
       WHERE approved_catalog_id IS NOT NULL
       GROUP BY approved_catalog_id
     ) quality_submissions ON quality_submissions.catalog_route_id = route.id
+    LEFT JOIN (
+      SELECT
+        catalog_route_id,
+        COUNT(*) FILTER (WHERE signal = 'existence' AND verdict = 'confirm')::INTEGER AS existence_confirm_count,
+        COUNT(*) FILTER (WHERE signal = 'existence' AND verdict = 'dispute')::INTEGER AS existence_dispute_count,
+        COUNT(*) FILTER (WHERE signal = 'grade' AND verdict = 'confirm')::INTEGER AS grade_confirm_count,
+        COUNT(*) FILTER (WHERE signal = 'grade' AND verdict = 'dispute')::INTEGER AS grade_dispute_count,
+        COUNT(*) FILTER (WHERE signal = 'location' AND verdict = 'confirm')::INTEGER AS location_confirm_count,
+        COUNT(*) FILTER (WHERE signal = 'location' AND verdict = 'dispute')::INTEGER AS location_dispute_count
+      FROM catalog_route_validations
+      GROUP BY catalog_route_id
+    ) validation_stats ON validation_stats.catalog_route_id = route.id
+    ${myValidationJoin}
     INNER JOIN catalog_areas area ON area.id = route.area_id
     LEFT JOIN catalog_crags crag ON crag.id = route.crag_id
     LEFT JOIN catalog_sectors sector ON sector.id = route.sector_id
@@ -125,7 +180,51 @@ function buildCatalogSelectQuery(whereClause = '', options = {}) {
   `;
 }
 
+/**
+ * Komunitní signály (O6) z agregovaných sloupců katalogového selectu.
+ *
+ * Tvar musí odpovídat `buildValidationSummary` v `catalog-validations.js`,
+ * aby mobil zpracovával odpověď z detailu i z hlasování stejně.
+ */
+function mapCommunitySignals(row) {
+  const signals = {
+    existence: {
+      confirm_count: toNonNegativeInteger(row.existence_confirm_count),
+      dispute_count: toNonNegativeInteger(row.existence_dispute_count),
+      my_verdict: normalizeVerdictValue(row.my_existence_verdict),
+      my_note: row.my_existence_note || null,
+    },
+    grade: {
+      confirm_count: toNonNegativeInteger(row.grade_confirm_count),
+      dispute_count: toNonNegativeInteger(row.grade_dispute_count),
+      my_verdict: normalizeVerdictValue(row.my_grade_verdict),
+      my_note: row.my_grade_note || null,
+    },
+    location: {
+      confirm_count: toNonNegativeInteger(row.location_confirm_count),
+      dispute_count: toNonNegativeInteger(row.location_dispute_count),
+      my_verdict: normalizeVerdictValue(row.my_location_verdict),
+      my_note: row.my_location_note || null,
+    },
+  };
+
+  const confirmTotal = Object.values(signals).reduce((total, item) => total + item.confirm_count, 0);
+  const disputeTotal = Object.values(signals).reduce((total, item) => total + item.dispute_count, 0);
+
+  return {
+    signals,
+    confirm_total: confirmTotal,
+    dispute_total: disputeTotal,
+    disputed: disputeTotal > 0 && disputeTotal >= confirmTotal,
+  };
+}
+
+function normalizeVerdictValue(value) {
+  return value === 'confirm' || value === 'dispute' ? value : null;
+}
+
 function mapCatalogRow(row) {
+  const communitySignals = mapCommunitySignals(row);
   const ratingAverage = toNullableNumber(row.average_rating);
   const ratingCount = toNonNegativeInteger(row.rating_count) || (row.rating !== null && row.rating !== undefined ? 1 : 0);
   const myRating = toNullableInteger(row.my_user_rating);
@@ -184,7 +283,12 @@ function mapCatalogRow(row) {
       last_quality_check_at: toIsoString(row.last_quality_check_at) || toIsoString(row.route_updated_at),
       publisher_verification_status: row.owner_verification_status === 'verified' ? 'verified' : 'unverified',
       publisher_verified_at: toIsoString(row.owner_verified_at),
+      // O6: lehká validace komunity. Sčítá se přes všechny signály, aby
+      // badge "potvrzeno komunitou" nestála jen na schválených úpravách.
+      community_validation_count: communitySignals.confirm_total,
+      community_dispute_count: communitySignals.dispute_total,
     },
+    community_signals: communitySignals,
     area,
     crag,
     sector,

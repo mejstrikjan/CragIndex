@@ -20,7 +20,18 @@ const state = {
   accounts: [],
   catalogItems: [],
   catalogHistoryItems: [],
+  catalogValidationSummary: null,
+  catalogValidationNotes: [],
   catalogRouteReports: [],
+  moderatorNotifications: [],
+  moderatorNotificationUnreadCount: 0,
+  moderatorNotificationsLinked: true,
+  moderatorNotificationAudience: 'moderator',
+  moderatorNotificationUnreadOnly: false,
+  moderatorNotificationPreferences: null,
+  emailQueueStats: null,
+  publisherReputations: [],
+  reputationFilter: 'recommended',
   catalogRouteReportHistoryItems: [],
   adminUsers: [],
   pendingSubmissions: [],
@@ -86,6 +97,7 @@ function cacheElements() {
   elements.tabPanels = {
     catalog: document.getElementById('catalog-panel'),
     'catalog-route-reports': document.getElementById('catalog-route-reports-panel'),
+    notifications: document.getElementById('notifications-panel'),
     feedback: document.getElementById('feedback-panel'),
     'pending-submissions': document.getElementById('pending-submissions-panel'),
     accounts: document.getElementById('accounts-panel'),
@@ -107,6 +119,23 @@ function cacheElements() {
   elements.catalogForm = document.getElementById('catalog-form');
   elements.catalogSaveButton = document.getElementById('catalog-save-button');
   elements.catalogDeleteButton = document.getElementById('catalog-delete-button');
+  elements.reputationFilter = document.getElementById('reputation-filter');
+  elements.reputationMeta = document.getElementById('reputation-meta');
+  elements.reputationList = document.getElementById('reputation-list');
+  elements.notificationsTabBadge = document.getElementById('notifications-tab-badge');
+  elements.notificationsList = document.getElementById('notifications-list');
+  elements.notificationsMeta = document.getElementById('notifications-meta');
+  elements.notificationsAudienceFilter = document.getElementById('notifications-audience-filter');
+  elements.notificationsUnreadFilter = document.getElementById('notifications-unread-filter');
+  elements.notificationsReadAllButton = document.getElementById('notifications-read-all-button');
+  elements.notificationsFrequency = document.getElementById('notifications-frequency');
+  elements.notificationsDigestRunButton = document.getElementById('notifications-digest-run-button');
+  elements.notificationsRetentionRunButton = document.getElementById('notifications-retention-run-button');
+  elements.notificationsEmailRunButton = document.getElementById('notifications-email-run-button');
+  elements.notificationsEmailMeta = document.getElementById('notifications-email-meta');
+  elements.catalogValidationsMeta = document.getElementById('catalog-validations-meta');
+  elements.catalogValidationsSummary = document.getElementById('catalog-validations-summary');
+  elements.catalogValidationsNotes = document.getElementById('catalog-validations-notes');
   elements.catalogHistoryMeta = document.getElementById('catalog-history-meta');
   elements.catalogHistoryVersionId = document.getElementById('catalog-history-version-id');
   elements.catalogHistoryBaseId = document.getElementById('catalog-history-base-id');
@@ -305,6 +334,35 @@ function bindEvents() {
     state.selectedPendingRevisionBaseId = event.target.value || 'catalog';
     const revision = state.selectedPendingSubmission?.revisions?.find((item) => item.id === state.selectedPendingRevisionId) || null;
     renderPendingSubmissionRevisionPreview(revision);
+  });
+  elements.reputationFilter.addEventListener('change', async () => {
+    state.reputationFilter = elements.reputationFilter.value || 'recommended';
+    await loadPublisherReputations();
+  });
+  elements.reputationList.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-verify-user-id]');
+    if (button) {
+      void verifyPublisher(button.dataset.verifyUserId);
+    }
+  });
+  elements.notificationsAudienceFilter.addEventListener('change', () => {
+    state.moderatorNotificationAudience = elements.notificationsAudienceFilter.value || 'moderator';
+    void loadModeratorNotifications();
+  });
+  elements.notificationsUnreadFilter.addEventListener('change', () => {
+    state.moderatorNotificationUnreadOnly = elements.notificationsUnreadFilter.value === 'unread';
+    void loadModeratorNotifications();
+  });
+  elements.notificationsReadAllButton.addEventListener('click', () => void markAllModeratorNotificationsRead());
+  elements.notificationsFrequency.addEventListener('change', () => void saveModeratorNotificationFrequency());
+  elements.notificationsDigestRunButton.addEventListener('click', () => void runModeratorDigestNow());
+  elements.notificationsRetentionRunButton.addEventListener('click', () => void runNotificationRetentionNow());
+  elements.notificationsEmailRunButton.addEventListener('click', () => void runEmailQueueNow());
+  elements.notificationsList.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-notification-id]');
+    if (button) {
+      void markModeratorNotificationRead(button.dataset.notificationId);
+    }
   });
   elements.catalogHistoryVersionId.addEventListener('change', () => handleCatalogHistoryVersionChange());
   elements.catalogHistoryBaseId.addEventListener('change', () => handleCatalogHistoryBaseChange());
@@ -533,6 +591,21 @@ async function refreshAll() {
           q: state.feedbackQuery || '',
         })}`
       );
+      requestMap.moderatorNotifications = fetchJson(
+        `/admin/api/notifications?${new URLSearchParams({
+          audience: state.moderatorNotificationAudience,
+          unread_only: state.moderatorNotificationUnreadOnly ? '1' : '0',
+          limit: '50',
+        })}`
+      );
+      requestMap.moderatorNotificationPreferences = fetchJson('/admin/api/notifications/preferences');
+      requestMap.emailQueue = fetchJson('/admin/api/notifications/email-queue');
+      requestMap.publisherReputations = fetchJson(
+        `/admin/api/publisher-reputation?${new URLSearchParams({
+          recommended: state.reputationFilter === 'recommended' ? '1' : '0',
+          limit: '50',
+        })}`
+      );
       requestMap.catalogRouteReports = fetchJson(
         `/admin/api/catalog-route-reports?${new URLSearchParams({
           status: state.catalogRouteReportStatusFilter,
@@ -550,6 +623,21 @@ async function refreshAll() {
     state.catalogItems = Array.isArray(responses.catalog?.items) ? responses.catalog.items : [];
     state.catalogRouteReports =
       canReviewReports && Array.isArray(responses.catalogRouteReports?.items) ? responses.catalogRouteReports.items : [];
+    state.moderatorNotifications =
+      canReviewReports && Array.isArray(responses.moderatorNotifications?.items)
+        ? responses.moderatorNotifications.items
+        : [];
+    state.moderatorNotificationsLinked = canReviewReports
+      ? responses.moderatorNotifications?.linkedAppUser !== false
+      : true;
+    state.moderatorNotificationPreferences = canReviewReports
+      ? responses.moderatorNotificationPreferences?.preferences || null
+      : null;
+    state.emailQueueStats = canReviewReports ? responses.emailQueue?.stats || null : null;
+    state.publisherReputations =
+      canReviewSubmissions && Array.isArray(responses.publisherReputations?.items)
+        ? responses.publisherReputations.items
+        : [];
     state.feedbackItems =
       canReviewReports && Array.isArray(responses.feedback?.items) ? responses.feedback.items : [];
     state.feedbackStats = canReviewReports ? responses.feedback?.stats || null : null;
@@ -567,6 +655,13 @@ async function refreshAll() {
     applyRoleVisibility();
     renderCatalogTable();
     renderCatalogRouteReportTable();
+    renderModeratorNotifications();
+    renderPublisherReputations();
+    if (canReviewReports) {
+      startModeratorNotificationPolling();
+    } else {
+      stopModeratorNotificationPolling();
+    }
     renderFeedbackTable();
     renderPendingSubmissionTable();
     renderAccountTable();
@@ -576,6 +671,396 @@ async function refreshAll() {
   } catch (error) {
     setConnectionStatus('error', 'Server nedostupný');
     showFlash('error', String(error), 'app');
+  }
+}
+
+/** O8: seznam publisherů s doporučením k ověření. */
+async function loadPublisherReputations() {
+  if (!canCurrentUserReviewSubmissions()) {
+    return;
+  }
+
+  try {
+    const payload = await fetchJson(
+      `/admin/api/publisher-reputation?${new URLSearchParams({
+        recommended: state.reputationFilter === 'recommended' ? '1' : '0',
+        limit: '50',
+      })}`
+    );
+    state.publisherReputations = Array.isArray(payload?.items) ? payload.items : [];
+    renderPublisherReputations();
+  } catch (error) {
+    showFlash('error', `Reputaci publisherů se nepodařilo načíst. ${error.message}`);
+  }
+}
+
+function renderPublisherReputations() {
+  if (!elements.reputationList) {
+    return;
+  }
+
+  const items = state.publisherReputations || [];
+  elements.reputationFilter.value = state.reputationFilter;
+  elements.reputationMeta.textContent =
+    state.reputationFilter === 'recommended'
+      ? `Doporučených k ověření: ${items.length}`
+      : `Publisherů v seznamu: ${items.length}`;
+
+  elements.reputationList.innerHTML =
+    items.length === 0
+      ? '<div class="empty-state">Nikdo zatím nesplňuje podmínky pro doporučení.</div>'
+      : items
+          .map((item) => `
+    <article class="stack-card">
+      <div class="stack-card-header">
+        <div>
+          <strong>${escapeHtml(item.username || item.userId || '')}</strong>
+          <p class="stack-line">${escapeHtml(item.level?.label || '')} · ${escapeHtml(item.email || '')}</p>
+        </div>
+        ${
+          item.verificationStatus === 'verified'
+            ? '<span class="row-subtitle">Ověřený</span>'
+            : `<button class="button button-ghost" type="button" data-verify-user-id="${escapeHtml(item.userId || '')}">Ověřit publishera</button>`
+        }
+      </div>
+      <p class="stack-line"><span>Návrhy:</span> ${escapeHtml(buildReputationStatsLabel(item))}</p>
+      <p class="stack-line"><span>Komunita:</span> ${escapeHtml(buildReputationCommunityLabel(item))}</p>
+      <p class="stack-line"><span>Doporučení:</span> ${escapeHtml(
+        (item.recommendation?.reasons || []).join(' ') || '—'
+      )}</p>
+    </article>
+  `)
+          .join('');
+}
+
+function buildReputationStatsLabel(item) {
+  const stats = item.stats || {};
+  const parts = [
+    `${Number(stats.approvedCount || 0)} schválených`,
+    `${Number(stats.changesRequestedCount || 0)} k úpravě`,
+    `${Number(stats.rejectedCount || 0)} zamítnutých`,
+    `${Number(stats.pendingCount || 0)} ve frontě`,
+  ];
+  if (stats.approvalRate !== null && stats.approvalRate !== undefined) {
+    parts.push(`úspěšnost ${Math.round(Number(stats.approvalRate) * 100)} %`);
+  }
+  return parts.join(' · ');
+}
+
+function buildReputationCommunityLabel(item) {
+  const stats = item.stats || {};
+  return [
+    `${Number(stats.communityConfirmCount || 0)}× potvrzeno`,
+    `${Number(stats.communityDisputeCount || 0)}× rozpor`,
+    `${Number(stats.openReportCount || 0)} otevřených nahlášení`,
+    `${Number(stats.describedRouteCount || 0)}/${Number(stats.ownedRouteCount || 0)} cest s popisem`,
+  ].join(' · ');
+}
+
+/**
+ * Ověření jde přes existující account endpoint (vyžaduje roli admin),
+ * reputace je jen podklad pro rozhodnutí.
+ */
+async function verifyPublisher(userId) {
+  if (!userId) {
+    return;
+  }
+
+  const item = (state.publisherReputations || []).find((entry) => entry.userId === userId);
+  if (!item) {
+    return;
+  }
+  if (state.session?.user?.role !== 'admin') {
+    showFlash('error', 'Ověřit publishera může jen admin. Moderátor vidí jen doporučení.');
+    return;
+  }
+
+  try {
+    await fetchJson(`/admin/api/accounts/${encodeURIComponent(userId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: item.username || userId,
+        email: item.email || userId,
+        verificationStatus: 'verified',
+      }),
+    });
+    showFlash('success', `Publisher ${item.username || userId} je ověřený.`);
+    await loadPublisherReputations();
+  } catch (error) {
+    showFlash('error', `Ověření se nepodařilo. ${error.message}`);
+  }
+}
+
+const MODERATOR_NOTIFICATION_TYPE_LABELS = {
+  new_submission_pending: 'Nový návrh ve frontě',
+  submission_flagged: 'Podezřelý návrh',
+  new_report: 'Nové nahlášení',
+  high_priority_report: 'Report s vysokou prioritou',
+  moderator_digest: 'Souhrn fronty',
+  submission_approved: 'Návrh schválen',
+  submission_rejected: 'Návrh zamítnut',
+  submission_changes_requested: 'Vyžádané změny',
+  new_route_in_watched_area: 'Nová cesta ve sledované oblasti',
+  route_updated: 'Sledovaná cesta upravena',
+  report_resolved: 'Nahlášení vyřešeno',
+  mention: 'Zmínka v komentáři',
+};
+
+/** O12: inbox moderátora. Volá se při refreshi i při polling tiku. */
+async function loadModeratorNotifications() {
+  if (!canCurrentUserReviewSubmissions()) {
+    return;
+  }
+
+  try {
+    const payload = await fetchJson(
+      `/admin/api/notifications?${new URLSearchParams({
+        audience: state.moderatorNotificationAudience,
+        unread_only: state.moderatorNotificationUnreadOnly ? '1' : '0',
+        limit: '50',
+      })}`
+    );
+    state.moderatorNotifications = Array.isArray(payload?.items) ? payload.items : [];
+    state.moderatorNotificationsLinked = payload?.linkedAppUser !== false;
+    renderModeratorNotifications();
+  } catch (error) {
+    showFlash('error', `Notifikace se nepodařilo načíst. ${error.message}`);
+  }
+}
+
+function renderModeratorNotifications() {
+  if (!elements.notificationsList) {
+    return;
+  }
+
+  const items = state.moderatorNotifications || [];
+  const unreadCount = items.filter((item) => !item.read).length;
+  state.moderatorNotificationUnreadCount = unreadCount;
+
+  if (elements.notificationsTabBadge) {
+    elements.notificationsTabBadge.hidden = unreadCount === 0;
+    elements.notificationsTabBadge.textContent = String(unreadCount);
+  }
+
+  if (elements.notificationsFrequency) {
+    const frequency = state.moderatorNotificationPreferences?.moderatorFrequency || 'immediate';
+    elements.notificationsFrequency.value = frequency;
+    elements.notificationsFrequency.disabled = !state.moderatorNotificationsLinked;
+  }
+  const isAdminRole = state.session?.user?.role === 'admin';
+  if (elements.notificationsDigestRunButton) {
+    elements.notificationsDigestRunButton.hidden = !isAdminRole;
+  }
+  if (elements.notificationsRetentionRunButton) {
+    elements.notificationsRetentionRunButton.hidden = !isAdminRole;
+  }
+  if (elements.notificationsEmailRunButton) {
+    elements.notificationsEmailRunButton.hidden = !isAdminRole || !state.emailQueueStats?.configured;
+  }
+  if (elements.notificationsEmailMeta) {
+    elements.notificationsEmailMeta.textContent = buildEmailQueueLabel(state.emailQueueStats);
+    elements.notificationsEmailMeta.className =
+      state.emailQueueStats && !state.emailQueueStats.configured ? 'hint hint-warning' : 'hint';
+  }
+  if (elements.notificationsReadAllButton) {
+    elements.notificationsReadAllButton.disabled = unreadCount === 0;
+  }
+
+  if (!state.moderatorNotificationsLinked) {
+    elements.notificationsMeta.textContent =
+      'K tomuto admin účtu neexistuje aplikační účet se stejným e-mailem, takže nemá inbox notifikací.';
+    elements.notificationsMeta.className = 'hint hint-warning';
+    elements.notificationsList.innerHTML = '<div class="empty-state">Žádné notifikace.</div>';
+    return;
+  }
+
+  elements.notificationsMeta.textContent = `Celkem ${items.length} · nepřečtených ${unreadCount}`;
+  elements.notificationsMeta.className = unreadCount > 0 ? 'hint hint-warning' : 'hint';
+
+  elements.notificationsList.innerHTML =
+    items.length === 0
+      ? '<div class="empty-state">Žádné notifikace neodpovídají filtru.</div>'
+      : items
+          .map((item) => `
+    <article class="stack-card ${item.read ? '' : 'is-unread'}">
+      <div class="stack-card-header">
+        <div>
+          <strong>${escapeHtml(item.title || MODERATOR_NOTIFICATION_TYPE_LABELS[item.type] || item.type || '')}</strong>
+          <p class="stack-line">${escapeHtml(MODERATOR_NOTIFICATION_TYPE_LABELS[item.type] || item.type || '')}</p>
+        </div>
+        <span class="row-subtitle">${escapeHtml(formatTimestamp(item.createdAt || ''))}</span>
+      </div>
+      <p class="stack-line">${escapeHtml(item.body || '')}</p>
+      <p class="stack-line"><span>Audit:</span> ${escapeHtml(buildNotificationAuditLabel(item))}</p>
+      <div class="row-actions">
+        ${
+          item.read
+            ? '<span class="row-subtitle">Přečteno</span>'
+            : `<button class="button button-ghost" type="button" data-notification-id="${escapeHtml(item.id || '')}">Označit jako přečtené</button>`
+        }
+        ${buildModeratorNotificationLink(item)}
+      </div>
+    </article>
+  `)
+          .join('');
+}
+
+/**
+ * O14: audit doručení jedné notifikace - kdy vznikla, kdy se přečetla a kdy
+ * na ni uživatel klikl.
+ */
+function buildNotificationAuditLabel(item) {
+  const parts = [`odeslána ${formatTimestamp(item.createdAt || '')}`];
+  if (item.readAt) {
+    parts.push(`přečtena ${formatTimestamp(item.readAt)}`);
+  } else {
+    parts.push('nepřečtena');
+  }
+  if (item.clickedAt) {
+    parts.push(`otevřena ${formatTimestamp(item.clickedAt)}`);
+  }
+  if (item.archivedAt) {
+    parts.push(`archivována ${formatTimestamp(item.archivedAt)}`);
+  }
+  return parts.join(' · ');
+}
+
+/** O13: jednoradkovy stav e-mailove fronty pro adminovi. */
+function buildEmailQueueLabel(stats) {
+  if (!stats) {
+    return 'E-mailová fronta: stav není k dispozici.';
+  }
+  if (!stats.configured) {
+    return `E-mailová fronta: provider není nastavený (${stats.reason || 'chybí konfigurace'}). Zprávy čekají ve frontě.`;
+  }
+  return `E-mailová fronta (${stats.provider}): ve frontě ${Number(stats.pending || 0)}, odesláno ${Number(
+    stats.sent || 0
+  )}, selhalo ${Number(stats.failed || 0)}.`;
+}
+
+async function runEmailQueueNow() {
+  try {
+    const payload = await fetchJson('/admin/api/notifications/email-run', { method: 'POST' });
+    const queue = payload?.result?.queue || {};
+    const digest = payload?.result?.digest || {};
+    showFlash(
+      'success',
+      `E-mailová fronta hotová. Odesláno ${Number(queue.sentCount || 0)}, selhalo ${Number(
+        queue.failedCount || 0
+      )}, souhrnů zařazeno ${Number(digest.queuedCount || 0)}.`
+    );
+    const stats = await fetchJson('/admin/api/notifications/email-queue');
+    state.emailQueueStats = stats?.stats || null;
+    renderModeratorNotifications();
+  } catch (error) {
+    showFlash('error', `E-mailovou frontu se nepodařilo odeslat. ${error.message}`);
+  }
+}
+
+async function runNotificationRetentionNow() {
+  try {
+    const payload = await fetchJson('/admin/api/notifications/retention-run', { method: 'POST' });
+    const archived = Number(payload?.result?.archivedCount || 0);
+    const deleted = Number(payload?.result?.deletedCount || 0);
+    showFlash('success', `Retence hotová. Archivováno ${archived}, smazáno ${deleted}.`);
+    await loadModeratorNotifications();
+  } catch (error) {
+    showFlash('error', `Retenci se nepodařilo spustit. ${error.message}`);
+  }
+}
+
+/** Odkaz na frontu, které se notifikace týká. */
+function buildModeratorNotificationLink(item) {
+  const payload = item.payload || {};
+  if (payload.submissionId) {
+    return '<span class="row-subtitle">Záložka Review fronta</span>';
+  }
+  if (payload.reportId) {
+    return '<span class="row-subtitle">Záložka Reporty</span>';
+  }
+  return '';
+}
+
+async function markModeratorNotificationRead(notificationId) {
+  if (!notificationId) {
+    return;
+  }
+
+  try {
+    await fetchJson(`/admin/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+      method: 'PATCH',
+    });
+    await loadModeratorNotifications();
+  } catch (error) {
+    showFlash('error', `Notifikaci se nepodařilo označit. ${error.message}`);
+  }
+}
+
+async function markAllModeratorNotificationsRead() {
+  try {
+    await fetchJson('/admin/api/notifications/read-all', { method: 'PATCH' });
+    await loadModeratorNotifications();
+    showFlash('success', 'Všechny notifikace jsou označené jako přečtené.');
+  } catch (error) {
+    showFlash('error', `Označení se nepodařilo. ${error.message}`);
+  }
+}
+
+async function saveModeratorNotificationFrequency() {
+  const frequency = elements.notificationsFrequency.value || 'immediate';
+  try {
+    const payload = await fetchJson('/admin/api/notifications/preferences', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ moderator_frequency: frequency }),
+    });
+    state.moderatorNotificationPreferences = payload?.preferences || null;
+    renderModeratorNotifications();
+    showFlash('success', 'Frekvence notifikací je uložená.');
+  } catch (error) {
+    showFlash('error', `Frekvenci se nepodařilo uložit. ${error.message}`);
+  }
+}
+
+async function runModeratorDigestNow() {
+  try {
+    const payload = await fetchJson('/admin/api/notifications/digest-run', { method: 'POST' });
+    const sent = Number(payload?.result?.sentCount || 0);
+    showFlash(
+      'success',
+      sent > 0 ? `Souhrn odeslán ${sent} moderátorům.` : 'Není co poslat - fronta je od posledního souhrnu prázdná.'
+    );
+    await loadModeratorNotifications();
+  } catch (error) {
+    showFlash('error', `Souhrn se nepodařilo poslat. ${error.message}`);
+  }
+}
+
+/**
+ * Polling inboxu. Websocket by tu byl navíc - stav se mění v řádu minut
+ * a poll běží jen když je admin přihlášený a okno aktivní.
+ */
+const MODERATOR_NOTIFICATION_POLL_MS = 45000;
+let moderatorNotificationPollTimer = null;
+
+function startModeratorNotificationPolling() {
+  if (moderatorNotificationPollTimer) {
+    return;
+  }
+
+  moderatorNotificationPollTimer = window.setInterval(() => {
+    if (!state.token || document.hidden || !canCurrentUserReviewSubmissions()) {
+      return;
+    }
+    void loadModeratorNotifications();
+  }, MODERATOR_NOTIFICATION_POLL_MS);
+}
+
+function stopModeratorNotificationPolling() {
+  if (moderatorNotificationPollTimer) {
+    window.clearInterval(moderatorNotificationPollTimer);
+    moderatorNotificationPollTimer = null;
   }
 }
 
@@ -864,6 +1349,9 @@ function createNewCatalogEntry() {
   elements.catalogFields.routeType.value = 'sport';
   elements.catalogFields.routeDate.value = new Date().toISOString().slice(0, 10);
   elements.catalogFields.routeAscentCount.value = '0';
+  state.catalogValidationSummary = null;
+  state.catalogValidationNotes = [];
+  renderCatalogValidations();
   renderCatalogHistory();
 }
 
@@ -908,6 +1396,91 @@ function loadCatalogEntry(item, options = {}) {
     switchTab('catalog');
   }
   loadCatalogHistory(item.id);
+  loadCatalogValidations(item.id);
+}
+
+/** O6: souhrn komunitních signálů a poznámky k rozporům pro moderátora. */
+async function loadCatalogValidations(catalogId) {
+  if (!catalogId) {
+    state.catalogValidationSummary = null;
+    state.catalogValidationNotes = [];
+    renderCatalogValidations();
+    return;
+  }
+
+  try {
+    const payload = await fetchJson(
+      `/admin/api/catalog/routes/${encodeURIComponent(catalogId)}/validations?${new URLSearchParams({ limit: '20' })}`
+    );
+    state.catalogValidationSummary = payload?.summary || null;
+    state.catalogValidationNotes = Array.isArray(payload?.notes) ? payload.notes : [];
+  } catch (error) {
+    state.catalogValidationSummary = null;
+    state.catalogValidationNotes = [];
+    showFlash('error', `Komunitní signály se nepodařilo načíst. ${error.message}`);
+  }
+  renderCatalogValidations();
+}
+
+const CATALOG_VALIDATION_SIGNAL_LABELS = {
+  existence: 'Existence cesty',
+  grade: 'Obtížnost',
+  location: 'Lokace',
+};
+
+function renderCatalogValidations() {
+  if (!elements.catalogValidationsSummary) {
+    return;
+  }
+
+  if (!state.selectedCatalogId) {
+    elements.catalogValidationsMeta.textContent = 'Vyber položku z tabulky vlevo.';
+    elements.catalogValidationsSummary.innerHTML = '';
+    elements.catalogValidationsNotes.innerHTML = '';
+    return;
+  }
+
+  const summary = state.catalogValidationSummary;
+  const signals = summary?.signals || {};
+  const confirmTotal = Number(summary?.confirm_total || 0);
+  const disputeTotal = Number(summary?.dispute_total || 0);
+
+  elements.catalogValidationsMeta.textContent =
+    confirmTotal === 0 && disputeTotal === 0
+      ? 'Od komunity zatím nepřišel žádný signál.'
+      : `Potvrzení: ${confirmTotal} · rozpory: ${disputeTotal}${summary?.disputed ? ' · stojí za kontrolu' : ''}`;
+  elements.catalogValidationsMeta.className = summary?.disputed ? 'hint hint-warning' : 'hint';
+
+  elements.catalogValidationsSummary.innerHTML = Object.keys(CATALOG_VALIDATION_SIGNAL_LABELS)
+    .map((signal) => {
+      const item = signals[signal] || { confirm_count: 0, dispute_count: 0 };
+      return `
+    <article class="stack-card">
+      <div class="stack-card-header">
+        <strong>${escapeHtml(CATALOG_VALIDATION_SIGNAL_LABELS[signal])}</strong>
+        <span class="row-subtitle">${escapeHtml(`${Number(item.confirm_count || 0)}× potvrzeno · ${Number(item.dispute_count || 0)}× rozpor`)}</span>
+      </div>
+    </article>
+  `;
+    })
+    .join('');
+
+  elements.catalogValidationsNotes.innerHTML =
+    state.catalogValidationNotes.length === 0
+      ? '<div class="empty-state">Žádné poznámky od komunity.</div>'
+      : state.catalogValidationNotes
+          .map((note) => `
+    <article class="stack-card">
+      <div class="stack-card-header">
+        <strong>${escapeHtml(CATALOG_VALIDATION_SIGNAL_LABELS[note.signal] || note.signal || '')}</strong>
+        <span class="row-subtitle">${escapeHtml(formatTimestamp(note.updatedAt || ''))}</span>
+      </div>
+      <p class="stack-line"><span>Hlas:</span> ${escapeHtml(note.verdict === 'confirm' ? 'potvrzuje' : 'rozporuje')}</p>
+      <p class="stack-line"><span>Uživatel:</span> ${escapeHtml(note.username || note.userId || '—')}</p>
+      <p class="stack-line"><span>Poznámka:</span> ${escapeHtml(note.note || '—')}</p>
+    </article>
+  `)
+          .join('');
 }
 
 async function loadCatalogHistory(catalogId) {
@@ -2513,11 +3086,19 @@ function getCatalogQualityFlags(item) {
   const hasDescription = Boolean(item.route?.description && item.route.description.trim());
   const hasAuthor = Boolean(item.route?.author_name && item.route.author_name.trim());
   const hasUploader = Boolean(item.route?.uploaded_by_name && item.route.uploaded_by_name.trim());
-  const hasCommunityConfirmation = Number(quality.community_confirmation_count || 0) > 0;
+  const communityValidationCount = Number(
+    quality.community_validation_count ?? item.community_signals?.confirm_total ?? 0
+  );
+  const communityDisputeCount = Number(
+    quality.community_dispute_count ?? item.community_signals?.dispute_total ?? 0
+  );
+  const hasCommunityConfirmation =
+    Number(quality.community_confirmation_count || 0) > 0 || communityValidationCount > 0;
   const hasApprovedEdits = Number(quality.approved_edit_count || 0) > 0;
   const verifiedPublisher = quality.publisher_verification_status === 'verified';
   const lastCheckAgeDays = calculateAgeInDays(quality.last_quality_check_at || item.route?.updated_at || '');
-  const needsReview = lastCheckAgeDays === null || lastCheckAgeDays > 365;
+  // Rozpor od komunity posílá záznam do kontroly bez ohledu na stáří.
+  const needsReview = lastCheckAgeDays === null || lastCheckAgeDays > 365 || communityDisputeCount > 0;
   const missingContext = !hasDescription || (!hasAuthor && !hasUploader);
   const weakTrustSignals = !verifiedPublisher && !hasCommunityConfirmation && !hasApprovedEdits;
   const isProblematic = needsReview || missingContext;
@@ -2528,6 +3109,8 @@ function getCatalogQualityFlags(item) {
     hasDescription,
     hasAuthor,
     hasUploader,
+    communityValidationCount,
+    communityDisputeCount,
     hasCommunityConfirmation,
     hasApprovedEdits,
     verifiedPublisher,
@@ -2559,6 +3142,12 @@ function buildCatalogQualityMeta(item) {
         ? '1 schválená úprava'
         : `${Number(quality.approved_edit_count || 0)} schválené úpravy`
     );
+  }
+  if (flags.communityValidationCount > 0) {
+    labels.push(`${flags.communityValidationCount}× potvrzeno komunitou`);
+  }
+  if (flags.communityDisputeCount > 0) {
+    labels.push(`${flags.communityDisputeCount}× rozpor`);
   }
   if (!flags.hasDescription) {
     labels.push('bez popisu');
@@ -2788,6 +3377,10 @@ function showLoggedOutState() {
   state.adminUsers = [];
   state.pendingSubmissions = [];
   state.activeTab = 'catalog';
+  state.moderatorNotifications = [];
+  state.moderatorNotificationUnreadCount = 0;
+  state.moderatorNotificationPreferences = null;
+  stopModeratorNotificationPolling();
   elements.authShell.hidden = false;
   elements.appShell.hidden = true;
   elements.authUserBadge.textContent = 'Nepřihlášen';

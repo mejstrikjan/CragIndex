@@ -8,6 +8,8 @@ import {
   CatalogPhotoTargetKind,
   PublicRouteReport,
   PublicRouteReportReasonCode,
+  PublicRouteValidationSignal,
+  PublicRouteValidationVerdict,
   RouteType,
 } from '../types';
 import {
@@ -81,6 +83,10 @@ interface CatalogRouteReportResponse {
 
 interface CatalogHistoryResponse {
   items: PublicRouteVersion[];
+}
+
+interface CatalogRouteValidationResponse {
+  item: PublicRouteBundle;
 }
 
 export interface PublicCatalogFilters {
@@ -439,6 +445,79 @@ export async function ratePublicRoute(catalogRouteId: string, rating: number): P
         Authorization: `Bearer ${account.config.auth_token}`,
       },
       body: JSON.stringify({ rating }),
+    }
+  );
+
+  if (!response.item) {
+    throw new Error('Server nevrátil aktualizovanou veřejnou cestu.');
+  }
+
+  return response.item;
+}
+
+/**
+ * Lehká komunitní validace (O6): potvrzení nebo rozporování jednoho signálu.
+ *
+ * Server vrací celý aktualizovaný bundle, takže detail cesty se dá rovnou
+ * přepsat a nemusí se dotahovat zvlášť souhrn signálů.
+ */
+export async function submitPublicRouteValidation(
+  catalogRouteId: string,
+  signal: PublicRouteValidationSignal,
+  verdict: PublicRouteValidationVerdict,
+  note?: string | null
+): Promise<PublicRouteBundle> {
+  if (!catalogRouteId.trim()) {
+    throw new Error('Chybí ID veřejné cesty.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogRouteValidationResponse>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}/validations/${encodeURIComponent(signal)}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+      body: JSON.stringify({ verdict, note: note?.trim() ? note.trim() : null }),
+    }
+  );
+
+  if (!response.item) {
+    throw new Error('Server nevrátil aktualizovanou veřejnou cestu.');
+  }
+
+  return response.item;
+}
+
+/** Odebrání vlastního komunitního signálu u veřejné cesty. */
+export async function withdrawPublicRouteValidation(
+  catalogRouteId: string,
+  signal: PublicRouteValidationSignal
+): Promise<PublicRouteBundle> {
+  if (!catalogRouteId.trim()) {
+    throw new Error('Chybí ID veřejné cesty.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogRouteValidationResponse>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}/validations/${encodeURIComponent(signal)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
     }
   );
 

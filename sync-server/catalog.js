@@ -9,6 +9,10 @@ const {
 } = require('./catalog-model');
 const { listCatalogRouteVersions, recordCatalogRouteVersion } = require('./catalog-history');
 const { setCatalogRouteUserRating } = require('./catalog-ratings');
+const {
+  clearCatalogRouteValidation,
+  setCatalogRouteValidation,
+} = require('./catalog-validations');
 const { createPendingCatalogSubmission } = require('./pending-submissions');
 const { upsertRoutePublishState } = require('./store');
 const { notifyNewRouteInWatchedArea } = require('./notification-events');
@@ -272,6 +276,35 @@ async function rateCatalogRoute({ catalogRouteId, userId, rating }) {
       catalogRouteId,
       userId,
       rating,
+    });
+    return getCatalogRouteForClient(client, catalogRouteId, { userId });
+  });
+}
+
+/**
+ * O6: uloží komunitní signál a vrátí celý aktualizovaný bundle, aby si mobil
+ * mohl přepsat detail jednou odpovědí (stejně jako u hodnocení).
+ */
+async function submitCatalogRouteValidationVote({ catalogRouteId, userId, signal, verdict, note }) {
+  return withTransaction(async (client) => {
+    await setCatalogRouteValidation(client, {
+      catalogRouteId,
+      userId,
+      signal,
+      verdict,
+      note,
+    });
+    return getCatalogRouteForClient(client, catalogRouteId, { userId });
+  });
+}
+
+/** O6: odebere vlastní signál uživatele a vrátí aktualizovaný bundle. */
+async function withdrawCatalogRouteValidationVote({ catalogRouteId, userId, signal }) {
+  return withTransaction(async (client) => {
+    await clearCatalogRouteValidation(client, {
+      catalogRouteId,
+      userId,
+      signal,
     });
     return getCatalogRouteForClient(client, catalogRouteId, { userId });
   });
@@ -559,5 +592,7 @@ module.exports = {
   listCatalogRoutes,
   publishCatalogRoute,
   rateCatalogRoute,
+  submitCatalogRouteValidationVote,
   upsertCatalogRoute,
+  withdrawCatalogRouteValidationVote,
 };

@@ -6,7 +6,7 @@ import {
 } from './routeNameUniqueness';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 25;
+const SCHEMA_VERSION = 26;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -147,13 +147,15 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       name TEXT NOT NULL,
       notes TEXT NOT NULL DEFAULT '',
       date TEXT NOT NULL,
+      area_id TEXT,
       auto_name INTEGER NOT NULL DEFAULT 1,
       started_at TEXT NOT NULL,
       ended_at TEXT,
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      synced INTEGER NOT NULL DEFAULT 0
+      synced INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (area_id) REFERENCES areas(id) ON DELETE SET NULL
     );
 
     CREATE TABLE IF NOT EXISTS user_profile (
@@ -482,6 +484,13 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
     CREATE INDEX IF NOT EXISTS idx_feedback_queue_created
       ON feedback_queue(created_at);
     `);
+  }
+
+  if (currentVersion < 26) {
+    // Oblast, ve které session běží. Není to jen statistika: seznam cest se
+    // podle ní sám omezí, takže uživatel pod skalami nevidí celou databázi.
+    // Starým session se nedoplňuje - oblast se u nich odvodí z výstupů.
+    await ensureColumn(database, 'sessions', 'area_id', 'TEXT');
   }
 
   await database.execAsync(

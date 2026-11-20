@@ -31,8 +31,16 @@ import {
   buildRouteFilterChips,
   countActiveRouteFilters,
   describeRouteSort,
+  resolveAreaIds,
   resolveAscentFilter,
 } from '../utils/routeFilters';
+import {
+  applySessionAreaContext,
+  dismissSessionAreaContext,
+  getSessionAreaContext,
+  isSessionAreaContextDismissed,
+  type SessionAreaContext,
+} from '../services/sessionContextService';
 
 type RouteSection = {
   title: string;
@@ -54,6 +62,11 @@ export function HomeScreen() {
   const styles = useThemedStyles(createStyles);
   const [routes, setRoutes] = useState<ClimbingRoute[]>([]);
   const [areaNames, setAreaNames] = useState<Record<string, string>>({});
+  const [areaOptions, setAreaOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [sessionAreaContext, setSessionAreaContext] = useState<SessionAreaContext | null>(null);
+  // Oblast, kterou do filtru nasadil kontext. Podle ní se pozná, že omezení
+  // patří session, a dá se po jejím ukončení samo pustit.
+  const contextAppliedAreaId = useRef<string | null>(null);
   const [sectorOptions, setSectorOptions] = useState<
     Array<{ id: string; name: string; parentName: string | null }>
   >([]);
@@ -86,6 +99,11 @@ export function HomeScreen() {
     ]);
 
     setAreaNames(Object.fromEntries(areas.map((area) => [area.id, area.name])));
+    setAreaOptions(
+      areas
+        .map((area) => ({ id: area.id, name: area.name }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'cs'))
+    );
 
     // Sektory se napříč skalami jmenují stejně ("Stěna A"), takže k nim patří
     // i jméno nadřazené skály nebo oblasti, aby šly v nabídce rozeznat.
@@ -132,7 +150,8 @@ export function HomeScreen() {
   const filterChips = useMemo(() => {
     const chips = buildRouteFilterChips(
       filter,
-      Object.fromEntries(sectorOptions.map((option) => [option.id, option.name]))
+      Object.fromEntries(sectorOptions.map((option) => [option.id, option.name])),
+      areaNames
     )
       // Co má svůj přepínač v liště, nedubluje se ještě jako štítek. Platí to
       // ale jen pro stav, který ten přepínač umí ukázat — „Vylezené“ se
@@ -142,7 +161,15 @@ export function HomeScreen() {
       .map((chip) => ({
         key: chip.key,
         label: chip.label,
-        onRemove: () => setFilter((current) => chip.clear(current)),
+        onRemove: () => {
+          setFilter((current) => chip.clear(current));
+          // Odebrání oblasti ze štítků je zrušení kontextu. Bez zapamatování
+          // by se vrátil při dalším příchodu na obrazovku.
+          if (sessionAreaContext && chip.key === `area-${sessionAreaContext.areaId}`) {
+            contextAppliedAreaId.current = null;
+            void dismissSessionAreaContext(sessionAreaContext.sessionId);
+          }
+        },
       }));
 
     // Řazení se dá z lišty vrátit na výchozí, ale nepočítá se do filtrů.
@@ -157,7 +184,7 @@ export function HomeScreen() {
     }
 
     return chips;
-  }, [filter, hideClimbed, sectorOptions, sort]);
+  }, [areaNames, filter, hideClimbed, sectorOptions, sessionAreaContext, sort]);
 
   const handleToggleFavorite = useCallback(
     async (route: ClimbingRoute) => {
@@ -171,10 +198,54 @@ export function HomeScreen() {
     [loadRoutes]
   );
 
+  /**
+   * Oblast běžící session jako kontext seznamu.
+   *
+   * Nasazuje se při příchodu na obrazovku, ne jen při startu aplikace -
+   * session se spouští v deníku a uživatel se sem vrací až potom.
+   *
+   * Dvě věci mají přednost před kontextem: ručně vybrané oblasti ve filtru
+   * a dřívější zrušení omezení u téhle session.
+   */
+  const syncSessionAreaContext = useCallback(async () => {
+    const context = await getSessionAreaContext();
+    setSessionAreaContext(context);
+
+    // Session skončila (nebo se přepnula na jinou oblast): omezení, které
+    // nasadil kontext, se pustí samo. Je to kontext, ne filtr, který by měl
+    // přežít to, k čemu patřil. Ručně vybrané oblasti zůstávají.
+    const appliedAreaId = contextAppliedAreaId.current;
+    if (appliedAreaId && appliedAreaId !== context?.areaId) {
+      contextAppliedAreaId.current = null;
+      setFilter((current) => {
+        const areaIds = resolveAreaIds(current);
+        return areaIds.length === 1 && areaIds[0] === appliedAreaId
+          ? { ...current, areaIds: [] }
+          : current;
+      });
+    }
+
+    if (!context || (await isSessionAreaContextDismissed(context.sessionId))) {
+      return;
+    }
+
+    // Vlastní výběr oblastí má přednost, proto se kontext nasazuje jen do
+    // prázdného pole - a až po zjištění, že zrušený není, aby seznam
+    // nezablikal omezením, které hned zmizí.
+    setFilter((current) => {
+      if (resolveAreaIds(current).length > 0) {
+        return current;
+      }
+      contextAppliedAreaId.current = context.areaId;
+      return applySessionAreaContext(current, context);
+    });
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       loadRoutes();
-    }, [loadRoutes])
+      void syncSessionAreaContext();
+    }, [loadRoutes, syncSessionAreaContext])
   );
 
   const handleRefresh = useCallback(async () => {
@@ -189,7 +260,11 @@ export function HomeScreen() {
   const handleResetFilters = useCallback(() => {
     setFilter(DEFAULT_ROUTE_FILTER);
     setSort(DEFAULT_ROUTE_SORT);
-  }, []);
+    contextAppliedAreaId.current = null;
+    if (sessionAreaContext) {
+      void dismissSessionAreaContext(sessionAreaContext.sessionId);
+    }
+  }, [sessionAreaContext]);
 
   /**
    * Spočítá, kolik cest by rozpracovaný filtr vrátil. Dotaz je proti lokální
@@ -225,8 +300,55 @@ export function HomeScreen() {
     setFilterSheetVisible(false);
   }, []);
 
+  const contextActive =
+    sessionAreaContext !== null && resolveAreaIds(filter).includes(sessionAreaContext.areaId);
+
+  const handleToggleContext = useCallback(() => {
+    if (!sessionAreaContext) {
+      return;
+    }
+
+    if (contextActive) {
+      contextAppliedAreaId.current = null;
+      setFilter((current) => ({
+        ...current,
+        areaIds: resolveAreaIds(current).filter((item) => item !== sessionAreaContext.areaId),
+      }));
+      void dismissSessionAreaContext(sessionAreaContext.sessionId);
+      return;
+    }
+
+    contextAppliedAreaId.current = sessionAreaContext.areaId;
+    setFilter((current) => applySessionAreaContext(current, sessionAreaContext));
+  }, [contextActive, sessionAreaContext]);
+
   return (
     <View style={styles.container}>
+      {sessionAreaContext ? (
+        <TouchableOpacity
+          style={[styles.contextBanner, contextActive && styles.contextBannerActive]}
+          onPress={handleToggleContext}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityState={{ selected: contextActive }}
+          accessibilityHint={
+            contextActive ? 'Zruší omezení na oblast session' : 'Omezí seznam na oblast session'
+          }
+        >
+          <Icon name="routes" size={18} color={contextActive ? colors.primary : colors.textMuted} />
+          <View style={styles.contextCopy}>
+            <Text style={styles.contextTitle} numberOfLines={1}>
+              {contextActive
+                ? `Jste v oblasti ${sessionAreaContext.areaName}`
+                : `Session běží v oblasti ${sessionAreaContext.areaName}`}
+            </Text>
+            <Text style={styles.contextMeta} numberOfLines={1}>
+              {contextActive ? 'Seznam je omezený · zrušit' : 'Omezit seznam na tuhle oblast'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+      ) : null}
+
       <FilterBar
         search={{
           value: search,
@@ -344,6 +466,7 @@ export function HomeScreen() {
         filter={filter}
         sort={sort}
         resultCount={draftResultCount}
+        areaOptions={areaOptions}
         sectorOptions={sectorOptions}
         onDraftChange={handleDraftChange}
         onApply={handleApplyFilters}
@@ -364,6 +487,36 @@ function createStyles(colors: AppColors) {
     },
     emptyList: {
       flexGrow: 1,
+    },
+    contextBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      marginHorizontal: spacing.lg,
+      marginTop: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    contextBannerActive: {
+      borderColor: colors.primary,
+      backgroundColor: colors.primarySoft,
+    },
+    contextCopy: {
+      flex: 1,
+    },
+    contextTitle: {
+      ...typography.caption,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    contextMeta: {
+      fontSize: 11,
+      color: colors.textMuted,
+      marginTop: 1,
     },
     sectionHeader: {
       flexDirection: 'row',

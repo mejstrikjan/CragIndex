@@ -7,6 +7,8 @@ import { getAllRoutes } from '../database/routeRepository';
 import { getAllAscents } from '../database/ascentRepository';
 import { getSessionCount, getActiveSessionSummary } from '../database/sessionRepository';
 import { refreshSyncSession } from '../database/syncRepository';
+import { fetchMyPublisherReputation } from '../services/reputationService';
+import type { PublisherReputation } from '../types';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
@@ -40,6 +42,7 @@ export function ProfileScreen() {
   const [activeSessionName, setActiveSessionName] = useState<string | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [publishSummary, setPublishSummary] = useState({ published: 0, needsAttention: 0 });
+  const [reputation, setReputation] = useState<PublisherReputation | null>(null);
 
   const loadProfileData = useCallback(async () => {
     const [routes, ascents, sessions, activeSession, account, unread] = await Promise.all([
@@ -59,6 +62,19 @@ export function ProfileScreen() {
     setAuthenticated(account.isAuthenticated);
     setVerified(account.profile?.verification_status === 'verified');
     setUnreadNotifications(unread);
+
+    // Reputace je doplňková informace ze serveru: offline nebo nepřihlášený
+    // profil se kvůli ní nesmí rozbít, jen ji nezobrazí.
+    if (account.isAuthenticated) {
+      try {
+        setReputation(await fetchMyPublisherReputation());
+      } catch {
+        setReputation(null);
+      }
+    } else {
+      setReputation(null);
+    }
+
     setPublishSummary({
       published: routes.filter((route) => route.published_to_catalog).length,
       // Vše, co po uživateli něco chce: čeká na review, vyžaduje úpravu
@@ -153,6 +169,36 @@ export function ProfileScreen() {
         />
       </ListGroup>
 
+      {reputation ? (
+        <>
+          <SectionLabel>Reputace publishera</SectionLabel>
+          <View style={styles.reputationCard}>
+            <View style={styles.reputationHeader}>
+              <Text style={styles.reputationLevel}>{reputation.level.label}</Text>
+              <Text style={styles.reputationMeta}>
+                {reputation.stats.approvedCount} schválených ·{' '}
+                {reputation.stats.pendingCount} ve frontě
+              </Text>
+            </View>
+            {reputation.level.nextLevel && reputation.level.approvedToNext > 0 ? (
+              <Text style={styles.reputationNext}>
+                {`Do úrovně ${reputation.level.nextLevel} chybí ${reputation.level.approvedToNext} schválených návrhů.`}
+              </Text>
+            ) : null}
+            {reputation.recommendation.recommended ? (
+              <Text style={styles.reputationGood}>
+                Splňujete podmínky pro ověření publishera. Rozhodnutí je na moderátorech.
+              </Text>
+            ) : null}
+            {reputation.improvements.map((hint) => (
+              <Text key={hint} style={styles.reputationHint}>
+                {`• ${hint}`}
+              </Text>
+            ))}
+          </View>
+        </>
+      ) : null}
+
       <SectionLabel>Aplikace</SectionLabel>
       <ListGroup>
         <ListRow
@@ -168,6 +214,44 @@ export function ProfileScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
+    reputationCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: spacing.lg,
+      gap: spacing.xs,
+    },
+    reputationHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+      gap: spacing.sm,
+      marginBottom: spacing.xs,
+    },
+    reputationLevel: {
+      ...typography.cardTitle,
+      color: colors.text,
+    },
+    reputationMeta: {
+      ...typography.caption,
+      color: colors.textMuted,
+    },
+    reputationNext: {
+      ...typography.caption,
+      color: colors.text,
+      lineHeight: 19,
+    },
+    reputationGood: {
+      ...typography.caption,
+      color: colors.success,
+      lineHeight: 19,
+    },
+    reputationHint: {
+      ...typography.caption,
+      color: colors.textMuted,
+      lineHeight: 19,
+    },
     identity: {
       alignItems: 'center',
       gap: spacing.sm,

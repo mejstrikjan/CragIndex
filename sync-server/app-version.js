@@ -58,6 +58,11 @@ function isVersionCheckExempt(method, pathname) {
   if (pathname === '/delete-account' || pathname.startsWith('/delete-account/')) {
     return true;
   }
+  // Odkaz na odhlášení z e-mailů otevírá prohlížeč, ne aplikace, takže
+  // hlavičku s verzí neposílá.
+  if (pathname === '/unsubscribe') {
+    return true;
+  }
   if (pathname === '/auth/login') {
     return true;
   }

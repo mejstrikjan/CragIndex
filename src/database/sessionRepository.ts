@@ -32,15 +32,25 @@ export async function getActiveSession(): Promise<ClimbingSession | null> {
   return row ? mapRow(row) : null;
 }
 
-export async function startSession(config?: { name?: string; notes?: string; autoName?: boolean }): Promise<string> {
+export async function startSession(config?: {
+  name?: string;
+  notes?: string;
+  autoName?: boolean;
+  /** Oblast, ve které se leze. Slouží jako kontext pro seznam cest. */
+  areaId?: string | null;
+}): Promise<string> {
   const db = await getDatabase();
   const id = generateId();
   const now = new Date().toISOString();
   const date = getTodayStoredDate();
+  const areaId = config?.areaId?.trim() ? config.areaId.trim() : null;
+  const areaName = areaId ? await getAreaName(db, areaId) : null;
   const autoName = config?.autoName ?? !config?.name?.trim();
+  // Automatický název zná oblast hned při startu, nemusí čekat na první
+  // výstup jako `refreshSessionAutoName`.
   const label = autoName
-    ? buildAutoSessionName(date, null, now)
-    : config?.name?.trim() || buildAutoSessionName(date, null, now);
+    ? buildAutoSessionName(date, areaName, now)
+    : config?.name?.trim() || buildAutoSessionName(date, areaName, now);
   const notes = config?.notes?.trim() ?? '';
 
   await db.withTransactionAsync(async () => {
@@ -52,24 +62,56 @@ export async function startSession(config?: { name?: string; notes?: string; aut
     );
 
     await db.runAsync(
-      `INSERT INTO sessions (id, name, notes, date, auto_name, started_at, ended_at, active, created_at, updated_at, synced)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, 0)`,
-      [id, label, notes, date, autoName ? 1 : 0, now, now, now]
+      `INSERT INTO sessions (id, name, notes, date, area_id, auto_name, started_at, ended_at, active, created_at, updated_at, synced)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, 0)`,
+      [id, label, notes, date, areaId, autoName ? 1 : 0, now, now, now]
     );
   });
 
   return id;
 }
 
-export async function endActiveSession(): Promise<void> {
+/**
+ * Ukončí běžící session.
+ *
+ * `endedAt` se dá předat explicitně - automatické ukončení po nečinnosti ho
+ * nastavuje na poslední aktivitu, ne na okamžik ukončení. Jinak by session
+ * zapomenutá na dva dny vykázala nesmyslnou délku.
+ */
+export async function endActiveSession(options?: { endedAt?: string }): Promise<void> {
   const db = await getDatabase();
   const now = new Date().toISOString();
+  const endedAt = options?.endedAt ?? now;
   await db.runAsync(
     `UPDATE sessions
      SET active = 0, ended_at = ?, updated_at = ?, synced = 0
      WHERE active = 1`,
-    [now, now]
+    [endedAt, now]
   );
+}
+
+/**
+ * Poslední aktivita v session: nejnovější zapsaný výstup, a když žádný není,
+ * tak začátek session.
+ */
+export async function getSessionLastActivityAt(sessionId: string): Promise<string | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<any>(
+    `SELECT
+       s.started_at AS started_at,
+       MAX(a.created_at) AS last_ascent_at
+     FROM sessions s
+     LEFT JOIN ascents a ON a.session_id = s.id
+     WHERE s.id = ?
+     GROUP BY s.id`,
+    [sessionId]
+  );
+
+  if (!row) {
+    return null;
+  }
+
+  return row.last_ascent_at || row.started_at || null;
 }
 
 export async function getActiveSessionSummary(): Promise<SessionSummary | null> {
@@ -142,12 +184,14 @@ export async function updateSession(
     name?: string;
     notes?: string;
     auto_name?: boolean;
+    /** `null` oblast odebere. */
+    area_id?: string | null;
   }
 ): Promise<void> {
   const db = await getDatabase();
   const now = new Date().toISOString();
   const fields: string[] = ['updated_at = ?', 'synced = 0'];
-  const values: Array<string | number> = [now];
+  const values: Array<string | number | null> = [now];
 
   if (session.name !== undefined) {
     fields.push('name = ?');
@@ -160,6 +204,10 @@ export async function updateSession(
   if (session.auto_name !== undefined) {
     fields.push('auto_name = ?');
     values.push(session.auto_name ? 1 : 0);
+  }
+  if (session.area_id !== undefined) {
+    fields.push('area_id = ?');
+    values.push(session.area_id?.trim() ? session.area_id.trim() : null);
   }
 
   values.push(id);
@@ -251,13 +299,17 @@ export async function getSessionAnalytics(sessionId: string): Promise<SessionAna
 export async function refreshSessionAutoName(sessionId: string): Promise<void> {
   const db = await getDatabase();
   const session = await db.getFirstAsync<any>(
-    'SELECT id, date, auto_name, started_at FROM sessions WHERE id = ?',
+    'SELECT id, date, area_id, auto_name, started_at FROM sessions WHERE id = ?',
     [sessionId]
   );
 
   if (!session || session.auto_name !== 1) {
     return;
   }
+
+  // Oblast zvolená při startu session je autoritativní. Dopočet z výstupů je
+  // záloha pro session, které oblast nemají (starší, nebo spuštěné bez GPS).
+  const explicitAreaName = session.area_id ? await getAreaName(db, session.area_id) : null;
 
   const dominantArea = await db.getFirstAsync<any>(
     `SELECT areas.name, COUNT(*) as route_count
@@ -273,7 +325,7 @@ export async function refreshSessionAutoName(sessionId: string): Promise<void> {
 
   const nextName = buildAutoSessionName(
     session.date,
-    dominantArea?.name ?? null,
+    explicitAreaName ?? dominantArea?.name ?? null,
     session.started_at
   );
   await db.runAsync(
@@ -290,6 +342,7 @@ function mapRow(row: any): ClimbingSession {
     name: row.name,
     notes: row.notes ?? '',
     date: row.date,
+    area_id: row.area_id ?? null,
     auto_name: row.auto_name === 1,
     started_at: row.started_at,
     ended_at: row.ended_at ?? null,
@@ -313,6 +366,13 @@ function mapSummaryRow(row: any): SessionSummary {
  * Čas začátku tu je schválně: bez něj mají dvě session ve stejný den a
  * oblasti úplně stejný popisek a v seznamu je nejde od sebe odlišit.
  */
+async function getAreaName(db: Awaited<ReturnType<typeof getDatabase>>, areaId: string): Promise<string | null> {
+  const row = await db.getFirstAsync<{ name: string }>('SELECT name FROM areas WHERE id = ?', [
+    areaId,
+  ]);
+  return row?.name ?? null;
+}
+
 function buildAutoSessionName(
   date: string,
   areaName?: string | null,

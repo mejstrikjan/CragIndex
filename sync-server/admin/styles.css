@@ -216,6 +216,24 @@ textarea {
   color: white;
 }
 
+.tab-badge {
+  display: inline-block;
+  min-width: 20px;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: white;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.stack-card.is-unread {
+  border-color: var(--primary);
+  background: rgba(255, 255, 255, 0.82);
+}
+
 .tab-panel {
   display: none;
 }
@@ -638,6 +656,10 @@ textarea {
 
 .hint-danger {
   color: var(--danger);
+}
+
+.hint-warning {
+  color: var(--warning, #b7791f);
 }
 
 .empty-state {

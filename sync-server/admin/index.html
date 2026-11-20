@@ -83,6 +83,9 @@
         <button class="tab-button is-active" data-tab="catalog" type="button">Otevřená databáze</button>
         <button class="tab-button" data-tab="pending-submissions" data-roles="admin,moderator" type="button">Review fronta</button>
         <button class="tab-button" data-tab="catalog-route-reports" data-roles="admin,moderator" type="button">Reporty</button>
+        <button class="tab-button" data-tab="notifications" data-roles="admin,moderator" type="button">
+          Notifikace<span id="notifications-tab-badge" class="tab-badge" hidden></span>
+        </button>
         <button class="tab-button" data-tab="feedback" data-roles="admin,moderator" type="button">Zpětná vazba</button>
         <button class="tab-button" data-tab="accounts" data-roles="admin" type="button">Uživatelské účty</button>
         <button class="tab-button" data-tab="admin-users" data-roles="admin" type="button">Admin uživatelé</button>
@@ -322,6 +325,13 @@
                   <span>Popis</span>
                   <textarea id="route-description" rows="4"></textarea>
                 </label>
+              </section>
+
+              <section class="form-section">
+                <h3>Komunitní signály</h3>
+                <p id="catalog-validations-meta" class="hint">Vyber položku z tabulky vlevo.</p>
+                <div id="catalog-validations-summary" class="stack-list"></div>
+                <div id="catalog-validations-notes" class="stack-list"></div>
               </section>
 
               <section class="form-section">
@@ -573,6 +583,24 @@
               </div>
             </form>
           </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Reputace publisherů</p>
+                <h2>Doporučení k ověření</h2>
+              </div>
+              <label class="field compact-field">
+                <span>Zobrazit</span>
+                <select id="reputation-filter">
+                  <option value="recommended">Jen doporučené</option>
+                  <option value="all">Všechny publishery</option>
+                </select>
+              </label>
+            </div>
+            <p id="reputation-meta" class="hint">Načítám reputaci…</p>
+            <div id="reputation-list" class="stack-list"></div>
+          </article>
         </div>
       </section>
 
@@ -701,6 +729,78 @@
                 <button id="catalog-route-report-reject-button" class="button button-danger" type="button" disabled>Označit jako rejected</button>
               </div>
             </form>
+          </article>
+        </div>
+      </section>
+
+      <section id="notifications-panel" class="tab-panel">
+        <div class="workspace">
+          <article class="card list-card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Moderátorský inbox</p>
+                <h2>Notifikace z fronty</h2>
+              </div>
+              <button id="notifications-read-all-button" class="button button-secondary" type="button">
+                Označit vše jako přečtené
+              </button>
+            </div>
+            <div class="toolbar toolbar-stack">
+              <div class="toolbar-inline">
+                <label class="field compact-field">
+                  <span>Rozsah</span>
+                  <select id="notifications-audience-filter">
+                    <option value="moderator">Jen moderátorské</option>
+                    <option value="all">Vše</option>
+                    <option value="user">Jen moje vlastní</option>
+                  </select>
+                </label>
+                <label class="field compact-field">
+                  <span>Stav</span>
+                  <select id="notifications-unread-filter">
+                    <option value="all">Vše</option>
+                    <option value="unread">Jen nepřečtené</option>
+                  </select>
+                </label>
+              </div>
+              <p id="notifications-meta" class="hint">Načítám notifikace…</p>
+            </div>
+            <div id="notifications-list" class="stack-list"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <p class="card-eyebrow">Nastavení</p>
+                <h2>Frekvence notifikací</h2>
+              </div>
+            </div>
+            <div class="form-section">
+              <label class="field">
+                <span>Moderátorské události</span>
+                <select id="notifications-frequency">
+                  <option value="immediate">Ihned u každé události</option>
+                  <option value="daily">Jeden souhrn za den</option>
+                  <option value="off">Vypnuto</option>
+                </select>
+              </label>
+              <p class="hint">
+                V režimu souhrnu se jednotlivé notifikace neposílají; server místo nich pošle
+                jeden přehled fronty za okno.
+              </p>
+              <div class="form-actions">
+                <button id="notifications-digest-run-button" class="button button-ghost" type="button">
+                  Poslat souhrn teď
+                </button>
+                <button id="notifications-retention-run-button" class="button button-ghost" type="button">
+                  Spustit retenci
+                </button>
+                <button id="notifications-email-run-button" class="button button-ghost" type="button">
+                  Odeslat e-mailovou frontu
+                </button>
+              </div>
+              <p id="notifications-email-meta" class="hint">E-mailová fronta: načítám…</p>
+            </div>
           </article>
         </div>
       </section>

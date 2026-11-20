@@ -1,6 +1,7 @@
 const { query, withTransaction } = require('./db');
 const { createId } = require('./auth-crypto');
 const { sendPushNotificationToUser } = require('./push-devices');
+const { enqueueNotificationEmail } = require('./email-dispatch');
 
 const NOTIFICATION_TYPES = [
   'submission_approved',
@@ -12,7 +13,35 @@ const NOTIFICATION_TYPES = [
   'mention',
   'new_submission_pending',
   'new_report',
+  'submission_flagged',
+  'high_priority_report',
+  'moderator_digest',
 ];
+
+/** Typy, které míří na moderátory, ne na běžného uživatele (O12). */
+const MODERATOR_NOTIFICATION_TYPES = [
+  'new_submission_pending',
+  'new_report',
+  'submission_flagged',
+  'high_priority_report',
+  'moderator_digest',
+];
+
+const MODERATOR_FREQUENCIES = ['immediate', 'daily', 'off'];
+
+const NOTIFICATION_COLUMNS = `
+  id,
+  user_id,
+  type,
+  title,
+  body,
+  payload,
+  read,
+  read_at,
+  clicked_at,
+  archived_at,
+  created_at
+`;
 
 class NotificationError extends Error {
   constructor(message, statusCode = 400) {
@@ -23,13 +52,13 @@ class NotificationError extends Error {
 }
 
 async function listNotifications(userId, options = {}) {
-  const { limit = 50, offset = 0, unreadOnly = false } = options;
+  const { limit = 50, offset = 0, unreadOnly = false, audience = 'all' } = options;
   const normalizedUserId = normalizeUserId(userId);
 
   let sql = `
-    SELECT id, user_id, type, title, body, payload, read, created_at
+    SELECT ${NOTIFICATION_COLUMNS}
     FROM notifications
-    WHERE user_id = $1
+    WHERE user_id = $1 AND archived_at IS NULL
   `;
   const params = [normalizedUserId];
 
@@ -37,19 +66,41 @@ async function listNotifications(userId, options = {}) {
     sql += ` AND read = FALSE`;
   }
 
-  sql += ` ORDER BY created_at DESC LIMIT $2 OFFSET $3`;
+  // O12: moderátor chce vidět buď jen frontu, nebo jen svoje vlastní věci.
+  if (audience === 'moderator') {
+    sql += ` AND type = ANY($${params.length + 1})`;
+    params.push(MODERATOR_NOTIFICATION_TYPES);
+  } else if (audience === 'user') {
+    sql += ` AND NOT (type = ANY($${params.length + 1}))`;
+    params.push(MODERATOR_NOTIFICATION_TYPES);
+  }
+
+  sql += ` ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
   params.push(limit, offset);
 
   const result = await query(sql, params);
   return result.rows.map(mapNotificationRow);
 }
 
-async function getUnreadCount(userId) {
+async function getUnreadCount(userId, options = {}) {
+  const { audience = 'all' } = options;
   const normalizedUserId = normalizeUserId(userId);
-  const result = await query(
-    `SELECT COUNT(*)::INTEGER AS count FROM notifications WHERE user_id = $1 AND read = FALSE`,
-    [normalizedUserId]
-  );
+  const params = [normalizedUserId];
+  let sql = `
+    SELECT COUNT(*)::INTEGER AS count
+    FROM notifications
+    WHERE user_id = $1 AND read = FALSE AND archived_at IS NULL
+  `;
+
+  if (audience === 'moderator') {
+    sql += ` AND type = ANY($2)`;
+    params.push(MODERATOR_NOTIFICATION_TYPES);
+  } else if (audience === 'user') {
+    sql += ` AND NOT (type = ANY($2))`;
+    params.push(MODERATOR_NOTIFICATION_TYPES);
+  }
+
+  const result = await query(sql, params);
   return Number(result.rows[0]?.count || 0);
 }
 
@@ -58,9 +109,9 @@ async function markAsRead(userId, notificationId) {
   const result = await query(
     `
       UPDATE notifications
-      SET read = TRUE
+      SET read = TRUE, read_at = COALESCE(read_at, NOW())
       WHERE id = $1 AND user_id = $2
-      RETURNING id, user_id, type, title, body, payload, read, created_at
+      RETURNING ${NOTIFICATION_COLUMNS}
     `,
     [notificationId, normalizedUserId]
   );
@@ -75,7 +126,7 @@ async function markAsRead(userId, notificationId) {
 async function markAllAsRead(userId) {
   const normalizedUserId = normalizeUserId(userId);
   const result = await query(
-    `UPDATE notifications SET read = TRUE WHERE user_id = $1 AND read = FALSE`,
+    `UPDATE notifications SET read = TRUE, read_at = COALESCE(read_at, NOW()) WHERE user_id = $1 AND read = FALSE`,
     [normalizedUserId]
   );
   return { marked: result.rowCount };
@@ -94,12 +145,22 @@ async function createNotification({ userId, type, title, body, payload }) {
     return null;
   }
 
+  // O12: moderátorské události se při režimu `daily` neposílají po jedné,
+  // posbírá je denní souhrn; při `off` se nepošlou vůbec.
+  if (
+    MODERATOR_NOTIFICATION_TYPES.includes(type) &&
+    type !== 'moderator_digest' &&
+    preferences?.moderatorFrequency !== 'immediate'
+  ) {
+    return null;
+  }
+
   const id = createId('notif');
   const result = await query(
     `
       INSERT INTO notifications (id, user_id, type, title, body, payload, created_at)
       VALUES ($1, $2, $3, $4, $5, $6, NOW())
-      RETURNING id, user_id, type, title, body, payload, read, created_at
+      RETURNING ${NOTIFICATION_COLUMNS}
     `,
     [id, normalizedUserId, type, title, body || null, payload ? JSON.stringify(payload) : null]
   );
@@ -115,6 +176,16 @@ async function createNotification({ userId, type, title, body, payload }) {
       });
     } catch (error) {
       console.error('[notifications] failed to send push notification:', error.message);
+    }
+  }
+
+  // O13: e-mail jde do fronty, ne přímo providerovi - notifikace v DB už je
+  // uložená a selhání e-mailu ji nesmí shodit.
+  if (preferences?.emailEnabled) {
+    try {
+      await enqueueNotificationEmail(notification);
+    } catch (error) {
+      console.error('[notifications] failed to enqueue notification email:', error.message);
     }
   }
 
@@ -165,32 +236,50 @@ async function updateNotificationPreferences(userId, updates) {
     'route_updated',
     'report_resolved',
     'mention',
+    'new_submission_pending',
+    'new_report',
+    'submission_flagged',
+    'high_priority_report',
+    'moderator_digest',
     'push_enabled',
     'email_enabled',
+    'email_weekly_digest',
   ];
 
-  const setClause = [];
+  // Zapisují se jen předané hodnoty, a to i při prvním zápisu. Dřív se
+  // při neexistujícím řádku vložily všechny příznaky jako TRUE a změna se
+  // zahodila, protože `DO UPDATE` při insertu neproběhne.
+  const changedFields = [];
   const params = [normalizedUserId];
-  let paramIndex = 2;
 
   for (const field of allowedFields) {
     if (typeof updates[field] === 'boolean') {
-      setClause.push(`${field} = $${paramIndex}`);
+      changedFields.push(field);
       params.push(updates[field]);
-      paramIndex++;
     }
   }
 
-  if (setClause.length === 0) {
+  if (MODERATOR_FREQUENCIES.includes(updates.moderator_frequency)) {
+    changedFields.push('moderator_frequency');
+    params.push(updates.moderator_frequency);
+  } else if (updates.moderator_frequency !== undefined) {
+    throw new NotificationError(
+      `Neplatná frekvence moderátorských notifikací: ${updates.moderator_frequency}`,
+      400
+    );
+  }
+
+  if (changedFields.length === 0) {
     return getNotificationPreferences(normalizedUserId);
   }
 
+  const placeholders = changedFields.map((_, index) => `$${index + 2}`);
   const result = await query(
     `
-      INSERT INTO notification_preferences (user_id, ${allowedFields.join(', ')}, created_at, updated_at)
-      VALUES ($1, ${allowedFields.map(() => 'TRUE').join(', ')}, NOW(), NOW())
+      INSERT INTO notification_preferences (user_id, ${changedFields.join(', ')}, created_at, updated_at)
+      VALUES ($1, ${placeholders.join(', ')}, NOW(), NOW())
       ON CONFLICT (user_id) DO UPDATE SET
-        ${setClause.join(', ')},
+        ${changedFields.map((field) => `${field} = EXCLUDED.${field}`).join(', ')},
         updated_at = NOW()
       RETURNING *
     `,
@@ -198,6 +287,151 @@ async function updateNotificationPreferences(userId, updates) {
   );
 
   return mapPreferencesRow(result.rows[0]);
+}
+
+/**
+ * O14: historie notifikací včetně přečtených a archivovaných.
+ *
+ * `status` filtruje `all | unread | read | archived`, `type` je jeden typ,
+ * `from`/`to` jsou ISO data. Vrací i `total`, aby mobil věděl, jestli má smysl
+ * nabízet "načíst starší".
+ */
+async function listNotificationHistory(userId, options = {}) {
+  const normalizedUserId = normalizeUserId(userId);
+  const {
+    limit = 50,
+    offset = 0,
+    status = 'all',
+    type = null,
+    from = null,
+    to = null,
+    audience = 'all',
+    queryText = '',
+  } = options;
+
+  const clauses = ['user_id = $1'];
+  const params = [normalizedUserId];
+
+  if (status === 'unread') {
+    clauses.push('read = FALSE');
+  } else if (status === 'read') {
+    clauses.push('read = TRUE');
+  } else if (status === 'archived') {
+    clauses.push('archived_at IS NOT NULL');
+  } else if (status === 'inbox') {
+    clauses.push('archived_at IS NULL');
+  }
+
+  if (type) {
+    if (!NOTIFICATION_TYPES.includes(type)) {
+      throw new NotificationError(`Neplatný typ notifikace: ${type}`, 400);
+    }
+    params.push(type);
+    clauses.push(`type = $${params.length}`);
+  }
+
+  if (audience === 'moderator') {
+    params.push(MODERATOR_NOTIFICATION_TYPES);
+    clauses.push(`type = ANY($${params.length})`);
+  } else if (audience === 'user') {
+    params.push(MODERATOR_NOTIFICATION_TYPES);
+    clauses.push(`NOT (type = ANY($${params.length}))`);
+  }
+
+  if (from) {
+    params.push(parseDateFilter(from, 'from'));
+    clauses.push(`created_at >= $${params.length}`);
+  }
+  if (to) {
+    params.push(parseDateFilter(to, 'to'));
+    clauses.push(`created_at <= $${params.length}`);
+  }
+
+  if (typeof queryText === 'string' && queryText.trim()) {
+    params.push(`%${queryText.trim()}%`);
+    clauses.push(`(title ILIKE $${params.length} OR body ILIKE $${params.length})`);
+  }
+
+  const whereClause = clauses.join(' AND ');
+  const totalResult = await query(
+    `SELECT COUNT(*)::INTEGER AS total FROM notifications WHERE ${whereClause}`,
+    params
+  );
+
+  const pageParams = [...params, normalizeLimit(limit), normalizeOffset(offset)];
+  const result = await query(
+    `
+      SELECT ${NOTIFICATION_COLUMNS}
+      FROM notifications
+      WHERE ${whereClause}
+      ORDER BY created_at DESC
+      LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}
+    `,
+    pageParams
+  );
+
+  return {
+    items: result.rows.map(mapNotificationRow),
+    total: Number(totalResult.rows[0]?.total || 0),
+  };
+}
+
+/** Zaznamená, že uživatel notifikaci otevřel. Slouží jako audit doručení. */
+async function markAsClicked(userId, notificationId) {
+  const normalizedUserId = normalizeUserId(userId);
+  const result = await query(
+    `
+      UPDATE notifications
+      SET read = TRUE, read_at = COALESCE(read_at, NOW()), clicked_at = COALESCE(clicked_at, NOW())
+      WHERE id = $1 AND user_id = $2
+      RETURNING ${NOTIFICATION_COLUMNS}
+    `,
+    [notificationId, normalizedUserId]
+  );
+
+  if (result.rowCount === 0) {
+    throw new NotificationError('Notifikace nebyla nalezena.', 404);
+  }
+
+  return mapNotificationRow(result.rows[0]);
+}
+
+/** Přesune notifikaci do archivu (nebo ji z něj vrátí). */
+async function setNotificationArchived(userId, notificationId, archived = true) {
+  const normalizedUserId = normalizeUserId(userId);
+  const result = await query(
+    `
+      UPDATE notifications
+      SET archived_at = ${archived ? 'COALESCE(archived_at, NOW())' : 'NULL'}
+      WHERE id = $1 AND user_id = $2
+      RETURNING ${NOTIFICATION_COLUMNS}
+    `,
+    [notificationId, normalizedUserId]
+  );
+
+  if (result.rowCount === 0) {
+    throw new NotificationError('Notifikace nebyla nalezena.', 404);
+  }
+
+  return mapNotificationRow(result.rows[0]);
+}
+
+function parseDateFilter(value, label) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new NotificationError(`Neplatné datum ve filtru "${label}": ${value}`, 400);
+  }
+  return parsed;
+}
+
+function normalizeLimit(value) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 200) : 50;
+}
+
+function normalizeOffset(value) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
 async function deleteNotification(userId, notificationId) {
@@ -232,6 +466,9 @@ function mapNotificationRow(row) {
     body: row.body || null,
     payload: row.payload || null,
     read: Boolean(row.read),
+    readAt: row.read_at?.toISOString?.() || row.read_at || null,
+    clickedAt: row.clicked_at?.toISOString?.() || row.clicked_at || null,
+    archivedAt: row.archived_at?.toISOString?.() || row.archived_at || null,
     createdAt: row.created_at?.toISOString?.() || row.created_at,
   };
 }
@@ -246,8 +483,20 @@ function mapPreferencesRow(row) {
     routeUpdated: Boolean(row.route_updated),
     reportResolved: Boolean(row.report_resolved),
     mention: Boolean(row.mention),
+    newSubmissionPending: Boolean(row.new_submission_pending),
+    newReport: Boolean(row.new_report),
+    submissionFlagged: Boolean(row.submission_flagged),
+    highPriorityReport: Boolean(row.high_priority_report),
+    moderatorDigest: Boolean(row.moderator_digest),
+    moderatorFrequency: MODERATOR_FREQUENCIES.includes(row.moderator_frequency)
+      ? row.moderator_frequency
+      : 'immediate',
+    moderatorDigestSentAt:
+      row.moderator_digest_sent_at?.toISOString?.() || row.moderator_digest_sent_at || null,
     pushEnabled: Boolean(row.push_enabled),
     emailEnabled: Boolean(row.email_enabled),
+    emailWeeklyDigest: row.email_weekly_digest === undefined ? true : Boolean(row.email_weekly_digest),
+    emailDigestSentAt: row.email_digest_sent_at?.toISOString?.() || row.email_digest_sent_at || null,
     createdAt: row.created_at?.toISOString?.() || row.created_at,
     updatedAt: row.updated_at?.toISOString?.() || row.updated_at,
   };
@@ -263,8 +512,17 @@ function getDefaultPreferences(userId) {
     routeUpdated: true,
     reportResolved: true,
     mention: true,
+    newSubmissionPending: true,
+    newReport: true,
+    submissionFlagged: true,
+    highPriorityReport: true,
+    moderatorDigest: true,
+    moderatorFrequency: 'immediate',
+    moderatorDigestSentAt: null,
     pushEnabled: false,
     emailEnabled: false,
+    emailWeeklyDigest: true,
+    emailDigestSentAt: null,
     createdAt: null,
     updatedAt: null,
   };
@@ -287,6 +545,11 @@ function getPreferenceKeyForNotificationType(type) {
     route_updated: 'routeUpdated',
     report_resolved: 'reportResolved',
     mention: 'mention',
+    new_submission_pending: 'newSubmissionPending',
+    new_report: 'newReport',
+    submission_flagged: 'submissionFlagged',
+    high_priority_report: 'highPriorityReport',
+    moderator_digest: 'moderatorDigest',
   };
   return map[type] || null;
 }
@@ -301,6 +564,8 @@ function normalizeUserId(value) {
 
 module.exports = {
   NotificationError,
+  MODERATOR_FREQUENCIES,
+  MODERATOR_NOTIFICATION_TYPES,
   NOTIFICATION_TYPES,
   createNotification,
   createNotificationBatch,
@@ -309,7 +574,10 @@ module.exports = {
   getNotificationPreferences,
   getUnreadCount,
   listNotifications,
+  listNotificationHistory,
   markAllAsRead,
+  markAsClicked,
   markAsRead,
+  setNotificationArchived,
   updateNotificationPreferences,
 };

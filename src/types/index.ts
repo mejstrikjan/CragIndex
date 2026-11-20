@@ -177,6 +177,13 @@ export interface ClimbingSession {
   name: string;
   notes: string;
   date: string;
+  /**
+   * Oblast, ve které session běží.
+   *
+   * Slouží jako kontext pro seznam cest, ne jen jako údaj do statistik.
+   * Session založená před touhle verzí ji nemá.
+   */
+  area_id: string | null;
   auto_name: boolean;
   started_at: string;
   ended_at: string | null;
@@ -239,6 +246,37 @@ export interface PublicRouteQualityMetadata {
   last_quality_check_at: string | null;
   publisher_verification_status: VerificationStatus;
   publisher_verified_at: string | null;
+  /** Počet komunitních potvrzení (lehká validace) přes všechny signály. */
+  community_validation_count?: number;
+  /** Počet komunitních rozporů přes všechny signály. */
+  community_dispute_count?: number;
+}
+
+/** Signál lehké komunitní validace veřejné cesty. */
+export type PublicRouteValidationSignal = 'existence' | 'grade' | 'location';
+
+/** Hlas uživatele u jednoho signálu. */
+export type PublicRouteValidationVerdict = 'confirm' | 'dispute';
+
+export interface PublicRouteValidationSignalSummary {
+  confirm_count: number;
+  dispute_count: number;
+  my_verdict: PublicRouteValidationVerdict | null;
+  my_note: string | null;
+}
+
+/**
+ * Souhrn komunitních signálů jedné veřejné cesty.
+ *
+ * Servery před verzí s fází O6 ho neposílají, stejně jako starší záznamy
+ * v lokální cache katalogu - proto je v bundlu volitelný a UI si ho čte
+ * přes `getCommunitySignals`.
+ */
+export interface PublicRouteCommunitySignals {
+  signals: Record<PublicRouteValidationSignal, PublicRouteValidationSignalSummary>;
+  confirm_total: number;
+  dispute_total: number;
+  disputed: boolean;
 }
 
 export interface PublicRouteRatingSummary {
@@ -314,6 +352,7 @@ export interface PublicRouteBundle {
   source_url: string | null;
   rating_summary: PublicRouteRatingSummary;
   quality: PublicRouteQualityMetadata;
+  community_signals?: PublicRouteCommunitySignals;
   area: Area | null;
   crag: Crag | null;
   sector: Sector | null;
@@ -386,6 +425,13 @@ export type AscentFilter = 'all' | 'unclimbed' | 'climbed';
 export interface FilterState {
   types: RouteType[];
   /**
+   * Omezení na vybrané oblasti. Prázdné pole = bez omezení.
+   *
+   * Předvyplňuje se z oblasti běžící session (kontext), ale je to normální
+   * filtr - uživatel ho může zrušit nebo nastavit ručně.
+   */
+  areaIds: string[];
+  /**
    * Omezení na vybrané sektory. Prázdné pole = bez omezení.
    *
    * Drží se ID, ne jména - sektor se dá přejmenovat, aniž by filtr přestal
@@ -423,7 +469,10 @@ export type NotificationType =
   | 'report_resolved'
   | 'mention'
   | 'new_submission_pending'
-  | 'new_report';
+  | 'new_report'
+  | 'submission_flagged'
+  | 'high_priority_report'
+  | 'moderator_digest';
 
 export interface Notification {
   id: string;
@@ -434,6 +483,11 @@ export interface Notification {
   payload: NotificationPayload | null;
   read: boolean;
   createdAt: string;
+  /** Audit doručení (O14). Starší server je neposílá. */
+  readAt?: string | null;
+  clickedAt?: string | null;
+  /** Neprázdné = notifikace je v archivu, ne v inboxu. */
+  archivedAt?: string | null;
 }
 
 export interface NotificationPayload {
@@ -452,6 +506,13 @@ export interface NotificationPayload {
   commentId?: string;
   submitterName?: string;
   reasonCode?: string;
+  flagReason?: string;
+  priority?: string;
+  /** Jen u souhrnu moderátorské fronty. */
+  pendingSubmissionCount?: number;
+  openReportCount?: number;
+  highPriorityReportCount?: number;
+  since?: string;
 }
 
 export interface NotificationPreferences {
@@ -465,8 +526,64 @@ export interface NotificationPreferences {
   mention: boolean;
   pushEnabled: boolean;
   emailEnabled: boolean;
+  /** Týdenní souhrn novinek ve sledovaných oblastech e-mailem (O13). */
+  emailWeeklyDigest?: boolean;
+  emailDigestSentAt?: string | null;
   createdAt: string | null;
   updatedAt: string | null;
+  /**
+   * Moderátorské předvolby. Server je posílá všem, ale nastavují se v adminu,
+   * takže v mobilní appce jsou volitelné a jen pro čtení.
+   */
+  newSubmissionPending?: boolean;
+  newReport?: boolean;
+  submissionFlagged?: boolean;
+  highPriorityReport?: boolean;
+  moderatorDigest?: boolean;
+  moderatorFrequency?: 'immediate' | 'daily' | 'off';
+  moderatorDigestSentAt?: string | null;
+}
+
+/** Reputace publishera (O8). Server ji počítá, neukládá. */
+export interface PublisherReputation {
+  userId: string;
+  username: string | null;
+  email: string | null;
+  verificationStatus: VerificationStatus;
+  verifiedAt: string | null;
+  stats: {
+    approvedCount: number;
+    rejectedCount: number;
+    changesRequestedCount: number;
+    pendingCount: number;
+    ownedRouteCount: number;
+    describedRouteCount: number;
+    communityConfirmCount: number;
+    communityDisputeCount: number;
+    openReportCount: number;
+    lastSubmissionAt: string | null;
+    reviewedCount: number;
+    approvalRate: number | null;
+    rejectionRate: number | null;
+  };
+  level: {
+    level: 'newcomer' | 'contributor' | 'trusted' | 'verified';
+    label: string;
+    nextLevel: string | null;
+    approvedToNext: number;
+  };
+  recommendation: {
+    recommended: boolean;
+    reasons: string[];
+  };
+  /** Konkrétní kroky, čím si uživatel reputaci zvedne. */
+  improvements: string[];
+}
+
+/** Co server umí doručit. E-mail bez nastaveného providera nefunguje. */
+export interface NotificationChannels {
+  push: { configured: boolean };
+  email: { configured: boolean; provider: string; reason: string | null };
 }
 
 // Watchlist types

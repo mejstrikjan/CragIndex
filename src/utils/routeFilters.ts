@@ -14,6 +14,7 @@ import { formatStoredDate, parseStoredDate, toStoredDate } from './date';
 
 export const DEFAULT_ROUTE_FILTER: FilterState = {
   types: [],
+  areaIds: [],
   sectorIds: [],
   gradeMin: '',
   gradeMax: '',
@@ -86,9 +87,20 @@ export function resolveSectorIds(filter: FilterState): string[] {
   return Array.isArray(filter.sectorIds) ? filter.sectorIds : [];
 }
 
+/**
+ * Vybrané oblasti, tolerantně - ze stejného důvodu jako u sektorů.
+ *
+ * Tohle pole nese i kontext běžící session, takže se na něj dívá i lišta nad
+ * seznamem (štítek „Oblast X“).
+ */
+export function resolveAreaIds(filter: FilterState): string[] {
+  return Array.isArray(filter.areaIds) ? filter.areaIds : [];
+}
+
 export function countActiveRouteFilters(filter: FilterState): number {
   return (
     filter.types.length +
+    resolveAreaIds(filter).length +
     resolveSectorIds(filter).length +
     filter.statuses.length +
     (filter.minRating > 0 ? 1 : 0) +
@@ -218,9 +230,22 @@ export interface RouteFilterChip {
 export function buildRouteFilterChips(
   filter: FilterState,
   /** Jména sektorů podle ID, ať štítek neukazuje UUID. */
-  sectorNames: Record<string, string> = {}
+  sectorNames: Record<string, string> = {},
+  /** Jména oblastí podle ID, ze stejného důvodu. */
+  areaNames: Record<string, string> = {}
 ): RouteFilterChip[] {
   const chips: RouteFilterChip[] = [];
+
+  resolveAreaIds(filter).forEach((areaId) => {
+    chips.push({
+      key: `area-${areaId}`,
+      label: areaNames[areaId] ?? 'Oblast',
+      clear: (current) => ({
+        ...current,
+        areaIds: resolveAreaIds(current).filter((item) => item !== areaId),
+      }),
+    });
+  });
 
   resolveSectorIds(filter).forEach((sectorId) => {
     chips.push({

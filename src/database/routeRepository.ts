@@ -1,6 +1,11 @@
 import { getDatabase } from './database';
 import { ClimbingRoute, FilterState, SortState, getGradeIndex } from '../types';
-import { resolveAscentFilter, resolveDateAddedRange, resolveSectorIds } from '../utils/routeFilters';
+import {
+  resolveAreaIds,
+  resolveAscentFilter,
+  resolveDateAddedRange,
+  resolveSectorIds,
+} from '../utils/routeFilters';
 import {
   buildRouteNameUniquenessParams,
   DUPLICATE_ROUTE_NAME_MESSAGE,
@@ -87,6 +92,14 @@ export async function getFilteredRoutes(
   if (filter.types.length > 0) {
     conditions.push(`routes.type IN (${filter.types.map(() => '?').join(', ')})`);
     params.push(...filter.types);
+  }
+
+  // Oblast je nejhrubší omezení, proto jde první: s běžící session se tím
+  // seznam zúží na to, co je pod rukou.
+  const areaIds = resolveAreaIds(filter);
+  if (areaIds.length > 0) {
+    conditions.push(`routes.area_id IN (${areaIds.map(() => '?').join(', ')})`);
+    params.push(...areaIds);
   }
 
   const sectorIds = resolveSectorIds(filter);

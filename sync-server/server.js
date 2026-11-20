@@ -34,8 +34,14 @@ const {
   listCatalogRoutes,
   publishCatalogRoute,
   rateCatalogRoute,
+  submitCatalogRouteValidationVote,
   upsertCatalogRoute,
+  withdrawCatalogRouteValidationVote,
 } = require('./catalog');
+const {
+  getCatalogRouteValidationSummary,
+  listCatalogRouteValidationNotes,
+} = require('./catalog-validations');
 const {
   createCatalogRouteComment,
   listCatalogRouteComments,
@@ -94,15 +100,39 @@ const {
   deleteNotification,
   getNotificationPreferences,
   getUnreadCount,
+  listNotificationHistory,
   listNotifications,
   markAllAsRead,
+  markAsClicked,
   markAsRead,
+  setNotificationArchived,
   updateNotificationPreferences,
 } = require('./notifications');
 const {
   registerNotificationDevice,
   unregisterNotificationDevice,
 } = require('./push-devices');
+const {
+  runModeratorDigestSweep,
+  startModeratorDigestScheduler,
+} = require('./moderator-digest');
+const {
+  runNotificationRetentionSweep,
+  startNotificationRetentionScheduler,
+} = require('./notification-retention');
+const {
+  getEmailConfig,
+  getEmailQueueStats,
+  runEmailQueueSweep,
+  runWeeklyEmailDigestSweep,
+  startEmailScheduler,
+  unsubscribeByToken,
+} = require('./email-dispatch');
+const { getAppUserIdByEmail } = require('./notification-events');
+const {
+  getPublisherReputation,
+  listPublisherReputations,
+} = require('./publisher-reputation');
 const {
   WatchlistError,
   addToWatchlist,
@@ -438,6 +468,51 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    // O6: lehká komunitní validace veřejné cesty.
+    if (
+      requestUrl.pathname.startsWith('/catalog/routes/') &&
+      /\/validations(\/[^/]+)?$/.test(requestUrl.pathname) &&
+      (request.method === 'GET' || request.method === 'POST' || request.method === 'DELETE')
+    ) {
+      const rest = requestUrl.pathname.replace('/catalog/routes/', '');
+      const match = rest.match(/^(.*)\/validations(?:\/([^/]+))?$/);
+      const routeId = decodeURIComponent(match ? match[1] : '');
+      const pathSignal = match && match[2] ? decodeURIComponent(match[2]) : null;
+
+      if (request.method === 'GET') {
+        const viewerUserId = userSession?.user?.userId || null;
+        sendJson(response, 200, {
+          summary: await getCatalogRouteValidationSummary(routeId, { userId: viewerUserId }),
+        });
+        return;
+      }
+
+      const auth = requireUserAuth(userSession);
+
+      if (request.method === 'DELETE') {
+        sendJson(response, 200, {
+          item: await withdrawCatalogRouteValidationVote({
+            catalogRouteId: routeId,
+            userId: auth.user.userId,
+            signal: pathSignal,
+          }),
+        });
+        return;
+      }
+
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        item: await submitCatalogRouteValidationVote({
+          catalogRouteId: routeId,
+          userId: auth.user.userId,
+          signal: pathSignal || body.signal,
+          verdict: body.verdict,
+          note: body.note ?? null,
+        }),
+      });
+      return;
+    }
+
     if (
       request.method === 'GET' &&
       requestUrl.pathname.endsWith('/comments') &&
@@ -629,21 +704,89 @@ const server = http.createServer(async (request, response) => {
     }
 
     // Notifications API
+    // O13: odhlášení z e-mailů jedním klikem z odkazu v e-mailu. Bez
+    // přihlášení, proto jen token, a odpovídá se HTML, ne JSON.
+    if (request.method === 'GET' && requestUrl.pathname === '/unsubscribe') {
+      const token = requestUrl.searchParams.get('token') || '';
+      try {
+        await unsubscribeByToken(token);
+        sendHtml(
+          response,
+          200,
+          'Odhlášeno',
+          'E-mailové notifikace jsme vypnuli. Zapnout je můžete zpátky v aplikaci v nastavení notifikací.'
+        );
+      } catch (error) {
+        sendHtml(
+          response,
+          error?.statusCode === 404 ? 404 : 400,
+          'Odhlášení se nepovedlo',
+          error instanceof Error ? error.message : 'Neznámá chyba.'
+        );
+      }
+      return;
+    }
+
+    // Co server umí doručit. Mobil podle toho nenabízí kanál, který by tiše
+    // nefungoval.
+    if (request.method === 'GET' && requestUrl.pathname === '/notification-channels') {
+      const emailConfig = getEmailConfig();
+      sendJson(response, 200, {
+        push: { configured: true },
+        email: {
+          configured: emailConfig.configured,
+          provider: emailConfig.provider,
+          reason: emailConfig.reason,
+        },
+      });
+      return;
+    }
+
     if (request.method === 'GET' && requestUrl.pathname === '/notifications') {
       const auth = requireUserAuth(userSession);
       const unreadOnly = requestUrl.searchParams.get('unread_only') === '1';
       const limit = parseInt(requestUrl.searchParams.get('limit') || '50', 10);
       const offset = parseInt(requestUrl.searchParams.get('offset') || '0', 10);
+      const audience = normalizeNotificationAudience(requestUrl.searchParams.get('audience'));
       sendJson(response, 200, {
-        items: await listNotifications(auth.user.userId, { limit, offset, unreadOnly }),
+        items: await listNotifications(auth.user.userId, { limit, offset, unreadOnly, audience }),
       });
+      return;
+    }
+
+    // O14: notification center - historie včetně přečtených a archivovaných.
+    // O8: reputace publishera. Pocita se z fronty navrhu a z komunitnich
+    // signalu, nikam se neuklada.
+    if (request.method === 'GET' && requestUrl.pathname === '/reputation/me') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, {
+        reputation: await getPublisherReputation(auth.user.userId),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/notifications/history') {
+      const auth = requireUserAuth(userSession);
+      const history = await listNotificationHistory(auth.user.userId, {
+        limit: requestUrl.searchParams.get('limit') || 50,
+        offset: requestUrl.searchParams.get('offset') || 0,
+        status: requestUrl.searchParams.get('status') || 'all',
+        type: requestUrl.searchParams.get('type') || null,
+        from: requestUrl.searchParams.get('from') || null,
+        to: requestUrl.searchParams.get('to') || null,
+        queryText: requestUrl.searchParams.get('q') || '',
+        audience: normalizeNotificationAudience(requestUrl.searchParams.get('audience')),
+      });
+      sendJson(response, 200, history);
       return;
     }
 
     if (request.method === 'GET' && requestUrl.pathname === '/notifications/unread-count') {
       const auth = requireUserAuth(userSession);
       sendJson(response, 200, {
-        count: await getUnreadCount(auth.user.userId),
+        count: await getUnreadCount(auth.user.userId, {
+          audience: normalizeNotificationAudience(requestUrl.searchParams.get('audience')),
+        }),
       });
       return;
     }
@@ -661,6 +804,39 @@ const server = http.createServer(async (request, response) => {
       );
       sendJson(response, 200, {
         item: await markAsRead(auth.user.userId, notificationId),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'PATCH' &&
+      requestUrl.pathname.startsWith('/notifications/') &&
+      requestUrl.pathname.endsWith('/clicked')
+    ) {
+      const auth = requireUserAuth(userSession);
+      const notificationId = decodeURIComponent(
+        requestUrl.pathname.replace('/notifications/', '').replace('/clicked', '')
+      );
+      sendJson(response, 200, {
+        item: await markAsClicked(auth.user.userId, notificationId),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'PATCH' &&
+      requestUrl.pathname.startsWith('/notifications/') &&
+      (requestUrl.pathname.endsWith('/archive') || requestUrl.pathname.endsWith('/unarchive'))
+    ) {
+      const auth = requireUserAuth(userSession);
+      const archiving = requestUrl.pathname.endsWith('/archive');
+      const notificationId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/notifications/', '')
+          .replace(archiving ? '/archive' : '/unarchive', '')
+      );
+      sendJson(response, 200, {
+        item: await setNotificationArchived(auth.user.userId, notificationId, archiving),
       });
       return;
     }
@@ -766,6 +942,153 @@ const server = http.createServer(async (request, response) => {
         entityType,
         entityId,
       }));
+      return;
+    }
+
+    // O12: moderátorský inbox v adminu. Notifikace jsou vedené na aplikačním
+    // účtu se stejným e-mailem jako admin účet - bez něj inbox zůstane prázdný.
+    if (requestUrl.pathname.startsWith('/admin/api/notifications')) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      const moderatorUserId = await resolveModeratorAppUserId(auth);
+
+      if (request.method === 'GET' && requestUrl.pathname === '/admin/api/notifications') {
+        if (!moderatorUserId) {
+          sendJson(response, 200, { items: [], linkedAppUser: false });
+          return;
+        }
+        sendJson(response, 200, {
+          linkedAppUser: true,
+          items: await listNotifications(moderatorUserId, {
+            limit: parseInt(requestUrl.searchParams.get('limit') || '50', 10),
+            offset: parseInt(requestUrl.searchParams.get('offset') || '0', 10),
+            unreadOnly: requestUrl.searchParams.get('unread_only') === '1',
+            audience: normalizeNotificationAudience(
+              requestUrl.searchParams.get('audience') || 'moderator'
+            ),
+          }),
+        });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/admin/api/notifications/unread-count') {
+        sendJson(response, 200, {
+          linkedAppUser: Boolean(moderatorUserId),
+          count: moderatorUserId
+            ? await getUnreadCount(moderatorUserId, {
+                audience: normalizeNotificationAudience(
+                  requestUrl.searchParams.get('audience') || 'moderator'
+                ),
+              })
+            : 0,
+        });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/admin/api/notifications/preferences') {
+        if (!moderatorUserId) {
+          sendJson(response, 200, { linkedAppUser: false, preferences: null });
+          return;
+        }
+        sendJson(response, 200, {
+          linkedAppUser: true,
+          preferences: await getNotificationPreferences(moderatorUserId),
+        });
+        return;
+      }
+
+      if (request.method === 'PATCH' && requestUrl.pathname === '/admin/api/notifications/preferences') {
+        const moderatorId = requireModeratorAppUserId(moderatorUserId);
+        const body = await readJsonBody(request);
+        sendJson(response, 200, {
+          linkedAppUser: true,
+          preferences: await updateNotificationPreferences(moderatorId, body),
+        });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/admin/api/notifications/audit') {
+        if (!moderatorUserId) {
+          sendJson(response, 200, { linkedAppUser: false, items: [], total: 0 });
+          return;
+        }
+        const history = await listNotificationHistory(moderatorUserId, {
+          limit: requestUrl.searchParams.get('limit') || 50,
+          offset: requestUrl.searchParams.get('offset') || 0,
+          status: requestUrl.searchParams.get('status') || 'all',
+          type: requestUrl.searchParams.get('type') || null,
+          from: requestUrl.searchParams.get('from') || null,
+          to: requestUrl.searchParams.get('to') || null,
+          queryText: requestUrl.searchParams.get('q') || '',
+          audience: normalizeNotificationAudience(
+            requestUrl.searchParams.get('audience') || 'moderator'
+          ),
+        });
+        sendJson(response, 200, { linkedAppUser: true, ...history });
+        return;
+      }
+
+      if (request.method === 'GET' && requestUrl.pathname === '/admin/api/notifications/email-queue') {
+        sendJson(response, 200, {
+          stats: await getEmailQueueStats(),
+        });
+        return;
+      }
+
+      if (request.method === 'POST' && requestUrl.pathname === '/admin/api/notifications/email-run') {
+        assertAdminRole(auth, ['admin']);
+        const [queue, digest] = [await runEmailQueueSweep(), await runWeeklyEmailDigestSweep()];
+        sendJson(response, 200, { result: { queue, digest } });
+        return;
+      }
+
+      if (request.method === 'POST' && requestUrl.pathname === '/admin/api/notifications/retention-run') {
+        assertAdminRole(auth, ['admin']);
+        sendJson(response, 200, {
+          result: await runNotificationRetentionSweep(),
+        });
+        return;
+      }
+
+      if (request.method === 'POST' && requestUrl.pathname === '/admin/api/notifications/digest-run') {
+        assertAdminRole(auth, ['admin']);
+        sendJson(response, 200, {
+          result: await runModeratorDigestSweep(),
+        });
+        return;
+      }
+
+      if (request.method === 'PATCH' && requestUrl.pathname === '/admin/api/notifications/read-all') {
+        const moderatorId = requireModeratorAppUserId(moderatorUserId);
+        sendJson(response, 200, await markAllAsRead(moderatorId));
+        return;
+      }
+
+      if (
+        request.method === 'PATCH' &&
+        requestUrl.pathname.startsWith('/admin/api/notifications/') &&
+        requestUrl.pathname.endsWith('/read')
+      ) {
+        const moderatorId = requireModeratorAppUserId(moderatorUserId);
+        const notificationId = decodeURIComponent(
+          requestUrl.pathname.replace('/admin/api/notifications/', '').replace('/read', '')
+        );
+        sendJson(response, 200, {
+          item: await markAsRead(moderatorId, notificationId),
+        });
+        return;
+      }
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/admin/api/publisher-reputation') {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'moderator']);
+      sendJson(response, 200, {
+        items: await listPublisherReputations({
+          recommendedOnly: requestUrl.searchParams.get('recommended') === '1',
+          limit: requestUrl.searchParams.get('limit') || 50,
+        }),
+      });
       return;
     }
 
@@ -981,6 +1304,27 @@ const server = http.createServer(async (request, response) => {
       });
       sendJson(response, 201, {
         item,
+      });
+      return;
+    }
+
+    if (
+      request.method === 'GET' &&
+      requestUrl.pathname.endsWith('/validations') &&
+      requestUrl.pathname.startsWith('/admin/api/catalog/routes/')
+    ) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin', 'editor', 'moderator']);
+      const itemId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/catalog/routes/', '')
+          .replace('/validations', '')
+      );
+      sendJson(response, 200, {
+        summary: await getCatalogRouteValidationSummary(itemId),
+        notes: await listCatalogRouteValidationNotes(itemId, {
+          limit: requestUrl.searchParams.get('limit') || 20,
+        }),
       });
       return;
     }
@@ -1272,6 +1616,9 @@ ensureDatabaseReady()
         `[sync-server] listening on http://${DEFAULT_HOST}:${DEFAULT_PORT} using postgres for entities: ${ENTITY_NAMES.join(', ')}`
       );
     });
+    startModeratorDigestScheduler();
+    startNotificationRetentionScheduler();
+    startEmailScheduler();
   })
   .catch((error) => {
     console.error('[sync-server] failed to initialize postgres');
@@ -1333,6 +1680,35 @@ function sendBinary(request, response, file) {
     'Cache-Control': 'public, max-age=31536000, immutable',
   });
   response.end(file.data);
+}
+
+/** Minimální HTML odpověď pro stránky mimo API (odhlášení z e-mailů). */
+function sendHtml(response, statusCode, title, message) {
+  const body = `<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtmlText(title)}</title>
+  </head>
+  <body style="font-family:system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 16px">
+    <h1>${escapeHtmlText(title)}</h1>
+    <p>${escapeHtmlText(message)}</p>
+  </body>
+</html>`;
+
+  response.writeHead(statusCode, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+  });
+  response.end(body);
+}
+
+function escapeHtmlText(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function sendJson(response, statusCode, payload) {
@@ -1441,6 +1817,35 @@ function buildEntityTotals(store) {
   return Object.fromEntries(
     ENTITY_NAMES.map((entityName) => [entityName, Object.keys(store.entities[entityName] || {}).length])
   );
+}
+
+/** Omezení inboxu na moderátorské nebo uživatelské typy notifikací (O12). */
+function normalizeNotificationAudience(value) {
+  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return normalized === 'moderator' || normalized === 'user' ? normalized : 'all';
+}
+
+/**
+ * Aplikační účet moderátora podle e-mailu admin účtu. Notifikace se vedou na
+ * `app_users.user_id`, takže admin bez aplikačního účtu žádné nemá.
+ */
+async function resolveModeratorAppUserId(adminAuth) {
+  const email = typeof adminAuth?.user?.email === 'string' ? adminAuth.user.email.trim() : '';
+  if (!email) {
+    return null;
+  }
+
+  return getAppUserIdByEmail(email);
+}
+
+function requireModeratorAppUserId(moderatorUserId) {
+  if (!moderatorUserId) {
+    throw new AdminAuthError(
+      'K tomuto admin účtu neexistuje aplikační účet se stejným e-mailem, takže nemá inbox notifikací.',
+      409
+    );
+  }
+  return moderatorUserId;
 }
 
 function requiresUserAuth(method, pathname) {

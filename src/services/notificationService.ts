@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import type { IconName } from '../components/Icon';
 import {
   Notification,
+  NotificationChannels,
   NotificationPreferences,
   WatchlistItem,
   WatchlistEntityType,
@@ -23,6 +24,11 @@ interface NotificationsResponse {
 
 interface UnreadCountResponse {
   count: number;
+}
+
+interface NotificationHistoryResponse {
+  items: Notification[];
+  total: number;
 }
 
 interface NotificationResponse {
@@ -92,6 +98,122 @@ export async function fetchNotifications(options: {
 
   const data: NotificationsResponse = await response.json();
   return data.items || [];
+}
+
+/** Filtry notification centra (O14). */
+export interface NotificationHistoryFilters {
+  limit?: number;
+  offset?: number;
+  /** `all` bere i archiv, `inbox` jen nearchivované. */
+  status?: 'all' | 'inbox' | 'unread' | 'read' | 'archived';
+  type?: Notification['type'] | null;
+  queryText?: string;
+  /** ISO datum, včetně. */
+  from?: string | null;
+  to?: string | null;
+}
+
+export interface NotificationHistoryPage {
+  items: Notification[];
+  total: number;
+}
+
+/**
+ * Historie notifikací včetně přečtených a archivovaných.
+ *
+ * `total` je počet záznamů odpovídajících filtru, ne velikost stránky - z něj
+ * se pozná, jestli má smysl nabízet "načíst starší".
+ */
+export async function fetchNotificationHistory(
+  filters: NotificationHistoryFilters = {}
+): Promise<NotificationHistoryPage> {
+  const { limit = 30, offset = 0, status = 'all', type = null, queryText = '', from = null, to = null } = filters;
+  const serverUrl = await getServerUrl();
+  const headers = await getAuthHeaders();
+
+  const params = new URLSearchParams();
+  params.set('limit', String(limit));
+  params.set('offset', String(offset));
+  params.set('status', status);
+  if (type) {
+    params.set('type', type);
+  }
+  if (queryText.trim()) {
+    params.set('q', queryText.trim());
+  }
+  if (from) {
+    params.set('from', from);
+  }
+  if (to) {
+    params.set('to', to);
+  }
+
+  const response = await fetch(`${serverUrl}/notifications/history?${params}`, { headers });
+  if (!response.ok) {
+    throw new Error(`Nepodařilo se načíst historii notifikací: ${response.status}`);
+  }
+
+  const data: NotificationHistoryResponse = await response.json();
+  return { items: data.items || [], total: data.total || 0 };
+}
+
+/**
+ * Zaznamená otevření notifikace. Zároveň ji označí jako přečtenou, takže
+ * nahrazuje `markNotificationAsRead` při tapnutí.
+ */
+export async function markNotificationAsClicked(notificationId: string): Promise<Notification> {
+  const serverUrl = await getServerUrl();
+  const headers = await getAuthHeaders();
+
+  const response = await fetch(
+    `${serverUrl}/notifications/${encodeURIComponent(notificationId)}/clicked`,
+    { method: 'PATCH', headers }
+  );
+  if (!response.ok) {
+    throw new Error(`Nepodařilo se označit notifikaci: ${response.status}`);
+  }
+
+  const data: NotificationResponse = await response.json();
+  return data.item;
+}
+
+/** Přesune notifikaci do archivu, nebo ji z něj vrátí. */
+export async function setNotificationArchived(
+  notificationId: string,
+  archived: boolean
+): Promise<Notification> {
+  const serverUrl = await getServerUrl();
+  const headers = await getAuthHeaders();
+
+  const response = await fetch(
+    `${serverUrl}/notifications/${encodeURIComponent(notificationId)}/${archived ? 'archive' : 'unarchive'}`,
+    { method: 'PATCH', headers }
+  );
+  if (!response.ok) {
+    throw new Error(`Nepodařilo se změnit archivaci: ${response.status}`);
+  }
+
+  const data: NotificationResponse = await response.json();
+  return data.item;
+}
+
+/**
+ * Kanály, které server umí doručit.
+ *
+ * Bez nastaveného e-mailového providera by přepínač e-mailů jen tiše nic
+ * nedělal, takže ho appka podle téhle odpovědi nechá zamčený.
+ */
+export async function fetchNotificationChannels(): Promise<NotificationChannels> {
+  const serverUrl = await getServerUrl();
+  const response = await fetch(`${serverUrl}/notification-channels`, {
+    headers: appVersionHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Nepodařilo se zjistit kanály notifikací: ${response.status}`);
+  }
+
+  return response.json();
 }
 
 export async function fetchUnreadCount(): Promise<number> {
@@ -394,6 +516,7 @@ function mapPreferenceUpdatesToApi(
     mention: 'mention',
     pushEnabled: 'push_enabled',
     emailEnabled: 'email_enabled',
+    emailWeeklyDigest: 'email_weekly_digest',
   };
 
   return Object.entries(updates).reduce<Record<string, boolean>>((result, [key, value]) => {
@@ -426,9 +549,71 @@ export function getNotificationIcon(type: Notification['type']): IconName {
       return 'download';
     case 'new_report':
       return 'warning';
+    case 'submission_flagged':
+      return 'warning';
+    case 'high_priority_report':
+      return 'warning';
+    case 'moderator_digest':
+      return 'logbook';
     default:
       return 'bell';
   }
+}
+
+/** Lidské názvy typů notifikací pro filtry a historii. */
+export const NOTIFICATION_TYPE_LABELS: Record<Notification['type'], string> = {
+  submission_approved: 'Schválené návrhy',
+  submission_rejected: 'Zamítnuté návrhy',
+  submission_changes_requested: 'Požadované změny',
+  new_route_in_watched_area: 'Nové cesty v okolí',
+  route_updated: 'Změny sledovaných cest',
+  report_resolved: 'Vyřešená nahlášení',
+  mention: 'Zmínky',
+  new_submission_pending: 'Návrhy ve frontě',
+  new_report: 'Nová nahlášení',
+  submission_flagged: 'Podezřelé návrhy',
+  high_priority_report: 'Prioritní nahlášení',
+  moderator_digest: 'Souhrny fronty',
+};
+
+/** Den notifikace jako popisek sekce ("Dnes", "Včera", jinak datum). */
+export function formatNotificationDayLabel(createdAt: string): string {
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) {
+    return createdAt;
+  }
+
+  const startOfDay = (value: Date) =>
+    new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const diffDays = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86400000);
+
+  if (diffDays === 0) {
+    return 'Dnes';
+  }
+  if (diffDays === 1) {
+    return 'Včera';
+  }
+
+  return date.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+/** Notifikace seskupené podle dne, se zachovaným řazením od nejnovější. */
+export function groupNotificationsByDay(
+  items: Notification[]
+): Array<{ key: string; label: string; items: Notification[] }> {
+  return items.reduce<Array<{ key: string; label: string; items: Notification[] }>>(
+    (groups, item) => {
+      const label = formatNotificationDayLabel(item.createdAt);
+      const last = groups[groups.length - 1];
+      if (last && last.label === label) {
+        last.items.push(item);
+        return groups;
+      }
+      groups.push({ key: `${label}-${item.id}`, label, items: [item] });
+      return groups;
+    },
+    []
+  );
 }
 
 export function formatNotificationTime(createdAt: string): string {
