@@ -79,6 +79,21 @@ npx eas init   # propojí projekt s EAS (zapíše extra.eas.projectId do app.jso
    (složka je v `.gitignore`, klíč nikdy necommitovat).
 4. První verzi je potřeba do Play Console nahrát ručně — Google nepřijme `eas submit`,
    dokud daná aplikace nemá alespoň jeden release vytvořený přes web.
+5. **Nahrajte `EXPO_PUBLIC_*` proměnné do EAS.** Lokální `.env` je v `.gitignore`,
+   takže se do cloud buildu *nedostane* — na rozdíl od varianty A, kde ho Metro
+   přečte z disku. Bez tohoto kroku se appka postaví, ale mapy v ní budou prázdné
+   s hláškou „Chybí Mapy.com API klíč".
+
+```bash
+npx eas env:set --scope project --environment production \
+  --name EXPO_PUBLIC_MAPY_API_KEY --type string --visibility sensitive \
+  --value "$(grep '^EXPO_PUBLIC_MAPY_API_KEY=' .env | cut -d= -f2-)"
+```
+
+   Kontrola, co EAS pro `production` zná: `npx eas env:list --environment production`.
+   Profil `production` nemá v `eas.json` `distribution`, což znamená `store`, a ten
+   se mapuje právě na prostředí `production` — proměnné z jiného prostředí by se
+   do buildu nedostaly.
 
 Release pak znamená jediný příkaz:
 
@@ -90,7 +105,7 @@ Co se stane:
 
 - `versionCode` v `app.json` se automaticky zvýší (`autoIncrement`),
 - EAS postaví podepsaný `.aab` v cloudu,
-- hotový build se sám odešle do Google Play na track `internal` (viz `eas.json` → `submit.production`).
+- hotový build se sám odešle do Google Play na track `alpha`, tedy closed testing (viz `eas.json` → `submit.production`).
 
 Další příkazy:
 
