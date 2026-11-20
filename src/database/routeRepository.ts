@@ -177,6 +177,65 @@ export async function getFilteredRoutes(
   return rows.map(mapRow);
 }
 
+/**
+ * Nevylezené cesty v oblasti, pro stavový blok nad seznamem (krok 3).
+ *
+ * Vylezenost se bere z `route_stats`, ne z uloženého pole - výstupy se dají
+ * mazat a tenhle počet je vždycky aktuální. Řadí se podle hodnocení, aby
+ * nahoře skončilo to, co stojí za lezení.
+ */
+export async function getUnclimbedRoutesInArea(
+  areaId: string,
+  limit = 3
+): Promise<{ items: ClimbingRoute[]; totalCount: number }> {
+  const db = await getDatabase();
+
+  const countRow = await db.getFirstAsync<{ total: number }>(
+    `SELECT COUNT(*) AS total
+     ${ROUTE_STATS_JOIN}
+     WHERE routes.area_id = ? AND COALESCE(route_stats.ascent_count, 0) = 0`,
+    [areaId]
+  );
+
+  const rows = await db.getAllAsync<any>(
+    `${ROUTE_SELECT}
+     WHERE routes.area_id = ? AND COALESCE(route_stats.ascent_count, 0) = 0
+     ORDER BY routes.rating DESC, routes.favorite DESC, routes.name COLLATE NOCASE ASC
+     LIMIT ?`,
+    [areaId, limit]
+  );
+
+  return { items: rows.map(mapRow), totalCount: countRow?.total ?? 0 };
+}
+
+/**
+ * Wishlist: oblíbené cesty bez zapsaného výstupu.
+ *
+ * Appka samostatný wishlist nemá, oblíbená a nevylezená cesta je jeho
+ * nejbližší ekvivalent - tak se s hvězdičkou reálně pracuje.
+ */
+export async function getWishlistRoutes(
+  limit = 3
+): Promise<{ items: ClimbingRoute[]; totalCount: number }> {
+  const db = await getDatabase();
+
+  const countRow = await db.getFirstAsync<{ total: number }>(
+    `SELECT COUNT(*) AS total
+     ${ROUTE_STATS_JOIN}
+     WHERE routes.favorite = 1 AND COALESCE(route_stats.ascent_count, 0) = 0`
+  );
+
+  const rows = await db.getAllAsync<any>(
+    `${ROUTE_SELECT}
+     WHERE routes.favorite = 1 AND COALESCE(route_stats.ascent_count, 0) = 0
+     ORDER BY routes.rating DESC, routes.updated_at DESC
+     LIMIT ?`,
+    [limit]
+  );
+
+  return { items: rows.map(mapRow), totalCount: countRow?.total ?? 0 };
+}
+
 export async function insertRoute(
   route: Omit<
     ClimbingRoute,

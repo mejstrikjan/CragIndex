@@ -271,6 +271,40 @@ Search example:
 curl "http://localhost:4000/catalog/routes?q=labak"
 ```
 
+One area at a time, which is what the app's offline package and the
+session-area context use (comma separated, up to 50 ids):
+
+```bash
+curl "http://localhost:4000/catalog/routes?area_ids=open-area-bor"
+```
+
+## Offline area package
+
+The app can pre-download one area - route data and photos - so it needs no
+signal under the crag (roadmap phase 4 of the contextual UI). The server side
+is one bulk endpoint, so the app does not have to ask for photos area-first and
+then route by route:
+
+```bash
+curl "http://localhost:4000/catalog/areas/open-area-bor/offline-manifest"
+```
+
+It returns the area with its route count, every visible photo of the area **and
+of all its routes**, plus totals:
+
+```json
+{
+  "area": { "id": "open-area-bor", "name": "Bor", "routeCount": 1 },
+  "photos": [{ "id": "catalog-photo-…", "byteSize": 8229, "thumbByteSize": 1149 }],
+  "totals": { "photoCount": 2, "fullBytes": 16458, "thumbBytes": 2298 }
+}
+```
+
+The totals let the app show the download size before spending mobile data. The
+bytes themselves come from the existing `GET /catalog/photos/:id/file`
+(`?variant=thumb` for the preview), which is public, so the download needs no
+headers.
+
 ## Community validation
 
 A logged-in user can confirm or dispute three facts about a public route

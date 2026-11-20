@@ -2,6 +2,7 @@ import { FilterState } from '../types';
 import { getActiveSession } from '../database/sessionRepository';
 import { getAreaById } from '../database/areaRepository';
 import {
+  clearDismissedSessionAreaContext,
   getDismissedSessionAreaContext,
   saveDismissedSessionAreaContext,
 } from '../database/preferencesRepository';
@@ -69,4 +70,14 @@ export function applySessionAreaContext(
  */
 export async function dismissSessionAreaContext(sessionId: string): Promise<void> {
   await saveDismissedSessionAreaContext(sessionId);
+}
+
+/**
+ * Zruší zapamatované odmítnutí kontextu.
+ *
+ * Volá se, když uživatel omezení sám zapne zpátky - to je výslovné „tohle
+ * chci", takže nemá smysl si dál pamatovat, že ho kdysi vypnul.
+ */
+export async function restoreSessionAreaContext(): Promise<void> {
+  await clearDismissedSessionAreaContext();
 }

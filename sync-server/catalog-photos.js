@@ -210,6 +210,78 @@ async function listCatalogPhotos({ targetKind, targetId, includeHidden = false }
   return result.rows.map(mapCatalogPhotoRow);
 }
 
+/**
+ * Manifest fotek celé oblasti: fotky oblasti i fotek všech jejích cest.
+ *
+ * Slouží offline balíčku (krok 4 kontextového UI). Bez tohohle by si klient
+ * musel vyžádat fotky zvlášť u oblasti a pak u každé cesty, což je pod skalami
+ * na pomalém připojení ten nejhorší možný tvar.
+ */
+async function getCatalogAreaPhotoManifest(areaId) {
+  const normalizedAreaId = normalizeId(areaId, 'Chybí ID oblasti.');
+
+  const areaResult = await query(
+    `SELECT id, name FROM catalog_areas WHERE id = $1 LIMIT 1`,
+    [normalizedAreaId]
+  );
+  if (areaResult.rowCount === 0) {
+    throw new CatalogPhotoError(`Oblast "${normalizedAreaId}" nebyla nalezena.`, 404);
+  }
+
+  const result = await query(
+    `
+      SELECT
+        photo.id,
+        photo.target_kind,
+        photo.catalog_area_id,
+        photo.catalog_route_id,
+        photo.user_id,
+        photo.caption,
+        photo.content_type,
+        photo.width,
+        photo.height,
+        photo.byte_size,
+        photo.thumb_byte_size,
+        photo.status,
+        photo.created_at,
+        photo.updated_at,
+        app_user.username,
+        app_user.verification_status,
+        app_user.verified_at
+      FROM catalog_photos photo
+      INNER JOIN app_users app_user ON app_user.user_id = photo.user_id
+      LEFT JOIN catalog_routes route ON route.id = photo.catalog_route_id
+      WHERE photo.deleted_at IS NULL
+        AND photo.status = 'visible'
+        AND (photo.catalog_area_id = $1 OR route.area_id = $1)
+      ORDER BY photo.created_at DESC, photo.id DESC
+    `,
+    [normalizedAreaId]
+  );
+
+  const photos = result.rows.map(mapCatalogPhotoRow);
+  const routeCountResult = await query(
+    `SELECT COUNT(*)::INTEGER AS route_count FROM catalog_routes WHERE area_id = $1`,
+    [normalizedAreaId]
+  );
+
+  return {
+    area: {
+      id: areaResult.rows[0].id,
+      name: areaResult.rows[0].name,
+      routeCount: Number(routeCountResult.rows[0]?.route_count || 0),
+    },
+    photos,
+    totals: {
+      photoCount: photos.length,
+      // Klient si podle toho umí říct velikost balíčku dopředu, ještě než
+      // začne stahovat na datech.
+      fullBytes: photos.reduce((total, photo) => total + photo.byteSize, 0),
+      thumbBytes: photos.reduce((total, photo) => total + photo.thumbByteSize, 0),
+    },
+  };
+}
+
 async function createCatalogPhoto({
   targetKind,
   targetId,
@@ -459,6 +531,7 @@ module.exports = {
   MAX_THUMB_BYTES,
   createCatalogPhoto,
   deleteCatalogPhoto,
+  getCatalogAreaPhotoManifest,
   getCatalogPhotoFile,
   getCatalogPhotoStorageStats,
   listCatalogPhotos,

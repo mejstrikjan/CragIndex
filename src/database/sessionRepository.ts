@@ -114,6 +114,65 @@ export async function getSessionLastActivityAt(sessionId: string): Promise<strin
   return row.last_ascent_at || row.started_at || null;
 }
 
+/** Sektor rozlezený v session, s počtem zapsaných výstupů. */
+export interface SessionSectorProgress {
+  sectorId: string | null;
+  sectorName: string;
+  ascentCount: number;
+}
+
+/**
+ * Rozlezené sektory v session, od nejvíc rozlezeného.
+ *
+ * Cesty bez sektoru se slučují do jedné položky - pod skalami je důležité, co
+ * už je zapsané, ne jak je to zařazené v hierarchii.
+ */
+export async function getSessionSectorProgress(
+  sessionId: string
+): Promise<SessionSectorProgress[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<any>(
+    `SELECT
+       sectors.id AS sector_id,
+       COALESCE(sectors.name, crags.name, 'Bez sektoru') AS sector_name,
+       COUNT(*) AS ascent_count
+     FROM ascents
+     JOIN routes ON routes.id = ascents.route_id
+     LEFT JOIN sectors ON sectors.id = routes.sector_id
+     LEFT JOIN crags ON crags.id = routes.crag_id
+     WHERE ascents.session_id = ?
+     GROUP BY sectors.id, sector_name
+     ORDER BY ascent_count DESC, sector_name COLLATE NOCASE ASC`,
+    [sessionId]
+  );
+
+  return rows.map((row) => ({
+    sectorId: row.sector_id ?? null,
+    sectorName: row.sector_name,
+    ascentCount: row.ascent_count ?? 0,
+  }));
+}
+
+/**
+ * Poslední dokončená session.
+ *
+ * `getLatestSessionSummary` vrací i tu běžící, což se pro „neběží nic" nedá
+ * použít - tohle bere jen ukončené.
+ */
+export async function getLastFinishedSessionSummary(): Promise<SessionSummary | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<any>(
+    `SELECT s.*, COUNT(a.id) as ascent_count
+     FROM sessions s
+     LEFT JOIN ascents a ON a.session_id = s.id
+     WHERE s.active = 0
+     GROUP BY s.id
+     ORDER BY COALESCE(s.ended_at, s.started_at) DESC
+     LIMIT 1`
+  );
+  return row ? mapSummaryRow(row) : null;
+}
+
 export async function getActiveSessionSummary(): Promise<SessionSummary | null> {
   const db = await getDatabase();
   const row = await db.getFirstAsync<any>(

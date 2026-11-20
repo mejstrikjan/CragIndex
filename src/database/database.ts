@@ -6,7 +6,7 @@ import {
 } from './routeNameUniqueness';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 26;
+const SCHEMA_VERSION = 27;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -196,6 +196,44 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       created_at TEXT NOT NULL,
       read_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS offline_area_packages (
+      area_id TEXT PRIMARY KEY,
+      area_name TEXT NOT NULL,
+      route_count INTEGER NOT NULL DEFAULT 0,
+      photo_count INTEGER NOT NULL DEFAULT 0,
+      byte_size INTEGER NOT NULL DEFAULT 0,
+      downloaded_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS offline_photo_files (
+      photo_id TEXT NOT NULL,
+      variant TEXT NOT NULL,
+      area_id TEXT NOT NULL,
+      local_uri TEXT NOT NULL,
+      byte_size INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (photo_id, variant)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_offline_photo_files_area
+      ON offline_photo_files(area_id);
+
+    CREATE TABLE IF NOT EXISTS offline_catalog_photos (
+      photo_id TEXT PRIMARY KEY,
+      area_id TEXT NOT NULL,
+      target_kind TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      photo_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_offline_catalog_photos_target
+      ON offline_catalog_photos(target_kind, target_id);
+
+    CREATE INDEX IF NOT EXISTS idx_offline_catalog_photos_area
+      ON offline_catalog_photos(area_id);
 
     CREATE TABLE IF NOT EXISTS feedback_queue (
       id TEXT PRIMARY KEY,
@@ -491,6 +529,51 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
     // podle ní sám omezí, takže uživatel pod skalami nevidí celou databázi.
     // Starým session se nedoplňuje - oblast se u nich odvodí z výstupů.
     await ensureColumn(database, 'sessions', 'area_id', 'TEXT');
+  }
+
+  if (currentVersion < 27) {
+    // Offline balíček oblasti: co je stažené a kde leží soubory fotek.
+    // Samotné bajty jdou na disk přes expo-file-system, v databázi zůstává
+    // jen manifest - SQLite se nemá nafukovat o megabajty obrázků.
+    await database.execAsync(`
+    CREATE TABLE IF NOT EXISTS offline_area_packages (
+      area_id TEXT PRIMARY KEY,
+      area_name TEXT NOT NULL,
+      route_count INTEGER NOT NULL DEFAULT 0,
+      photo_count INTEGER NOT NULL DEFAULT 0,
+      byte_size INTEGER NOT NULL DEFAULT 0,
+      downloaded_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS offline_photo_files (
+      photo_id TEXT NOT NULL,
+      variant TEXT NOT NULL,
+      area_id TEXT NOT NULL,
+      local_uri TEXT NOT NULL,
+      byte_size INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (photo_id, variant)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_offline_photo_files_area
+      ON offline_photo_files(area_id);
+
+    CREATE TABLE IF NOT EXISTS offline_catalog_photos (
+      photo_id TEXT PRIMARY KEY,
+      area_id TEXT NOT NULL,
+      target_kind TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      photo_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_offline_catalog_photos_target
+      ON offline_catalog_photos(target_kind, target_id);
+
+    CREATE INDEX IF NOT EXISTS idx_offline_catalog_photos_area
+      ON offline_catalog_photos(area_id);
+    `);
   }
 
   await database.execAsync(

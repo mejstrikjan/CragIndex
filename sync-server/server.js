@@ -49,6 +49,7 @@ const {
 const {
   createCatalogPhoto,
   deleteCatalogPhoto,
+  getCatalogAreaPhotoManifest,
   getCatalogPhotoFile,
   getCatalogPhotoStorageStats,
   listCatalogPhotos,
@@ -396,6 +397,7 @@ const server = http.createServer(async (request, response) => {
           type: requestUrl.searchParams.get('type') || '',
           gradeSystem: requestUrl.searchParams.get('grade_system') || '',
           scope: requestUrl.searchParams.get('scope') || '',
+          areaIds: requestUrl.searchParams.get('area_ids') || '',
           hasDescription: requestUrl.searchParams.get('has_description') || '',
           minGradeIndex: requestUrl.searchParams.get('min_grade_index') || '',
           maxGradeIndex: requestUrl.searchParams.get('max_grade_index') || '',
@@ -548,6 +550,19 @@ const server = http.createServer(async (request, response) => {
           comment: body.comment,
         }),
       });
+      return;
+    }
+
+    // Manifest fotek oblasti pro offline balíček. Veřejné jako zbytek katalogu.
+    if (
+      request.method === 'GET' &&
+      requestUrl.pathname.endsWith('/offline-manifest') &&
+      requestUrl.pathname.startsWith('/catalog/areas/')
+    ) {
+      const areaId = decodeURIComponent(
+        requestUrl.pathname.replace('/catalog/areas/', '').replace('/offline-manifest', '')
+      );
+      sendJson(response, 200, await getCatalogAreaPhotoManifest(areaId));
       return;
     }
 

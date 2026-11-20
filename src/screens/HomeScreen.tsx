@@ -18,6 +18,7 @@ import { getAllSectors } from '../database/sectorRepository';
 import { getAllCrags } from '../database/cragRepository';
 import { RouteCard } from '../components/RouteCard';
 import { RouteFilterSheet } from '../components/RouteFilterSheet';
+import { HomeStateCard } from '../components/HomeStateCard';
 import { FilterBar } from '../components/FilterBar';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
@@ -39,8 +40,10 @@ import {
   dismissSessionAreaContext,
   getSessionAreaContext,
   isSessionAreaContextDismissed,
+  restoreSessionAreaContext,
   type SessionAreaContext,
 } from '../services/sessionContextService';
+import { loadHomeState, type HomeState } from '../services/homeStateService';
 
 type RouteSection = {
   title: string;
@@ -64,6 +67,7 @@ export function HomeScreen() {
   const [areaNames, setAreaNames] = useState<Record<string, string>>({});
   const [areaOptions, setAreaOptions] = useState<Array<{ id: string; name: string }>>([]);
   const [sessionAreaContext, setSessionAreaContext] = useState<SessionAreaContext | null>(null);
+  const [homeState, setHomeState] = useState<HomeState | null>(null);
   // Oblast, kterou do filtru nasadil kontext. Podle ní se pozná, že omezení
   // patří session, a dá se po jejím ukončení samo pustit.
   const contextAppliedAreaId = useRef<string | null>(null);
@@ -208,8 +212,9 @@ export function HomeScreen() {
    * a dřívější zrušení omezení u téhle session.
    */
   const syncSessionAreaContext = useCallback(async () => {
-    const context = await getSessionAreaContext();
+    const [context, state] = await Promise.all([getSessionAreaContext(), loadHomeState()]);
     setSessionAreaContext(context);
+    setHomeState(state);
 
     // Session skončila (nebo se přepnula na jinou oblast): omezení, které
     // nasadil kontext, se pustí samo. Je to kontext, ne filtr, který by měl
@@ -244,18 +249,27 @@ export function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       loadRoutes();
+    }, [loadRoutes])
+  );
+
+  // Oddělený efekt schválně: `loadRoutes` se mění s hledaným textem a filtry,
+  // takže by se stavová karta znovu načítala po každém stisku klávesy.
+  useFocusEffect(
+    useCallback(() => {
       void syncSessionAreaContext();
-    }, [loadRoutes, syncSessionAreaContext])
+    }, [syncSessionAreaContext])
   );
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await loadRoutes();
+      // Tahem se obnoví i stavová karta - doba běhu session i počty výstupů
+      // se jinak drží z chvíle, kdy se obrazovka otevřela.
+      await Promise.all([loadRoutes(), syncSessionAreaContext()]);
     } finally {
       setRefreshing(false);
     }
-  }, [loadRoutes]);
+  }, [loadRoutes, syncSessionAreaContext]);
 
   const handleResetFilters = useCallback(() => {
     setFilter(DEFAULT_ROUTE_FILTER);
@@ -320,33 +334,22 @@ export function HomeScreen() {
 
     contextAppliedAreaId.current = sessionAreaContext.areaId;
     setFilter((current) => applySessionAreaContext(current, sessionAreaContext));
+    // Ruční zapnutí je výslovné „tohle chci", takže dřívější odmítnutí padá -
+    // jinak by se kontext po návratu na obrazovku znovu nenasadil.
+    void restoreSessionAreaContext();
   }, [contextActive, sessionAreaContext]);
 
   return (
     <View style={styles.container}>
-      {sessionAreaContext ? (
-        <TouchableOpacity
-          style={[styles.contextBanner, contextActive && styles.contextBannerActive]}
-          onPress={handleToggleContext}
-          activeOpacity={0.8}
-          accessibilityRole="button"
-          accessibilityState={{ selected: contextActive }}
-          accessibilityHint={
-            contextActive ? 'Zruší omezení na oblast session' : 'Omezí seznam na oblast session'
-          }
-        >
-          <Icon name="routes" size={18} color={contextActive ? colors.primary : colors.textMuted} />
-          <View style={styles.contextCopy}>
-            <Text style={styles.contextTitle} numberOfLines={1}>
-              {contextActive
-                ? `Jste v oblasti ${sessionAreaContext.areaName}`
-                : `Session běží v oblasti ${sessionAreaContext.areaName}`}
-            </Text>
-            <Text style={styles.contextMeta} numberOfLines={1}>
-              {contextActive ? 'Seznam je omezený · zrušit' : 'Omezit seznam na tuhle oblast'}
-            </Text>
-          </View>
-        </TouchableOpacity>
+      {homeState ? (
+        <HomeStateCard
+          state={homeState}
+          contextActive={sessionAreaContext ? contextActive : null}
+          onToggleContext={handleToggleContext}
+          onOpenRoute={(routeId) => navigation.navigate('RouteDetail', { routeId })}
+          onAddAscent={(routeId) => navigation.navigate('AddAscent', { routeId })}
+          onOpenLogbook={() => navigation.navigate('MainTabs', { screen: 'Logbook' })}
+        />
       ) : null}
 
       <FilterBar
@@ -487,36 +490,6 @@ function createStyles(colors: AppColors) {
     },
     emptyList: {
       flexGrow: 1,
-    },
-    contextBanner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      marginHorizontal: spacing.lg,
-      marginTop: spacing.sm,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surface,
-    },
-    contextBannerActive: {
-      borderColor: colors.primary,
-      backgroundColor: colors.primarySoft,
-    },
-    contextCopy: {
-      flex: 1,
-    },
-    contextTitle: {
-      ...typography.caption,
-      fontWeight: '800',
-      color: colors.text,
-    },
-    contextMeta: {
-      fontSize: 11,
-      color: colors.textMuted,
-      marginTop: 1,
     },
     sectionHeader: {
       flexDirection: 'row',
