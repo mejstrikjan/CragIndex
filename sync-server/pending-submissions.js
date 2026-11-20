@@ -9,6 +9,7 @@ const {
 const { setCatalogRouteUserRating } = require('./catalog-ratings');
 const { upsertRoutePublishState } = require('./store');
 const {
+  notifyModeratorsAboutSubmission,
   notifySubmissionApproved,
   notifySubmissionRejected,
   notifySubmissionChangesRequested,
@@ -95,7 +96,11 @@ async function createPendingCatalogSubmission(input) {
   });
   const payloadSignature = stableSerialize(payload);
 
-  return withTransaction(async (client) => {
+  // Výsledek transakce i podklady pro moderátorskou notifikaci. Notifikace
+  // se posílá až po commitu, aby ji selhání nemohlo vzít s sebou.
+  let moderatorNotice = null;
+
+  const submissionResult = await withTransaction(async (client) => {
     const authUser = await getAuthUser(client, userId);
     if (!authUser) {
       throw new PendingSubmissionError('Prihlaseny ucet nebyl nalezen.', 404);
@@ -128,6 +133,7 @@ async function createPendingCatalogSubmission(input) {
         normalizeNullableText(existingSubmission.duplicate_catalog_id) === normalizeNullableText(duplicateCatalogId);
 
       if (samePayload && existingSubmission.submission_status === 'pending' && sameTarget && sameDuplicate) {
+        // Nic nového ve frontě nepřibylo, takže se moderátorům nic neposílá.
         return mapSubmissionRowWithLookups(existingSubmission, {
           authUser,
           targetItem,
@@ -221,6 +227,17 @@ async function createPendingCatalogSubmission(input) {
       publishSubmissionRevision: Number(submission.revision_number || 1),
     });
 
+    moderatorNotice = {
+      submissionId: submission.id,
+      routeName: payload.route?.name || payload.route?.id || submission.id,
+      submitterName: username,
+      ...(await buildSubmissionFlag(client, {
+        userId,
+        duplicateCatalogId,
+        verificationStatus: authUser.verificationStatus,
+      })),
+    };
+
     return mapSubmissionRowWithLookups(submission, {
       authUser,
       targetItem,
@@ -230,6 +247,50 @@ async function createPendingCatalogSubmission(input) {
       client,
     });
   });
+
+  if (moderatorNotice) {
+    try {
+      await notifyModeratorsAboutSubmission(moderatorNotice);
+    } catch (error) {
+      console.error('[pending-submissions] failed to notify moderators:', error.message);
+    }
+  }
+
+  return submissionResult;
+}
+
+/**
+ * Rozhodne, jestli návrh jde do fronty jako běžný, nebo jako podezřelý.
+ *
+ * Podezřelý je návrh, který míří na existující katalogovou cestu (duplicita),
+ * nebo přišel od neověřeného uživatele s historií zamítnutých návrhů - obojí
+ * stojí moderátora víc času, takže se mu to řekne dopředu.
+ */
+async function buildSubmissionFlag(client, { userId, duplicateCatalogId, verificationStatus }) {
+  if (duplicateCatalogId) {
+    return { flagged: true, flagReason: 'Návrh se kryje s existující katalogovou cestou.' };
+  }
+
+  if (verificationStatus === 'verified') {
+    return { flagged: false, flagReason: null };
+  }
+
+  const result = await client.query(
+    `
+      SELECT COUNT(*)::INTEGER AS rejected_count
+      FROM pending_catalog_submissions
+      WHERE user_id = $1 AND submission_status = 'rejected'
+    `,
+    [userId]
+  );
+  const rejectedCount = Number(result.rows[0]?.rejected_count || 0);
+
+  return rejectedCount >= 2
+    ? {
+        flagged: true,
+        flagReason: `Autor má ${rejectedCount} zamítnutých návrhů a není ověřený.`,
+      }
+    : { flagged: false, flagReason: null };
 }
 
 async function listPendingCatalogSubmissions({ status = 'pending' } = {}) {

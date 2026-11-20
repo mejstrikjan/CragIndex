@@ -14,7 +14,7 @@ import {
   SortState,
   getGradesForSystem,
 } from '../types';
-import { resolveSectorIds } from '../utils/routeFilters';
+import { resolveAreaIds, resolveSectorIds } from '../utils/routeFilters';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { BottomSheet } from './BottomSheet';
@@ -49,6 +49,11 @@ interface RouteFilterSheetProps {
    */
   resultCount: number | null;
   /**
+   * Oblasti, které jde vybrat. Stejně jako u sektorů je načítá rodič.
+   * Při běžící session je oblast předvybraná jako kontext.
+   */
+  areaOptions: Array<{ id: string; name: string }>;
+  /**
    * Sektory, které jde vybrat. Rodič je načítá z databáze, panel je jen
    * zobrazuje. Prázdný seznam sekci schová.
    */
@@ -72,6 +77,7 @@ export function RouteFilterSheet({
   filter,
   sort,
   resultCount,
+  areaOptions,
   sectorOptions,
   onDraftChange,
   onApply,
@@ -257,6 +263,39 @@ export function RouteFilterSheet({
           Opakovaným klepnutím na aktivní řazení přepnete směr.
         </Text>
       </View>
+
+      {areaOptions.length > 1 ? (
+        <>
+          <View style={styles.divider} />
+
+          <View>
+            <Text style={styles.groupLabel}>Oblast</Text>
+            <ChipRow>
+              {areaOptions.map((option) => {
+                const selected = resolveAreaIds(draftFilter).includes(option.id);
+                return (
+                  <Chip
+                    key={option.id}
+                    label={option.name}
+                    active={selected}
+                    onPress={() =>
+                      updateFilter({
+                        ...draftFilter,
+                        areaIds: selected
+                          ? resolveAreaIds(draftFilter).filter((item) => item !== option.id)
+                          : [...resolveAreaIds(draftFilter), option.id],
+                      })
+                    }
+                  />
+                );
+              })}
+            </ChipRow>
+            <Text style={styles.groupHint}>
+              Při běžící session je tady předvybraná oblast, ve které lezete.
+            </Text>
+          </View>
+        </>
+      ) : null}
 
       {sectorOptions.length > 0 ? (
         <>

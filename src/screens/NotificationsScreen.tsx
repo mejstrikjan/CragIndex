@@ -1,24 +1,31 @@
-import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useState, useCallback, useMemo } from 'react';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Notification } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
+import { BottomSheet } from '../components/BottomSheet';
+import { Button } from '../components/Button';
+import { Chip, ChipRow } from '../components/Chip';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { ListGroup, ListRow } from '../components/ListRow';
-import { Screen, SectionHint } from '../components/Screen';
+import { Screen, SectionHint, SectionLabel } from '../components/Screen';
 import { SkeletonRowList } from '../components/Skeleton';
 import { useToast } from '../ui/toast';
 import {
-  fetchNotifications,
+  fetchNotificationHistory,
   fetchUnreadCount,
-  markNotificationAsRead,
-  markAllNotificationsAsRead,
-  deleteNotification,
-  getNotificationIcon,
   formatNotificationTime,
+  getNotificationIcon,
+  groupNotificationsByDay,
+  markAllNotificationsAsRead,
+  markNotificationAsClicked,
+  setNotificationArchived,
+  deleteNotification,
+  NOTIFICATION_TYPE_LABELS,
+  type NotificationHistoryFilters,
 } from '../services/notificationService';
 
 type RootStackParamList = {
@@ -27,6 +34,24 @@ type RootStackParamList = {
   NotificationPreferences: undefined;
 };
 
+type StatusFilter = NonNullable<NotificationHistoryFilters['status']>;
+
+const PAGE_SIZE = 30;
+
+const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
+  { value: 'inbox', label: 'Inbox' },
+  { value: 'unread', label: 'Nepřečtené' },
+  { value: 'archived', label: 'Archiv' },
+  { value: 'all', label: 'Vše' },
+];
+
+/**
+ * Notification center.
+ *
+ * Kromě inboxu umí i historii: filtr podle stavu a typu, hledání v textu,
+ * seskupení podle dne a dotahování starších stránek. Archiv je oddělený od
+ * inboxu, takže se přečtené věci dají uklidit bez mazání.
+ */
 export function NotificationsScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
@@ -34,18 +59,42 @@ export function NotificationsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [total, setTotal] = useState(0);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const [status, setStatus] = useState<StatusFilter>('inbox');
+  const [typeFilter, setTypeFilter] = useState<Notification['type'] | null>(null);
+  const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+
+  const [typeSheetVisible, setTypeSheetVisible] = useState(false);
+  const [actionTarget, setActionTarget] = useState<Notification | null>(null);
+
+  const loadPage = useCallback(
+    async (offset: number) => {
+      const [page, count] = await Promise.all([
+        fetchNotificationHistory({
+          limit: PAGE_SIZE,
+          offset,
+          status,
+          type: typeFilter,
+          queryText: appliedSearch,
+        }),
+        fetchUnreadCount(),
+      ]);
+      setTotal(page.total);
+      setUnreadCount(count);
+      return page.items;
+    },
+    [appliedSearch, status, typeFilter]
+  );
 
   const loadNotifications = useCallback(async () => {
     try {
-      const [items, count] = await Promise.all([
-        fetchNotifications({ limit: 50 }),
-        fetchUnreadCount(),
-      ]);
-      setNotifications(items);
-      setUnreadCount(count);
+      setNotifications(await loadPage(0));
     } catch (error) {
       toast.show({
         title: 'Chyba',
@@ -56,7 +105,7 @@ export function NotificationsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [toast]);
+  }, [loadPage, toast]);
 
   useFocusEffect(
     useCallback(() => {
@@ -69,70 +118,54 @@ export function NotificationsScreen() {
     loadNotifications();
   }, [loadNotifications]);
 
-  const handleMarkAsRead = useCallback(
-    async (notification: Notification) => {
-      if (notification.read) return;
-
-      try {
-        const updated = await markNotificationAsRead(notification.id);
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === updated.id ? updated : n))
-        );
-        setUnreadCount((prev) => Math.max(0, prev - 1));
-      } catch (error) {
-        toast.show({
-          title: 'Chyba',
-          message: 'Nepodařilo se označit jako přečtené',
-          variant: 'error',
-        });
-      }
-    },
-    [toast]
-  );
+  const handleLoadMore = useCallback(async () => {
+    setLoadingMore(true);
+    try {
+      const older = await loadPage(notifications.length);
+      // Dedup podle id: mezi stránkami mohla přijít nová notifikace a posunout
+      // offset, takže by se jinak jeden záznam zobrazil dvakrát.
+      setNotifications((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        return [...current, ...older.filter((item) => !seen.has(item.id))];
+      });
+    } catch (error) {
+      toast.show({
+        title: 'Chyba',
+        message: error instanceof Error ? error.message : 'Nepodařilo se načíst starší notifikace',
+        variant: 'error',
+      });
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadPage, notifications.length, toast]);
 
   const handleMarkAllAsRead = useCallback(async () => {
     try {
       await markAllNotificationsAsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-      setUnreadCount(0);
+      await loadNotifications();
       toast.show({
         title: 'Hotovo',
         message: 'Všechny notifikace označeny jako přečtené',
         variant: 'success',
       });
     } catch (error) {
-      toast.show({
-        title: 'Chyba',
-        message: 'Nepodařilo se označit všechny',
-        variant: 'error',
-      });
+      toast.show({ title: 'Chyba', message: 'Nepodařilo se označit všechny', variant: 'error' });
     }
-  }, [toast]);
-
-  const handleDelete = useCallback(
-    async (notificationId: string) => {
-      try {
-        await deleteNotification(notificationId);
-        setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
-        toast.show({
-          title: 'Smazáno',
-          message: 'Notifikace byla odstraněna',
-          variant: 'info',
-        });
-      } catch (error) {
-        toast.show({
-          title: 'Chyba',
-          message: 'Nepodařilo se smazat',
-          variant: 'error',
-        });
-      }
-    },
-    [toast]
-  );
+  }, [loadNotifications, toast]);
 
   const handleNotificationPress = useCallback(
-    (notification: Notification) => {
-      handleMarkAsRead(notification);
+    async (notification: Notification) => {
+      try {
+        const updated = await markNotificationAsClicked(notification.id);
+        setNotifications((current) =>
+          current.map((item) => (item.id === updated.id ? updated : item))
+        );
+        if (!notification.read) {
+          setUnreadCount((current) => Math.max(0, current - 1));
+        }
+      } catch {
+        // Audit kliknutí je doplňková informace; navigaci kvůli ní nebrzdíme.
+      }
 
       if (notification.payload?.catalogRouteId) {
         navigation.navigate('RouteDetail', {
@@ -140,12 +173,74 @@ export function NotificationsScreen() {
         });
       }
     },
-    [handleMarkAsRead, navigation]
+    [navigation]
   );
 
-  const handleOpenPreferences = useCallback(() => {
-    navigation.navigate('NotificationPreferences');
-  }, [navigation]);
+  const handleToggleArchive = useCallback(
+    async (notification: Notification) => {
+      const archiving = !notification.archivedAt;
+      setActionTarget(null);
+      try {
+        const updated = await setNotificationArchived(notification.id, archiving);
+        // V inboxu i v archivu záznam po přepnutí do filtru nepatří, takže
+        // zmizí ze seznamu; ve "Vše" se jen aktualizuje.
+        setNotifications((current) =>
+          status === 'all'
+            ? current.map((item) => (item.id === updated.id ? updated : item))
+            : current.filter((item) => item.id !== updated.id)
+        );
+        setTotal((current) => (status === 'all' ? current : Math.max(0, current - 1)));
+        toast.show({
+          title: archiving ? 'Uklizeno do archivu' : 'Vráceno z archivu',
+          message: archiving
+            ? 'Notifikaci najdete ve filtru Archiv.'
+            : 'Notifikace je zpátky v inboxu.',
+          variant: 'info',
+        });
+      } catch (error) {
+        toast.show({
+          title: 'Chyba',
+          message: error instanceof Error ? error.message : 'Archivace se nepovedla',
+          variant: 'error',
+        });
+      }
+    },
+    [status, toast]
+  );
+
+  const handleDelete = useCallback(
+    async (notification: Notification) => {
+      setActionTarget(null);
+      try {
+        await deleteNotification(notification.id);
+        setNotifications((current) => current.filter((item) => item.id !== notification.id));
+        setTotal((current) => Math.max(0, current - 1));
+        toast.show({ title: 'Smazáno', message: 'Notifikace byla odstraněna', variant: 'info' });
+      } catch (error) {
+        toast.show({
+          title: 'Chyba',
+          message: error instanceof Error ? error.message : 'Nepodařilo se smazat',
+          variant: 'error',
+        });
+      }
+    },
+    [toast]
+  );
+
+  const handleApplySearch = useCallback(() => {
+    setAppliedSearch(search);
+  }, [search]);
+
+  const handleClearFilters = useCallback(() => {
+    setStatus('inbox');
+    setTypeFilter(null);
+    setSearch('');
+    setAppliedSearch('');
+  }, []);
+
+  const groups = useMemo(() => groupNotificationsByDay(notifications), [notifications]);
+  const hasMore = notifications.length < total;
+  const filtersActive = status !== 'inbox' || typeFilter !== null || appliedSearch.trim().length > 0;
 
   if (loading) {
     return (
@@ -169,51 +264,112 @@ export function NotificationsScreen() {
         </ListGroup>
       ) : null}
 
+      <View style={styles.filters}>
+        <ChipRow>
+          {STATUS_OPTIONS.map((option) => (
+            <Chip
+              key={option.value}
+              label={option.label}
+              active={status === option.value}
+              onPress={() => setStatus(option.value)}
+            />
+          ))}
+        </ChipRow>
+        <ChipRow>
+          <Chip
+            label={typeFilter ? NOTIFICATION_TYPE_LABELS[typeFilter] : 'Všechny typy'}
+            active={typeFilter !== null}
+            onPress={() => setTypeSheetVisible(true)}
+          />
+          {filtersActive ? <Chip label="Zrušit filtry" onPress={handleClearFilters} /> : null}
+        </ChipRow>
+        <View style={styles.searchRow}>
+          <TextInput
+            style={styles.searchInput}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Hledat v notifikacích…"
+            placeholderTextColor={colors.textMuted}
+            returnKeyType="search"
+            onSubmitEditing={handleApplySearch}
+          />
+          <Button title="Hledat" onPress={handleApplySearch} variant="secondary" />
+        </View>
+      </View>
+
       {notifications.length === 0 ? (
         <EmptyState
           icon="bell"
-          title="Žádné notifikace"
-          description="Až budou schváleny vaše návrhy nebo se objeví nové cesty ve sledovaných oblastech, uvidíte to tady."
+          title={filtersActive ? 'Nic neodpovídá filtru' : 'Žádné notifikace'}
+          description={
+            filtersActive
+              ? 'Zkuste jiný stav, typ nebo hledaný text.'
+              : 'Až budou schváleny vaše návrhy nebo se objeví nové cesty ve sledovaných oblastech, uvidíte to tady.'
+          }
         />
       ) : (
         <>
-          <View style={styles.list}>
-            {notifications.map((notification) => (
-              <TouchableOpacity
-                key={notification.id}
-                style={[styles.card, !notification.read && styles.cardUnread]}
-                onPress={() => handleNotificationPress(notification)}
-                onLongPress={() => handleDelete(notification.id)}
-                activeOpacity={0.75}
-              >
-                <View style={styles.cardHeader}>
-                  <Icon
-                    name={getNotificationIcon(notification.type)}
-                    size={20}
-                    color={colors.primary}
-                  />
-                  <View style={styles.cardHeaderText}>
-                    <Text style={styles.cardTitle} numberOfLines={1}>
-                      {notification.title}
-                    </Text>
-                    <Text style={styles.cardTime}>
-                      {formatNotificationTime(notification.createdAt)}
-                    </Text>
-                  </View>
-                  {!notification.read ? <View style={styles.unreadDot} /> : null}
-                </View>
-                {notification.body ? (
-                  <Text style={styles.cardBody} numberOfLines={3}>
-                    {notification.body}
-                  </Text>
-                ) : null}
-                {notification.payload?.routeName ? (
-                  <Text style={styles.cardRoute}>{notification.payload.routeName}</Text>
-                ) : null}
-              </TouchableOpacity>
-            ))}
-          </View>
-          <SectionHint>Podržením notifikace ji smažete.</SectionHint>
+          {groups.map((group) => (
+            <View key={group.key}>
+              <SectionLabel>{group.label}</SectionLabel>
+              <View style={styles.list}>
+                {group.items.map((notification) => (
+                  <TouchableOpacity
+                    key={notification.id}
+                    style={[
+                      styles.card,
+                      !notification.read && styles.cardUnread,
+                      notification.archivedAt ? styles.cardArchived : null,
+                    ]}
+                    onPress={() => handleNotificationPress(notification)}
+                    onLongPress={() => setActionTarget(notification)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.cardHeader}>
+                      <Icon
+                        name={getNotificationIcon(notification.type)}
+                        size={20}
+                        color={colors.primary}
+                      />
+                      <View style={styles.cardHeaderText}>
+                        <Text style={styles.cardTitle} numberOfLines={1}>
+                          {notification.title}
+                        </Text>
+                        <Text style={styles.cardTime}>
+                          {formatNotificationTime(notification.createdAt)}
+                          {notification.archivedAt ? ' · archiv' : ''}
+                        </Text>
+                      </View>
+                      {!notification.read ? <View style={styles.unreadDot} /> : null}
+                    </View>
+                    {notification.body ? (
+                      <Text style={styles.cardBody} numberOfLines={3}>
+                        {notification.body}
+                      </Text>
+                    ) : null}
+                    {notification.payload?.routeName ? (
+                      <Text style={styles.cardRoute}>{notification.payload.routeName}</Text>
+                    ) : null}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          ))}
+
+          {hasMore ? (
+            <Button
+              title={loadingMore ? 'Načítám…' : 'Načíst starší'}
+              onPress={handleLoadMore}
+              variant="secondary"
+              loading={loadingMore}
+              disabled={loadingMore}
+              fullWidth
+            />
+          ) : null}
+
+          <SectionHint>
+            {`Zobrazeno ${notifications.length} z ${total}. Podržením notifikace se otevřou akce.`}
+          </SectionHint>
         </>
       )}
 
@@ -222,15 +378,87 @@ export function NotificationsScreen() {
           icon="settings"
           title="Nastavení notifikací"
           subtitle="Typy zpráv a kanály doručení"
-          onPress={handleOpenPreferences}
+          onPress={() => navigation.navigate('NotificationPreferences')}
         />
       </ListGroup>
+
+      <BottomSheet
+        visible={typeSheetVisible}
+        title="Typ notifikace"
+        subtitle="Omezí seznam na jeden druh zprávy."
+        onClose={() => setTypeSheetVisible(false)}
+      >
+        <ChipRow>
+          <Chip
+            label="Všechny typy"
+            active={typeFilter === null}
+            onPress={() => {
+              setTypeFilter(null);
+              setTypeSheetVisible(false);
+            }}
+          />
+          {(Object.keys(NOTIFICATION_TYPE_LABELS) as Array<Notification['type']>).map((type) => (
+            <Chip
+              key={type}
+              label={NOTIFICATION_TYPE_LABELS[type]}
+              active={typeFilter === type}
+              onPress={() => {
+                setTypeFilter(type);
+                setTypeSheetVisible(false);
+              }}
+            />
+          ))}
+        </ChipRow>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={actionTarget !== null}
+        title={actionTarget?.title || 'Notifikace'}
+        subtitle="Archiv notifikaci schová z inboxu, ale nechá ji v historii."
+        onClose={() => setActionTarget(null)}
+      >
+        <ListGroup>
+          <ListRow
+            icon={actionTarget?.archivedAt ? 'sync' : 'check'}
+            title={actionTarget?.archivedAt ? 'Vrátit z archivu' : 'Archivovat'}
+            onPress={() => (actionTarget ? handleToggleArchive(actionTarget) : undefined)}
+            hideChevron
+          />
+          <ListRow
+            icon="close"
+            title="Smazat"
+            subtitle="Nenávratně, i z historie"
+            onPress={() => (actionTarget ? handleDelete(actionTarget) : undefined)}
+            destructive
+            hideChevron
+          />
+        </ListGroup>
+      </BottomSheet>
     </Screen>
   );
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
+    filters: {
+      gap: spacing.sm,
+    },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    searchInput: {
+      flex: 1,
+      backgroundColor: colors.surface,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      fontSize: 14,
+      color: colors.text,
+    },
     list: {
       gap: spacing.sm,
     },
@@ -244,6 +472,9 @@ function createStyles(colors: AppColors) {
     cardUnread: {
       borderColor: colors.primary,
       backgroundColor: colors.primarySoft,
+    },
+    cardArchived: {
+      backgroundColor: colors.surfaceMuted,
     },
     cardHeader: {
       flexDirection: 'row',

@@ -1,6 +1,9 @@
 const { query } = require('./db');
 const { createId } = require('./auth-crypto');
-const { notifyReportResolved } = require('./notification-events');
+const {
+  notifyModeratorsAboutReport,
+  notifyReportResolved,
+} = require('./notification-events');
 
 const ALLOWED_REASON_CODES = new Set(['incorrect', 'unsafe', 'duplicate', 'closed', 'other']);
 const ALLOWED_STATUS_CODES = new Set(['open', 'reviewing', 'resolved', 'rejected']);
@@ -35,7 +38,7 @@ async function createCatalogRouteReport({ catalogRouteId, reporterUserId, reason
 
   const routeResult = await query(
     `
-      SELECT id
+      SELECT id, name
       FROM catalog_routes
       WHERE id = $1
       LIMIT 1
@@ -45,6 +48,7 @@ async function createCatalogRouteReport({ catalogRouteId, reporterUserId, reason
   if (routeResult.rowCount === 0) {
     throw new CatalogRouteReportError(`Katalogová cesta "${normalizedRouteId}" nebyla nalezena.`, 404);
   }
+  const reportedRouteName = routeResult.rows[0]?.name || normalizedRouteId;
 
   const id = createId('catalog-report');
   const result = await query(
@@ -75,6 +79,19 @@ async function createCatalogRouteReport({ catalogRouteId, reporterUserId, reason
     actorUserId: normalizedReporterId,
     createdAt: result.rows[0]?.created_at || null,
   });
+
+  // O12: moderátoři se o reportu dozví sami, nemusí kontrolovat frontu.
+  // Selhání notifikace nesmí shodit uložené nahlášení.
+  try {
+    await notifyModeratorsAboutReport({
+      reportId: id,
+      catalogRouteId: normalizedRouteId,
+      routeName: reportedRouteName,
+      reasonCode: normalizedReasonCode,
+    });
+  } catch (error) {
+    console.error('[catalog-reports] failed to notify moderators:', error.message);
+  }
 
   return mapCatalogRouteReportRow(result.rows[0]);
 }

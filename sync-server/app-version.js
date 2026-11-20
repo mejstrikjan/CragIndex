@@ -11,7 +11,7 @@
  * vypne, takže se dá nasadit server i bez vynucování.
  */
 
-const DEFAULT_MIN_APP_VERSION = '2.3.0';
+const DEFAULT_MIN_APP_VERSION = '2.4.0';
 
 const MIN_APP_VERSION = normalizeVersionString(
   process.env.SYNC_MIN_APP_VERSION || DEFAULT_MIN_APP_VERSION
@@ -56,6 +56,11 @@ function isVersionCheckExempt(method, pathname) {
     return true;
   }
   if (pathname === '/delete-account' || pathname.startsWith('/delete-account/')) {
+    return true;
+  }
+  // Odkaz na odhlášení z e-mailů otevírá prohlížeč, ne aplikace, takže
+  // hlavičku s verzí neposílá.
+  if (pathname === '/unsubscribe') {
     return true;
   }
   if (pathname === '/auth/login') {

@@ -28,6 +28,11 @@ import {
   preparePhotoForUpload,
 } from '../services/imageCompression';
 import { getSyncAccount } from '../database/syncRepository';
+import {
+  loadOfflinePhotoUriMap,
+  loadOfflinePhotosForTarget,
+  resolveOfflinePhotoUri,
+} from '../services/offlinePackageService';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { SectionHint, SectionLabel } from './Screen';
@@ -69,6 +74,9 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  /** `photoId|variant` → lokální soubor z offline balíčku. */
+  const [offlineUris, setOfflineUris] = useState<Record<string, string>>({});
+  const [servedOffline, setServedOffline] = useState(false);
 
   const [pending, setPending] = useState<PreparedPhoto | null>(null);
   const [caption, setCaption] = useState('');
@@ -79,23 +87,47 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    // Lokální soubory z offline balíčku se berou vždycky: jsou rychlejší,
+    // nejedou po datech a pod skalami jsou to jediné, co funguje.
+    const [account, url, offlineMap] = await Promise.all([
+      getSyncAccount().catch(() => null),
+      resolveCatalogPhotoBaseUrl().catch(() => ''),
+      loadOfflinePhotoUriMap().catch(() => ({})),
+    ]);
+
+    setAuthenticated(account?.isAuthenticated ?? false);
+    setCurrentUserId(account?.profile?.id?.toLowerCase() ?? null);
+    setBaseUrl(url);
+    setOfflineUris(offlineMap);
+
     try {
-      const [account, url, items] = await Promise.all([
-        getSyncAccount(),
-        resolveCatalogPhotoBaseUrl(),
-        fetchCatalogPhotos(targetKind, targetId),
-      ]);
-      setAuthenticated(account.isAuthenticated);
-      setCurrentUserId(account.profile?.id?.toLowerCase() ?? null);
-      setBaseUrl(url);
+      const items = await fetchCatalogPhotos(targetKind, targetId);
       setPhotos(items);
+      setServedOffline(false);
       setLoadError('');
     } catch (error) {
-      setLoadError(String(error));
+      // Bez signálu se seznam vezme z balíčku. Chyba se hlásí jen tehdy, když
+      // není ani ten - jinak by uživatel viděl hlášku nad fotkami, které vidí.
+      const offlinePhotos = await loadOfflinePhotosForTarget(targetKind, targetId).catch(() => []);
+      if (offlinePhotos.length > 0) {
+        setPhotos(offlinePhotos);
+        setServedOffline(true);
+        setLoadError('');
+      } else {
+        setLoadError(String(error));
+      }
     } finally {
       setLoading(false);
     }
   }, [targetId, targetKind]);
+
+  /** Lokální soubor, a když není, tak adresa na serveru. */
+  const resolvePhotoUri = useCallback(
+    (photoId: string, variant: 'thumb' | 'full') =>
+      resolveOfflinePhotoUri(offlineUris, photoId, variant) ??
+      buildCatalogPhotoUri(baseUrl, photoId, variant),
+    [baseUrl, offlineUris]
+  );
 
   useEffect(() => {
     setLoading(true);
@@ -263,7 +295,7 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
                 accessibilityLabel={photo.caption || `Fotka od ${photo.username}`}
               >
                 <Image
-                  source={{ uri: buildCatalogPhotoUri(baseUrl, photo.id, 'thumb') }}
+                  source={{ uri: resolvePhotoUri(photo.id, 'thumb') }}
                   style={styles.thumbImage}
                   resizeMode="cover"
                 />
@@ -277,7 +309,9 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
             </SectionHint>
           ) : (
             <SectionHint>
-              {`${photos.length} ${pluralize(photos.length, 'fotka', 'fotky', 'fotek')} od lezců · ${formatPhotoSize(totalBytes)}`}
+              {`${photos.length} ${pluralize(photos.length, 'fotka', 'fotky', 'fotek')} od lezců · ${formatPhotoSize(totalBytes)}${
+                servedOffline ? ' · z offline balíčku' : ''
+              }`}
             </SectionHint>
           )}
         </>
@@ -340,10 +374,10 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
 
       <PhotoViewer
         photos={photos}
-        baseUrl={baseUrl}
         index={viewerIndex}
         currentUserId={currentUserId}
         deletingId={deletingId}
+        resolvePhotoUri={resolvePhotoUri}
         onClose={() => setViewerIndex(null)}
         onDelete={handleDelete}
       />
@@ -354,18 +388,19 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
 /** Fotka na celou obrazovku, přepínání vodorovným swipem. */
 function PhotoViewer({
   photos,
-  baseUrl,
   index,
   currentUserId,
   deletingId,
+  resolvePhotoUri,
   onClose,
   onDelete,
 }: {
   photos: CatalogPhoto[];
-  baseUrl: string;
   index: number | null;
   currentUserId: string | null;
   deletingId: string | null;
+  /** Lokální soubor z offline balíčku, nebo adresa na serveru. */
+  resolvePhotoUri: (photoId: string, variant: 'thumb' | 'full') => string;
   onClose: () => void;
   onDelete: (photo: CatalogPhoto) => void;
 }) {
@@ -409,7 +444,7 @@ function PhotoViewer({
           renderItem={({ item }) => (
             <View style={[styles.viewerPage, { width }]}>
               <Image
-                source={{ uri: buildCatalogPhotoUri(baseUrl, item.id, 'full') }}
+                source={{ uri: resolvePhotoUri(item.id, 'full') }}
                 style={styles.viewerImage}
                 resizeMode="contain"
               />

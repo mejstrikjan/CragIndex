@@ -15,6 +15,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import { AscentCategory, AscentStyle, ASCENT_CATEGORIES, ClimbingSession } from '../types';
 import { insertAscent, getAscentById, updateAscent } from '../database/ascentRepository';
+import { syncSessionIdleReminder } from '../services/sessionGuardService';
 import { getRouteById } from '../database/routeRepository';
 import { getActiveSessionSummary, getRecentSessions, SessionSummary } from '../database/sessionRepository';
 import { AscentStylePicker } from '../components/AscentStylePicker';
@@ -128,6 +129,9 @@ export function AddAscentScreen() {
           notes: notes.trim(),
         });
       }
+      // Nový výstup posouvá poslední aktivitu, takže se přeplánuje
+      // připomínka „Lezeš ještě?".
+      await syncSessionIdleReminder();
       markSaved();
       navigation.goBack();
     } catch (error) {

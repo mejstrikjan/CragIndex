@@ -107,11 +107,22 @@ Optional env vars:
 - `SYNC_POSTGRES_DB` default: `climbapp_sync`
 - `SYNC_POSTGRES_USER` default: `climbapp`
 - `SYNC_POSTGRES_PASSWORD` default: `climbapp`
-- `SYNC_MIN_APP_VERSION` default: `2.3.0` (`0.0.0` turns the check off)
+- `SYNC_MIN_APP_VERSION` default: `2.4.0` (`0.0.0` turns the check off)
 - `SYNC_APP_UPDATE_URL` default: `https://play.google.com/store/apps/details?id=app.cragindex.mobile`
 - `SYNC_ADMIN_EMAIL` default: `admin@local`
 - `SYNC_ADMIN_PASSWORD` default: `admin1234`
 - `SYNC_ADMIN_NAME` default: `Local Admin`
+- `SYNC_MODERATOR_DIGEST_INTERVAL_MINUTES` default: `60` (`0` turns the daily
+  moderator digest sweep off)
+- `SYNC_NOTIFICATION_RETENTION_INTERVAL_HOURS` default: `24` (`0` turns the
+  notification retention sweep off)
+- `SYNC_EMAIL_QUEUE_INTERVAL_MINUTES` default: `5` (`0` turns the e-mail queue
+  sweep off)
+- `EMAIL_PROVIDER` `resend` or `log`; unset means e-mails are queued but not
+  sent
+- `EMAIL_API_KEY` required by `resend`
+- `EMAIL_FROM` sender address, required by `resend`
+- `SYNC_PUBLIC_URL` public base URL, used to build the unsubscribe link
 
 Reset the local store:
 
@@ -260,6 +271,200 @@ Search example:
 curl "http://localhost:4000/catalog/routes?q=labak"
 ```
 
+One area at a time, which is what the app's offline package and the
+session-area context use (comma separated, up to 50 ids):
+
+```bash
+curl "http://localhost:4000/catalog/routes?area_ids=open-area-bor"
+```
+
+## Offline area package
+
+The app can pre-download one area - route data and photos - so it needs no
+signal under the crag (roadmap phase 4 of the contextual UI). The server side
+is one bulk endpoint, so the app does not have to ask for photos area-first and
+then route by route:
+
+```bash
+curl "http://localhost:4000/catalog/areas/open-area-bor/offline-manifest"
+```
+
+It returns the area with its route count, every visible photo of the area **and
+of all its routes**, plus totals:
+
+```json
+{
+  "area": { "id": "open-area-bor", "name": "Bor", "routeCount": 1 },
+  "photos": [{ "id": "catalog-photo-…", "byteSize": 8229, "thumbByteSize": 1149 }],
+  "totals": { "photoCount": 2, "fullBytes": 16458, "thumbBytes": 2298 }
+}
+```
+
+The totals let the app show the download size before spending mobile data. The
+bytes themselves come from the existing `GET /catalog/photos/:id/file`
+(`?variant=thumb` for the preview), which is public, so the download needs no
+headers.
+
+## Community validation
+
+A logged-in user can confirm or dispute three facts about a public route
+without filing a full edit proposal (roadmap phase `O6`):
+
+- `existence` - the route is really there
+- `grade` - the grade matches
+- `location` - the location matches
+
+```bash
+# confirm, with an optional note
+curl -X POST "http://localhost:4000/catalog/routes/<id>/validations/grade" \
+  -H "Authorization: Bearer <user token>" \
+  -H "Content-Type: application/json" \
+  -d '{"verdict":"dispute","note":"Spis VIII- nez VII+"}'
+
+# withdraw my own vote
+curl -X DELETE "http://localhost:4000/catalog/routes/<id>/validations/grade" \
+  -H "Authorization: Bearer <user token>"
+
+# public summary, including my own votes when a token is sent
+curl "http://localhost:4000/catalog/routes/<id>/validations"
+```
+
+One vote per user, signal and route; voting again replaces the previous one and
+voting the same way twice is handled by the client as a withdrawal. Every
+catalog bundle carries the aggregate in `community_signals`, plus
+`quality.community_validation_count` and `quality.community_dispute_count`, so
+the app shows the badges without a second request. Moderators see the same
+summary with the notes in the admin catalog panel, and a disputed route is
+pushed into the "needs review" quality filter.
+
+## Moderator notifications
+
+Moderators are notified about the queue instead of polling it by hand
+(roadmap phase `O12`). Notifications are addressed to the **app** account with
+the same e-mail as the admin account; an admin without one has no inbox, which
+the admin UI says out loud.
+
+Types: `new_submission_pending`, `submission_flagged` (duplicate target, or an
+unverified author with at least two rejected submissions), `new_report`,
+`high_priority_report` (reason `unsafe` or `closed`) and `moderator_digest`.
+
+```bash
+# moderator inbox and unread count
+curl "http://localhost:4000/admin/api/notifications?audience=moderator" \
+  -H "Authorization: Bearer <admin token>"
+curl "http://localhost:4000/admin/api/notifications/unread-count" \
+  -H "Authorization: Bearer <admin token>"
+
+# immediate | daily | off
+curl -X PATCH "http://localhost:4000/admin/api/notifications/preferences" \
+  -H "Authorization: Bearer <admin token>" \
+  -H "Content-Type: application/json" \
+  -d '{"moderator_frequency":"daily"}'
+
+# run the digest sweep by hand (admin role only)
+curl -X POST "http://localhost:4000/admin/api/notifications/digest-run" \
+  -H "Authorization: Bearer <admin token>"
+```
+
+In `daily` mode single events are not delivered at all; the sweep
+(`SYNC_MODERATOR_DIGEST_INTERVAL_MINUTES`, 60 by default) sends one summary per
+window instead, counting from the last digest or the last 24 hours. The user
+inbox takes the same `audience=moderator|user|all` filter, so a moderator can
+separate the queue from their own notifications.
+
+## Notification center and retention
+
+The inbox leaves out the archive; history takes it all (roadmap phase `O14`):
+
+```bash
+# filters: status=all|inbox|unread|read|archived, type, from, to, q, audience
+curl "http://localhost:4000/notifications/history?status=archived&limit=30" \
+  -H "Authorization: Bearer <user token>"
+
+# audit of delivery - marks read and records the click
+curl -X PATCH "http://localhost:4000/notifications/<id>/clicked" \
+  -H "Authorization: Bearer <user token>"
+
+# tidy up without deleting
+curl -X PATCH "http://localhost:4000/notifications/<id>/archive" \
+  -H "Authorization: Bearer <user token>"
+curl -X PATCH "http://localhost:4000/notifications/<id>/unarchive" \
+  -H "Authorization: Bearer <user token>"
+```
+
+`GET /notifications/history` returns `{ items, total }`, so the app knows
+whether "load older" is worth offering. Each notification carries `readAt`,
+`clickedAt` and `archivedAt`, which the admin shows as a delivery audit.
+
+Retention runs as a sweep in the server process, not as a database job:
+a read ordinary notification is archived after 90 days and deleted a year after
+that; moderation-relevant types (approvals, rejections, change requests,
+resolved reports, flagged submissions, high priority reports) are archived only
+after a year and never deleted automatically. The interval is
+`SYNC_NOTIFICATION_RETENTION_INTERVAL_HOURS` (24 by default, `0` turns it off),
+and `POST /admin/api/notifications/retention-run` runs it by hand.
+
+## Publisher reputation
+
+Reputation is computed, never stored (roadmap phase `O8`): the numbers come
+from the submission queue, the routes a user owns, community signals and open
+reports, so there is no score that can drift away from the queue.
+
+```bash
+# what the user sees in their profile
+curl "http://localhost:4000/reputation/me" \
+  -H "Authorization: Bearer <user token>" -H "X-App-Version: 2.3.0"
+
+# who is worth verifying (admin or moderator)
+curl "http://localhost:4000/admin/api/publisher-reputation?recommended=1" \
+  -H "Authorization: Bearer <admin token>"
+```
+
+Levels are `newcomer` / `contributor` (3 approved) / `trusted` (10 approved) /
+`verified`. Verification is recommended from five approved submissions, as long
+as at most 25 % of reviewed submissions were rejected, no route of theirs has an
+open report, and the community confirms more than it disputes. The
+recommendation is only a shortlist - verifying stays a moderator decision, and
+the actual switch is the existing account endpoint (admin role).
+
+The response also carries `improvements`: the concrete steps that raise the
+user's standing, which the app shows in the profile.
+
+## E-mail notifications
+
+E-mails go through `email_queue` in the database, not straight to the provider:
+a transactional e-mail (approval, rejection) must survive a restart, and
+without a provider the rows simply stay `pending` until one is configured.
+
+```bash
+EMAIL_PROVIDER=resend          # or `log` to print e-mails to the server log
+EMAIL_API_KEY=re_...
+EMAIL_FROM="CragIndex <noreply@cragindex.app>"
+SYNC_PUBLIC_URL=https://sync.cragindex.app
+```
+
+What is sent: every notification whose recipient has `email_enabled`
+(transactional), plus one weekly digest of new routes in watched areas for
+`email_weekly_digest`. A failed send is retried up to five times with a
+5/10/20/40-minute backoff, and no user gets more than ten e-mails an hour, so a
+broken emitter cannot flood an inbox.
+
+```bash
+# what this server can actually deliver - the app locks the e-mail switch
+# when the provider is missing
+curl "http://localhost:4000/notification-channels" -H "X-App-Version: 2.3.0"
+
+# queue state, and running it by hand (admin role)
+curl "http://localhost:4000/admin/api/notifications/email-queue" \
+  -H "Authorization: Bearer <admin token>"
+curl -X POST "http://localhost:4000/admin/api/notifications/email-run" \
+  -H "Authorization: Bearer <admin token>"
+```
+
+Every e-mail carries an unsubscribe link (`GET /unsubscribe?token=...`), which
+turns `email_enabled` and the weekly digest off without a login and is exempt
+from the app-version check, because a browser opens it.
+
 ## Feedback and bug reports
 
 The app has a "report a bug / send feedback" entry in Settings. It posts to
@@ -322,7 +527,7 @@ server rejects anything older than the minimum with **426 Upgrade Required**,
 so an outdated client cannot talk to a newer contract (sync, catalog, photos).
 
 ```bash
-SYNC_MIN_APP_VERSION=2.3.0   # default; 0.0.0 turns the check off
+SYNC_MIN_APP_VERSION=2.4.0   # default; 0.0.0 turns the check off
 
 # Where the client sends the user to update. Defaults to Play, so a Railway
 # deploy works without setting it. Override it to point somewhere else
@@ -416,6 +621,13 @@ What it does:
 - allow `editor` users to manage only the open catalog
 - delete an account together with its synced local server data
 - show a quick server summary
+- show community validation signals and notes on a catalog route
+- serve a moderator notification inbox with an unread badge, 45s polling and
+  the immediate / daily / off frequency switch
+- show the e-mail queue state and run the queue, the digest or the retention
+  sweep by hand
+- list publishers recommended for verification next to the review queue, with
+  one-click verification for `admin`
 
 Default first login on a fresh DB:
 

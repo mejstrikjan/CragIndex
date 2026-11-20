@@ -18,6 +18,12 @@ import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ListGroup, ListRow } from '../../components/ListRow';
+import {
+  formatByteSize,
+  listAreaPackages,
+  removeAreaPackage,
+  type OfflineAreaPackage,
+} from '../../services/offlinePackageService';
 import { useToast } from '../../ui/toast';
 import { formatTimestamp } from '../../utils/activity';
 
@@ -57,8 +63,38 @@ export function SyncSettingsScreen() {
   const [serverSheetVisible, setServerSheetVisible] = useState(false);
   const [serverDraft, setServerDraft] = useState(DEFAULT_SYNC_SERVER_URL);
   const [savingServer, setSavingServer] = useState(false);
+  const [offlinePackages, setOfflinePackages] = useState<OfflineAreaPackage[]>([]);
+  const [removingAreaId, setRemovingAreaId] = useState<string | null>(null);
+
+  const handleRemovePackage = useCallback(
+    async (item: OfflineAreaPackage) => {
+      setRemovingAreaId(item.areaId);
+      try {
+        await removeAreaPackage(item.areaId);
+        setOfflinePackages(await listAreaPackages());
+        toast.show({
+          title: 'Balíček smazaný',
+          message: `Stažené fotky oblasti ${item.areaName} jsme z telefonu odstranili.`,
+          variant: 'info',
+        });
+      } catch (error) {
+        toast.show({
+          title: 'Mazání se nepovedlo',
+          message: error instanceof Error ? error.message : 'Neznámá chyba.',
+          variant: 'error',
+        });
+      } finally {
+        setRemovingAreaId(null);
+      }
+    },
+    [toast]
+  );
 
   const loadData = useCallback(async () => {
+    // Offline balíčky jsou čistě lokální, takže se načtou i bez signálu -
+    // proto mimo try/catch, který hlásí chyby ze serveru.
+    setOfflinePackages(await listAreaPackages().catch(() => []));
+
     try {
       const [account, mode] = await Promise.all([refreshSyncSession(), getSyncMode()]);
       setAuthenticated(account.isAuthenticated);
@@ -236,6 +272,36 @@ export function SyncSettingsScreen() {
           ) : null}
         </>
       ) : null}
+
+      <SectionLabel>Offline balíčky</SectionLabel>
+      {offlinePackages.length === 0 ? (
+        <SectionHint>
+          Žádná oblast není stažená. Balíček se stahuje v detailu oblasti v katalogu — pak appka
+          pod skalami nepotřebuje signál.
+        </SectionHint>
+      ) : (
+        <>
+          <ListGroup>
+            {offlinePackages.map((item) => (
+              <ListRow
+                key={item.areaId}
+                icon="download"
+                title={item.areaName}
+                subtitle={`${item.routeCount} cest · ${item.photoCount} fotek · ${formatByteSize(item.byteSize)}`}
+                value={removingAreaId === item.areaId ? 'Mažu…' : 'Smazat'}
+                onPress={() => handleRemovePackage(item)}
+                destructive
+                hideChevron
+              />
+            ))}
+          </ListGroup>
+          <SectionHint>
+            {`Celkem ${formatByteSize(
+              offlinePackages.reduce((total, item) => total + item.byteSize, 0)
+            )} ve stažených fotkách. Smazání balíčku nemaže vaše data ani katalog.`}
+          </SectionHint>
+        </>
+      )}
 
       <SectionLabel>Server</SectionLabel>
       <ListGroup>

@@ -10,6 +10,8 @@ import {
   fetchPublicRouteHistory,
   PublicRouteVersion,
   ratePublicRoute,
+  submitPublicRouteValidation,
+  withdrawPublicRouteValidation,
 } from '../services/syncService';
 import { refreshSyncSession } from '../database/syncRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -17,6 +19,8 @@ import {
   PublicRouteBundle,
   PublicRouteComment,
   PublicRouteReportReasonCode,
+  PublicRouteValidationSignal,
+  PublicRouteValidationVerdict,
 } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
@@ -33,9 +37,13 @@ import {
   buildRouteQualityBadges,
   buildRouteQualitySummary,
   buildSectionLocationLabel,
+  COMMUNITY_SIGNAL_LABELS,
+  COMMUNITY_SIGNAL_ORDER,
   formatCatalogTimestamp,
   formatCatalogVersionAction,
   formatCommunityRatingMeta,
+  formatCommunitySignalMeta,
+  getCommunitySignals,
 } from '../utils/catalog';
 
 const REPORT_REASON_OPTIONS: Array<{ value: PublicRouteReportReasonCode; label: string }> = [
@@ -65,6 +73,7 @@ export function CatalogRouteDetailScreen() {
   const [accountConfigured, setAccountConfigured] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [rating, setRating] = useState(false);
+  const [validatingSignal, setValidatingSignal] = useState<PublicRouteValidationSignal | null>(null);
 
   const [history, setHistory] = useState<PublicRouteVersion[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -82,6 +91,7 @@ export function CatalogRouteDetailScreen() {
   const [reportSubmitting, setReportSubmitting] = useState(false);
 
   const retired = bundle.route.route_status === 'retired';
+  const communitySignals = getCommunitySignals(bundle);
   const qualityBadges = buildRouteQualityBadges(bundle.quality);
   const qualitySummary = buildRouteQualitySummary(bundle.quality);
 
@@ -251,6 +261,54 @@ export function CatalogRouteDetailScreen() {
     [accountConfigured, bundle.id, toast]
   );
 
+  /**
+   * Lehká validace (O6). Druhý klik na už aktivní hlas ho odebere - uživatel
+   * tak nepotřebuje zvlášť akci "zrušit můj hlas".
+   */
+  const handleValidate = useCallback(
+    async (signal: PublicRouteValidationSignal, verdict: PublicRouteValidationVerdict) => {
+      if (!accountConfigured) {
+        toast.show({
+          title: 'Potvrzování je zamčené',
+          message: 'Pro potvrzení údajů se nejdřív přihlaste ke svému sync účtu v profilu.',
+          variant: 'info',
+          durationMs: 4200,
+        });
+        return;
+      }
+
+      const current = getCommunitySignals(bundle).signals[signal].my_verdict;
+      const withdrawing = current === verdict;
+
+      setValidatingSignal(signal);
+      try {
+        const updated = withdrawing
+          ? await withdrawPublicRouteValidation(bundle.id, signal)
+          : await submitPublicRouteValidation(bundle.id, signal, verdict);
+        setBundle(updated);
+        toast.show({
+          title: withdrawing ? 'Hlas odebraný' : 'Děkujeme za zpětnou vazbu',
+          message: withdrawing
+            ? `Váš hlas u "${COMMUNITY_SIGNAL_LABELS[signal].title.toLowerCase()}" jsme odebrali.`
+            : verdict === 'confirm'
+              ? 'Potvrzení jsme uložili. Pomáhá to ostatním poznat, že je záznam v pořádku.'
+              : 'Rozpor jsme uložili. Moderátoři si záznam projdou.',
+          variant: 'success',
+        });
+      } catch (error) {
+        toast.show({
+          title: 'Hlas se nepovedlo uložit',
+          message: String(error),
+          variant: 'error',
+          durationMs: 5200,
+        });
+      } finally {
+        setValidatingSignal(null);
+      }
+    },
+    [accountConfigured, bundle, toast]
+  );
+
   const handleSubmitComment = useCallback(async () => {
     const draft = commentDraft.trim();
     if (!draft) {
@@ -406,6 +464,48 @@ export function CatalogRouteDetailScreen() {
                   : 'Přihlaste se pro hlasování'}
           </Text>
         </View>
+      </View>
+
+      <SectionLabel>Potvrzení od komunity</SectionLabel>
+      <View style={styles.card}>
+        <Text style={styles.signalIntro}>
+          Jedním klikem řekněte, jestli údaje u cesty sedí. Nemusíte kvůli tomu podávat návrh
+          úpravy.
+        </Text>
+        {COMMUNITY_SIGNAL_ORDER.map((signal, index) => {
+          const summary = communitySignals.signals[signal];
+          const labels = COMMUNITY_SIGNAL_LABELS[signal];
+          const busy = validatingSignal === signal;
+          return (
+            <View key={signal} style={[styles.signalBlock, index > 0 && styles.signalBlockSpaced]}>
+              <View style={styles.signalHeader}>
+                <Text style={styles.signalTitle}>{labels.title}</Text>
+                <Text style={styles.signalMeta}>
+                  {busy ? 'Ukládám…' : formatCommunitySignalMeta(summary)}
+                </Text>
+              </View>
+              <ChipRow>
+                <Chip
+                  label={labels.confirm}
+                  active={summary.my_verdict === 'confirm'}
+                  onPress={busy ? undefined : () => handleValidate(signal, 'confirm')}
+                />
+                <Chip
+                  label={labels.dispute}
+                  active={summary.my_verdict === 'dispute'}
+                  onPress={busy ? undefined : () => handleValidate(signal, 'dispute')}
+                />
+              </ChipRow>
+            </View>
+          );
+        })}
+        {!accountConfigured ? (
+          <Text style={styles.signalHint}>Potvrzování vyžaduje přihlášený sync účet.</Text>
+        ) : communitySignals.disputed ? (
+          <Text style={styles.signalWarning}>
+            U této cesty je víc rozporů než potvrzení. Záznam je ve frontě na kontrolu moderátorů.
+          </Text>
+        ) : null}
       </View>
 
       <SectionLabel>Autoři a zdroj</SectionLabel>
@@ -641,6 +741,47 @@ function createStyles(colors: AppColors) {
     ratingHint: {
       ...typography.caption,
       color: colors.textMuted,
+    },
+    signalIntro: {
+      ...typography.caption,
+      color: colors.textMuted,
+      lineHeight: 19,
+      marginBottom: spacing.md,
+    },
+    signalBlock: {
+      gap: spacing.sm,
+    },
+    signalBlockSpaced: {
+      marginTop: spacing.md,
+      paddingTop: spacing.md,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+    signalHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+      gap: spacing.sm,
+    },
+    signalTitle: {
+      ...typography.rowTitle,
+      color: colors.text,
+      flex: 1,
+    },
+    signalMeta: {
+      ...typography.caption,
+      color: colors.textMuted,
+    },
+    signalHint: {
+      ...typography.caption,
+      color: colors.textMuted,
+      marginTop: spacing.md,
+    },
+    signalWarning: {
+      ...typography.caption,
+      color: colors.warning,
+      lineHeight: 19,
+      marginTop: spacing.md,
     },
     historyEntry: {
       paddingTop: 0,

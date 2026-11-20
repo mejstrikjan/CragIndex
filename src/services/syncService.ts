@@ -8,6 +8,8 @@ import {
   CatalogPhotoTargetKind,
   PublicRouteReport,
   PublicRouteReportReasonCode,
+  PublicRouteValidationSignal,
+  PublicRouteValidationVerdict,
   RouteType,
 } from '../types';
 import {
@@ -83,11 +85,17 @@ interface CatalogHistoryResponse {
   items: PublicRouteVersion[];
 }
 
+interface CatalogRouteValidationResponse {
+  item: PublicRouteBundle;
+}
+
 export interface PublicCatalogFilters {
   queryText?: string;
   type?: RouteType | null;
   gradeSystem?: GradeSystem | null;
   scope?: 'all' | 'watchlist';
+  /** Omezení na vybrané oblasti. Používá offline balíček i kontext session. */
+  areaIds?: string[];
   hasDescription?: boolean | null;
   minGradeIndex?: number | null;
   maxGradeIndex?: number | null;
@@ -319,6 +327,9 @@ export async function fetchPublicRouteCatalogWithMeta(
   if (filters.scope === 'watchlist') {
     params.set('scope', 'watchlist');
   }
+  if (filters.areaIds && filters.areaIds.length > 0) {
+    params.set('area_ids', filters.areaIds.join(','));
+  }
   if (filters.hasDescription === true) {
     params.set('has_description', '1');
   } else if (filters.hasDescription === false) {
@@ -439,6 +450,79 @@ export async function ratePublicRoute(catalogRouteId: string, rating: number): P
         Authorization: `Bearer ${account.config.auth_token}`,
       },
       body: JSON.stringify({ rating }),
+    }
+  );
+
+  if (!response.item) {
+    throw new Error('Server nevrátil aktualizovanou veřejnou cestu.');
+  }
+
+  return response.item;
+}
+
+/**
+ * Lehká komunitní validace (O6): potvrzení nebo rozporování jednoho signálu.
+ *
+ * Server vrací celý aktualizovaný bundle, takže detail cesty se dá rovnou
+ * přepsat a nemusí se dotahovat zvlášť souhrn signálů.
+ */
+export async function submitPublicRouteValidation(
+  catalogRouteId: string,
+  signal: PublicRouteValidationSignal,
+  verdict: PublicRouteValidationVerdict,
+  note?: string | null
+): Promise<PublicRouteBundle> {
+  if (!catalogRouteId.trim()) {
+    throw new Error('Chybí ID veřejné cesty.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogRouteValidationResponse>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}/validations/${encodeURIComponent(signal)}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+      body: JSON.stringify({ verdict, note: note?.trim() ? note.trim() : null }),
+    }
+  );
+
+  if (!response.item) {
+    throw new Error('Server nevrátil aktualizovanou veřejnou cestu.');
+  }
+
+  return response.item;
+}
+
+/** Odebrání vlastního komunitního signálu u veřejné cesty. */
+export async function withdrawPublicRouteValidation(
+  catalogRouteId: string,
+  signal: PublicRouteValidationSignal
+): Promise<PublicRouteBundle> {
+  if (!catalogRouteId.trim()) {
+    throw new Error('Chybí ID veřejné cesty.');
+  }
+
+  const account = await getSyncAccount();
+  if (!account.isAuthenticated || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const response = await fetchJson<CatalogRouteValidationResponse>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}/validations/${encodeURIComponent(signal)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
     }
   );
 
@@ -822,6 +906,33 @@ function keepRemoteUri(value: string | null | undefined): string | null {
 function photosEndpoint(serverUrl: string, targetKind: CatalogPhotoTargetKind, targetId: string): string {
   const segment = targetKind === 'area' ? 'areas' : 'routes';
   return `${serverUrl}/catalog/${segment}/${encodeURIComponent(targetId)}/photos`;
+}
+
+/** Manifest fotek oblasti pro offline balíček (krok 4). */
+export interface CatalogAreaOfflineManifest {
+  area: { id: string; name: string; routeCount: number };
+  photos: CatalogPhoto[];
+  totals: { photoCount: number; fullBytes: number; thumbBytes: number };
+}
+
+/**
+ * Jeden request na všechny fotky oblasti i jejích cest.
+ *
+ * Bez tohohle by se offline balíček skládal z requestu na oblast plus jednoho
+ * na každou cestu - pod skalami na pomalém připojení nejhorší možný tvar.
+ */
+export async function fetchCatalogAreaOfflineManifest(
+  areaId: string
+): Promise<CatalogAreaOfflineManifest> {
+  if (!areaId.trim()) {
+    throw new Error('Chybí ID oblasti.');
+  }
+
+  const account = await getSyncAccount();
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  return fetchJson<CatalogAreaOfflineManifest>(
+    `${serverUrl}/catalog/areas/${encodeURIComponent(areaId)}/offline-manifest`
+  );
 }
 
 export async function fetchCatalogPhotos(

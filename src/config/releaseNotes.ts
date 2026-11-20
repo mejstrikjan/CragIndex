@@ -22,12 +22,66 @@ export interface ReleaseNote {
 
 export interface ReleaseHighlight {
   text: string;
-  /** Ikona u odrážky. Bez ní se vykreslí tečka. */
-  icon?: 'image' | 'check' | 'star' | 'filter' | 'warning' | 'cloud' | 'bolt';
+  /** Ikona u odrážky. Bez ní se vykreslí tečka. Musí existovat v `IconName`. */
+  icon?:
+    | 'image'
+    | 'check'
+    | 'star'
+    | 'filter'
+    | 'warning'
+    | 'cloud'
+    | 'bolt'
+    | 'bell'
+    | 'download'
+    | 'eye'
+    | 'routes'
+    | 'history'
+    | 'comment';
 }
 
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    version: '2.4.0',
+    date: '2026-11-20',
+    // Panel se ukazuje jen pro nainstalovanou verzi, a 2.3.0 vlastní novinky
+    // nikdy neměla - proto jsou tady i ty nejviditelnější věci z ní.
+    title: 'Oblast po ruce, session se ukončí sama',
+    highlights: [
+      {
+        icon: 'routes',
+        text: 'Když běží session, seznam cest se sám omezí na oblast, ve které lezete, a nahoře ukáže rozlezené sektory a nevylezené cesty tady. Omezení zrušíte jedním klepnutím.',
+      },
+      {
+        icon: 'eye',
+        text: 'Při spuštění session vám appka podle polohy nabídne nejbližší oblast, takže ji nemusíte hledat v celém seznamu.',
+      },
+      {
+        icon: 'history',
+        text: 'Zapomenutá session se ukončí sama. Po pěti hodinách bez zápisu se ozve „Lezeš ještě?" a po dvanácti se uzavře k poslednímu výstupu, ne k tomu, kdy jste si to uvědomili.',
+      },
+      {
+        icon: 'download',
+        text: 'Nový offline balíček oblasti: jedním klepnutím v detailu oblasti se předstáhnou data cest i fotky. Pod skalami pak appka nepotřebuje signál. Stažené balíčky spravujete v Nastavení → Synchronizace.',
+      },
+      {
+        icon: 'check',
+        text: 'U veřejných cest jde jedním klikem potvrdit nebo rozporovat existenci, obtížnost a lokaci. Nemusíte kvůli tomu podávat návrh úpravy.',
+      },
+      {
+        icon: 'bell',
+        text: 'Notifikace mají vlastní centrum: filtry podle stavu i typu, hledání, řazení po dnech, archiv a dotahování starších.',
+      },
+      {
+        icon: 'star',
+        text: 'V profilu najdete svoji reputaci publishera — kolik návrhů vám prošlo a co zlepšit, aby vás moderátoři ověřili.',
+      },
+      {
+        icon: 'warning',
+        text: 'Opravené push notifikace na Androidu, hlášky z nich česky a upozornění na starou verzi už není zeď přes celou appku. Katalog se dá filtrovat podle sektoru.',
+      },
+    ],
+  },
   {
     version: '2.2.0',
     date: '2026-11-16',

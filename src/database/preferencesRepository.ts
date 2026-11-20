@@ -9,6 +9,7 @@ const PUSH_TOKEN_KEY = 'push_token';
 const SYNC_MODE_KEY = 'sync_mode';
 const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 const LOGIN_METHOD_KEY = 'login_method';
+const SESSION_AREA_CONTEXT_DISMISSED_KEY = 'session_area_context_dismissed';
 
 export async function getThemePreference(): Promise<ThemePreference> {
   const db = await getDatabase();
@@ -141,4 +142,37 @@ export async function saveLoginMethod(method: LoginMethod): Promise<void> {
 export async function clearLoginMethod(): Promise<void> {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM app_preferences WHERE key = ?', [LOGIN_METHOD_KEY]);
+}
+
+/**
+ * ID session, u které uživatel zrušil omezení seznamu na její oblast.
+ *
+ * Bez tohohle by se kontext po návratu na seznam znovu nasadil a zrušení by
+ * vydrželo jen do přepnutí obrazovky. Drží se jen poslední ID - starší session
+ * už žádný kontext nenasazují.
+ */
+export async function getDismissedSessionAreaContext(): Promise<string | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM app_preferences WHERE key = ?',
+    [SESSION_AREA_CONTEXT_DISMISSED_KEY]
+  );
+  return row?.value?.trim() ? row.value.trim() : null;
+}
+
+export async function saveDismissedSessionAreaContext(sessionId: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO app_preferences (key, value)
+     VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [SESSION_AREA_CONTEXT_DISMISSED_KEY, sessionId]
+  );
+}
+
+export async function clearDismissedSessionAreaContext(): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM app_preferences WHERE key = ?', [
+    SESSION_AREA_CONTEXT_DISMISSED_KEY,
+  ]);
 }

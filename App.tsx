@@ -7,7 +7,7 @@ import { AppNavigator } from './src/navigation/AppNavigator';
 import { Icon } from './src/components/Icon';
 import { SyncAuthProvider, useSyncAuth } from './src/auth/SyncAuthContext';
 import { AppThemeProvider, useAppTheme } from './src/theme';
-import { ToastProvider } from './src/ui/toast';
+import { ToastProvider, useToast } from './src/ui/toast';
 import {
   syncPushNotificationsForCurrentUser,
   unregisterStoredPushNotifications,
@@ -21,6 +21,13 @@ import {
 import { getSyncAccount } from './src/database/syncRepository';
 import { UpdateRequiredSheet } from './src/components/UpdateRequiredSheet';
 import { flushFeedbackQueue } from './src/services/feedbackService';
+import {
+  closeStaleSessionIfNeeded,
+  ensureSessionIdleCategory,
+  formatIdleHours,
+  handleSessionIdleAction,
+  syncSessionIdleReminder,
+} from './src/services/sessionGuardService';
 import { resolveReleaseNotesOnStartup } from './src/services/releaseNotesService';
 import { ReleaseNotesSheet } from './src/components/ReleaseNotesSheet';
 import type { ReleaseNote } from './src/config/releaseNotes';
@@ -66,6 +73,7 @@ function AppShell() {
         <SyncAuthProvider>
           <ToastProvider>
             <PushNotificationBridge />
+            <SessionGuardBridge />
             <FeedbackQueueBridge />
             <ReleaseNotesBridge />
             <AppNavigator />
@@ -182,6 +190,74 @@ function FeedbackQueueBridge() {
 
     return () => subscription.remove();
   }, []);
+
+  return null;
+}
+
+/**
+ * Hlídač zapomenuté session.
+ *
+ * Při startu a při každém návratu do popředí zavře session, která je nečinná
+ * víc než 12 hodin (s `ended_at` podle poslední aktivity), a srovná
+ * naplánovanou připomínku „Lezeš ještě?". Zároveň obsluhuje tlačítka z té
+ * notifikace, včetně stavu, kdy appka zrovna neběží na popředí.
+ */
+function SessionGuardBridge() {
+  const toast = useToast();
+
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const result = await closeStaleSessionIfNeeded();
+        if (result.closed) {
+          // Uživatel musí vědět, že se mu session zavřela sama, a k jakému
+          // času - jinak by si myslel, že o data přišel.
+          toast.show({
+            title: 'Session ukončena',
+            message: `"${result.sessionName}" běžela ${formatIdleHours(
+              result.idleHours
+            )} bez výstupu, tak jsme ji uzavřeli k poslednímu zápisu.`,
+            variant: 'info',
+            durationMs: 6000,
+          });
+        }
+        await syncSessionIdleReminder();
+      } catch (error) {
+        // Hlídač je pojistka, ne funkce, bez které by appka nejela.
+        console.warn(
+          '[session-guard] kontrola selhala:',
+          error instanceof Error ? error.message : 'neznámá chyba'
+        );
+      }
+    };
+
+    void ensureSessionIdleCategory();
+    void check();
+
+    const appStateSubscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void check();
+      }
+    });
+
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      if (response.notification.request.content.data?.type !== 'session_idle') {
+        return;
+      }
+
+      handleSessionIdleAction(response.actionIdentifier).catch((error) => {
+        console.warn(
+          '[session-guard] akce z notifikace selhala:',
+          error instanceof Error ? error.message : 'neznámá chyba'
+        );
+      });
+    });
+
+    return () => {
+      appStateSubscription.remove();
+      responseSubscription.remove();
+    };
+  }, [toast]);
 
   return null;
 }

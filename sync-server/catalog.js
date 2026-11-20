@@ -9,6 +9,10 @@ const {
 } = require('./catalog-model');
 const { listCatalogRouteVersions, recordCatalogRouteVersion } = require('./catalog-history');
 const { setCatalogRouteUserRating } = require('./catalog-ratings');
+const {
+  clearCatalogRouteValidation,
+  setCatalogRouteValidation,
+} = require('./catalog-validations');
 const { createPendingCatalogSubmission } = require('./pending-submissions');
 const { upsertRoutePublishState } = require('./store');
 const { notifyNewRouteInWatchedArea } = require('./notification-events');
@@ -277,6 +281,35 @@ async function rateCatalogRoute({ catalogRouteId, userId, rating }) {
   });
 }
 
+/**
+ * O6: uloží komunitní signál a vrátí celý aktualizovaný bundle, aby si mobil
+ * mohl přepsat detail jednou odpovědí (stejně jako u hodnocení).
+ */
+async function submitCatalogRouteValidationVote({ catalogRouteId, userId, signal, verdict, note }) {
+  return withTransaction(async (client) => {
+    await setCatalogRouteValidation(client, {
+      catalogRouteId,
+      userId,
+      signal,
+      verdict,
+      note,
+    });
+    return getCatalogRouteForClient(client, catalogRouteId, { userId });
+  });
+}
+
+/** O6: odebere vlastní signál uživatele a vrátí aktualizovaný bundle. */
+async function withdrawCatalogRouteValidationVote({ catalogRouteId, userId, signal }) {
+  return withTransaction(async (client) => {
+    await clearCatalogRouteValidation(client, {
+      catalogRouteId,
+      userId,
+      signal,
+    });
+    return getCatalogRouteForClient(client, catalogRouteId, { userId });
+  });
+}
+
 async function getCatalogRouteForClient(client, id, options = {}) {
   const params = [id];
   const userIdParam =
@@ -319,10 +352,28 @@ function normalizeCatalogFilters(input = {}) {
     type,
     gradeSystem,
     scope,
+    // Offline balíček i kontextové UI potřebují jen jednu oblast, ne celý
+    // katalog. Přijímá se seznam, aby šlo stáhnout víc oblastí jedním dotazem.
+    areaIds: parseIdList(input.areaIds ?? input.area_ids),
     hasDescription: parseOptionalBoolean(input.hasDescription ?? input.has_description),
     minGradeIndex: parseOptionalInteger(input.minGradeIndex ?? input.min_grade_index),
     maxGradeIndex: parseOptionalInteger(input.maxGradeIndex ?? input.max_grade_index),
   };
+}
+
+/** Seznam ID z pole nebo z hodnoty oddělené čárkami. */
+function parseIdList(value) {
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(',')
+      : [];
+
+  const ids = raw
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean);
+
+  return [...new Set(ids)].slice(0, 50);
 }
 
 function buildCatalogFilterQuery(filters) {
@@ -332,6 +383,11 @@ function buildCatalogFilterQuery(filters) {
     params.push(value);
     return `$${params.length}`;
   };
+
+  if (Array.isArray(filters.areaIds) && filters.areaIds.length > 0) {
+    const placeholders = filters.areaIds.map((areaId) => nextParam(areaId));
+    clauses.push(`route.area_id IN (${placeholders.join(', ')})`);
+  }
 
   if (filters.queryText) {
     const searchParam = nextParam(`%${filters.queryText}%`);
@@ -559,5 +615,7 @@ module.exports = {
   listCatalogRoutes,
   publishCatalogRoute,
   rateCatalogRoute,
+  submitCatalogRouteValidationVote,
   upsertCatalogRoute,
+  withdrawCatalogRouteValidationVote,
 };

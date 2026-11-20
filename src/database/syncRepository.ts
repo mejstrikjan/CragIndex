@@ -140,7 +140,7 @@ const TABLE_SPECS: Record<SyncEntityName, TableSpec> = {
     booleanColumns: ['favorite', 'published_to_catalog', 'synced'],
   },
   sessions: {
-    columns: ['id', 'name', 'notes', 'date', 'auto_name', 'started_at', 'ended_at', 'active', 'created_at', 'updated_at', 'synced'],
+    columns: ['id', 'name', 'notes', 'date', 'area_id', 'auto_name', 'started_at', 'ended_at', 'active', 'created_at', 'updated_at', 'synced'],
     booleanColumns: ['auto_name', 'active', 'synced'],
   },
   ascents: {

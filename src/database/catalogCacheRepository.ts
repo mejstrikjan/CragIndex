@@ -154,6 +154,47 @@ export async function updateCatalogCacheWithChanges(
   }
 }
 
+/**
+ * Vloží nebo přepíše položky cache, ale **nehýbe** s kurzorem
+ * `last_updated_at`.
+ *
+ * Používá to offline balíček, který stahuje jen jednu oblast. Kdyby posunul
+ * globální kurzor, další inkrementální refresh katalogu by přeskočil změny
+ * v ostatních oblastech, které jsou starší než nejnovější cesta z balíčku -
+ * a ty by se do cache už nikdy nedostaly.
+ */
+export async function upsertCatalogCacheItems(items: PublicRouteBundle[]): Promise<void> {
+  if (items.length === 0) {
+    return;
+  }
+
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+
+  for (const item of items) {
+    await db.runAsync(
+      `INSERT INTO catalog_cache (id, bundle_json, area_id, area_name, route_name, route_updated_at, cached_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         bundle_json = excluded.bundle_json,
+         area_id = excluded.area_id,
+         area_name = excluded.area_name,
+         route_name = excluded.route_name,
+         route_updated_at = excluded.route_updated_at,
+         cached_at = excluded.cached_at`,
+      [
+        item.id,
+        JSON.stringify(item),
+        item.area?.id ?? null,
+        item.area?.name ?? null,
+        item.route?.name ?? '',
+        item.route?.updated_at ?? null,
+        now,
+      ]
+    );
+  }
+}
+
 export async function getCatalogCacheStats(): Promise<{
   count: number;
   lastFullSync: string | null;
