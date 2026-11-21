@@ -9,7 +9,6 @@ import {
   initAutoSync,
   performManualPull,
   performManualPush,
-  setSyncModeAndRestart,
 } from '../../services/autoSyncService';
 import { AppColors, useAppTheme, useThemedStyles } from '../../theme';
 import { radius, spacing, typography } from '../../theme/tokens';
@@ -27,26 +26,16 @@ import {
 import { useToast } from '../../ui/toast';
 import { formatTimestamp } from '../../utils/activity';
 
-const SYNC_MODES: Array<{ value: SyncMode; label: string; description: string; recommended: boolean }> = [
-  {
-    value: 'auto',
-    label: 'Automatická',
-    description: 'Data se synchronizují průběžně na pozadí.',
-    recommended: true,
-  },
-  {
-    value: 'manual',
-    label: 'Manuální',
-    description: 'Push a pull spouštíte sami, jako v Gitu.',
-    recommended: false,
-  },
-];
-
 /**
- * Režim synchronizace, manuální push/pull a adresa serveru.
+ * Záloha dat, offline balíčky a adresa serveru.
+ *
+ * Synchronizace se neřídí - běží sama. Dřív tu byla volba mezi automatickým
+ * a manuálním režimem a dvě tlačítka „Push" a „Pull", doslova popsaná jako
+ * „spouštíte sami, jako v Gitu". To je pojmosloví pro vývojáře; lezec chce
+ * vědět jen jednu věc, totiž jestli má data v bezpečí.
  *
  * URL serveru je schovaná za bottom sheet, protože ji běžný uživatel nikdy
- * nemění; dřív zabírala kartu uprostřed nastavení.
+ * nemění.
  */
 export function SyncSettingsScreen() {
   const { colors } = useAppTheme();
@@ -54,11 +43,8 @@ export function SyncSettingsScreen() {
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  const [syncMode, setSyncMode] = useState<SyncMode>('auto');
-  const [updatingMode, setUpdatingMode] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-  const [pushing, setPushing] = useState(false);
-  const [pulling, setPulling] = useState(false);
   const [serverUrl, setServerUrl] = useState(DEFAULT_SYNC_SERVER_URL);
   const [serverSheetVisible, setServerSheetVisible] = useState(false);
   const [serverDraft, setServerDraft] = useState(DEFAULT_SYNC_SERVER_URL);
@@ -96,11 +82,10 @@ export function SyncSettingsScreen() {
     setOfflinePackages(await listAreaPackages().catch(() => []));
 
     try {
-      const [account, mode] = await Promise.all([refreshSyncSession(), getSyncMode()]);
+      const account = await refreshSyncSession();
       setAuthenticated(account.isAuthenticated);
       setServerUrl(account.config.server_url || DEFAULT_SYNC_SERVER_URL);
       setLastSyncedAt(account.config.last_synced_at);
-      setSyncMode(mode);
     } catch (error) {
       toast.show({ title: 'Chyba', message: String(error), variant: 'error' });
     }
@@ -131,65 +116,25 @@ export function SyncSettingsScreen() {
     }
   }, [loadData]);
 
-  const handleModeChange = useCallback(
-    async (mode: SyncMode) => {
-      if (mode === syncMode) {
-        return;
-      }
-
-      setUpdatingMode(true);
-      try {
-        await saveSyncMode(mode);
-        await setSyncModeAndRestart(mode);
-        setSyncMode(mode);
-        toast.show({
-          title: 'Režim synchronizace',
-          message:
-            mode === 'auto'
-              ? 'Data se budou synchronizovat průběžně na pozadí.'
-              : 'Synchronizaci teď spouštíte tlačítky Push a Pull.',
-          variant: 'success',
-        });
-      } catch (error) {
-        toast.show({ title: 'Změna režimu selhala', message: String(error), variant: 'error' });
-      } finally {
-        setUpdatingMode(false);
-      }
-    },
-    [syncMode, toast]
-  );
-
-  const handlePush = useCallback(async () => {
-    setPushing(true);
+  /**
+   * Ruční uložení. Dělá totéž co automatická synchronizace, jen hned -
+   * odeslání i stažení dohromady, protože to uživatel nerozlišuje.
+   */
+  const handleSaveNow = useCallback(async () => {
+    setSaving(true);
     try {
       const summary = await performManualPush();
-      setLastSyncedAt(summary.lastSyncedAt);
-      toast.show({
-        title: 'Push dokončen',
-        message: `Odesláno ${summary.pushed} změn na server.`,
-        variant: 'success',
-      });
+      const pulled = await performManualPull();
+      setLastSyncedAt(pulled.lastSyncedAt ?? summary.lastSyncedAt);
+      toast.show({ title: 'Uloženo', variant: 'success' });
     } catch (error) {
-      toast.show({ title: 'Push selhal', message: String(error), variant: 'error' });
-    } finally {
-      setPushing(false);
-    }
-  }, [toast]);
-
-  const handlePull = useCallback(async () => {
-    setPulling(true);
-    try {
-      const summary = await performManualPull();
-      setLastSyncedAt(summary.lastSyncedAt);
       toast.show({
-        title: 'Pull dokončen',
-        message: `Staženo ${summary.upserted} změn ze serveru.`,
-        variant: 'success',
+        title: 'Uložení se nepovedlo',
+        message: 'Zkuste to, až bude signál. Data zůstávají v telefonu.',
+        variant: 'error',
       });
-    } catch (error) {
-      toast.show({ title: 'Pull selhal', message: String(error), variant: 'error' });
     } finally {
-      setPulling(false);
+      setSaving(false);
     }
   }, [toast]);
 
@@ -216,62 +161,35 @@ export function SyncSettingsScreen() {
 
   return (
     <Screen onRefresh={handleRefresh} refreshing={refreshing}>
-      <SectionLabel>Režim</SectionLabel>
-      <View style={styles.options}>
-        {SYNC_MODES.map((option) => {
-          const active = syncMode === option.value;
-          return (
-            <TouchableOpacity
-              key={option.value}
-              style={[styles.option, active && styles.optionActive]}
-              onPress={() => handleModeChange(option.value)}
-              disabled={updatingMode}
-              activeOpacity={0.8}
-            >
-              <View style={styles.optionCopy}>
-                <View style={styles.optionTitleRow}>
-                  <Text style={styles.optionLabel}>{option.label}</Text>
-                  {option.recommended ? (
-                    <View style={styles.recommendedBadge}>
-                      <Text style={styles.recommendedText}>Doporučeno</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={styles.optionHint}>{option.description}</Text>
-              </View>
-              <View style={[styles.radio, active && styles.radioActive]}>
-                {active ? <Icon name="check" size={12} color={colors.textOnDark} /> : null}
-              </View>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      {syncMode === 'manual' ? (
-        <>
-          <SectionLabel>Manuální synchronizace</SectionLabel>
-          <View style={styles.syncButtons}>
-            <Button
-              title={pushing ? 'Odesílám...' : 'Push'}
-              onPress={handlePush}
-              loading={pushing}
-              disabled={!authenticated || pulling}
-              style={styles.syncButton}
-            />
-            <Button
-              title={pulling ? 'Stahuji...' : 'Pull'}
-              onPress={handlePull}
-              variant="secondary"
-              loading={pulling}
-              disabled={!authenticated || pushing}
-              style={styles.syncButton}
-            />
-          </View>
-          {!authenticated ? (
-            <SectionHint>Synchronizace vyžaduje přihlášený sync účet.</SectionHint>
-          ) : null}
-        </>
-      ) : null}
+      {/*
+        Jeden srozumitelný stav místo režimu a dvou tlačítek. Uživatele
+        nezajímá, co se odeslalo a co stáhlo - zajímá ho, jestli o data
+        nepřijde.
+      */}
+      <SectionLabel>Záloha dat</SectionLabel>
+      <ListGroup>
+        <ListRow
+          icon={authenticated ? 'cloud' : 'warning'}
+          title={authenticated ? 'Data se zálohují' : 'Data se nezálohují'}
+          subtitle={
+            authenticated
+              ? lastSyncedAt
+                ? `Naposledy uloženo ${formatTimestamp(lastSyncedAt)}`
+                : 'Uloží se při první příležitosti'
+              : 'Bez přihlášení zůstávají data jen v telefonu'
+          }
+          hideChevron
+        />
+        {authenticated ? (
+          <ListRow
+            icon="sync"
+            title={saving ? 'Ukládám…' : 'Uložit teď'}
+            subtitle="Jinak se data uloží sama, jakmile je signál"
+            onPress={saving ? undefined : handleSaveNow}
+            hideChevron
+          />
+        ) : null}
+      </ListGroup>
 
       <SectionLabel>Offline balíčky</SectionLabel>
       {offlinePackages.length === 0 ? (

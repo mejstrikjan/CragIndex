@@ -769,14 +769,19 @@ export function RouteDetailScreen() {
         <Text style={styles.info}>Datum vytvoření cesty: {formatRouteDate(route.route_date)}</Text>
         <Text style={styles.info}>Vytvořeno: {new Date(route.created_at).toLocaleDateString('cs-CZ')}</Text>
         <Text style={styles.info}>Upraveno: {new Date(route.updated_at).toLocaleDateString('cs-CZ')}</Text>
+        {/*
+          Dřív tu stálo „Čeká na synchronizaci", což je stav z pohledu
+          serveru, ne z pohledu lezce. Zajímá ho jediné: jestli o zápis
+          nepřijde. Zálohování běží samo, takže čekání není chyba.
+        */}
         <View style={styles.infoRow}>
           <Icon
-            name={route.synced ? 'check' : 'history'}
+            name={route.synced ? 'check' : 'cloud'}
             size={14}
-            color={route.synced ? colors.success : colors.warning}
+            color={route.synced ? colors.success : colors.textMuted}
           />
           <Text style={styles.info}>
-            {route.synced ? 'Synchronizováno' : 'Čeká na synchronizaci'}
+            {route.synced ? 'Zálohováno' : 'Uloženo v telefonu, zálohuje se'}
           </Text>
         </View>
       </View>

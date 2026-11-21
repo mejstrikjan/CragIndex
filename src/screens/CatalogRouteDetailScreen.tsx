@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
+  buildCatalogPhotoUri,
   createPublicRouteComment,
   createPublicRouteReport,
+  fetchCatalogPhotos,
   downloadPublicRoute,
   fetchPublicRouteComments,
   fetchPublicRouteHistory,
@@ -13,7 +15,7 @@ import {
   submitPublicRouteValidation,
   withdrawPublicRouteValidation,
 } from '../services/syncService';
-import { refreshSyncSession } from '../database/syncRepository';
+import { getSyncAccount, refreshSyncSession } from '../database/syncRepository';
 import { getRouteByCatalogRouteId } from '../database/routeRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import {
@@ -73,6 +75,10 @@ export function CatalogRouteDetailScreen() {
   const [downloaded, setDownloaded] = useState(params.downloaded);
   const [accountConfigured, setAccountConfigured] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  // Úvodní fotka, aby katalogová cesta vypadala stejně jako ta vlastní.
+  // Zpětná vazba si všimla, že se otevírají dva pohledy na tutéž cestu
+  // a obrázek je jen v jednom z nich.
+  const [heroPhotoUri, setHeroPhotoUri] = useState<string | null>(null);
   const [rating, setRating] = useState(false);
   const [validatingSignal, setValidatingSignal] = useState<PublicRouteValidationSignal | null>(null);
 
@@ -208,6 +214,27 @@ export function CatalogRouteDetailScreen() {
    * Na tohle se ptala zpětná vazba: „kde najdu cesty, které budu chtít lézt,
    * nebo přidat, že jsem je vylezla? To musím vždycky vyhledávat podle jména?"
    */
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [photos, account] = await Promise.all([
+          fetchCatalogPhotos('route', bundle.id),
+          getSyncAccount(),
+        ]);
+        if (cancelled || photos.length === 0) {
+          return;
+        }
+        setHeroPhotoUri(buildCatalogPhotoUri(account.config.server_url, photos[0].id, 'full'));
+      } catch {
+        // Bez signálu se fotka neukáže. Není kvůli čemu hlásit chybu.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bundle.id]);
+
   const handleOpenLocalRoute = useCallback(async () => {
     setDownloading(true);
     try {
@@ -415,6 +442,8 @@ export function CatalogRouteDetailScreen() {
 
   return (
     <Screen>
+      {heroPhotoUri ? <Image source={{ uri: heroPhotoUri }} style={styles.heroPhoto} /> : null}
+
       <View style={styles.hero}>
         <View style={styles.heroHeader}>
           <View style={styles.heroCopy}>
@@ -717,6 +746,12 @@ export function CatalogRouteDetailScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
+    heroPhoto: {
+      width: '100%',
+      height: 200,
+      borderRadius: radius.card,
+      backgroundColor: colors.surfaceMuted,
+    },
     hero: {
       backgroundColor: colors.surface,
       borderRadius: radius.card,
