@@ -3,8 +3,10 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
+  buildCatalogPhotoUri,
   createPublicRouteComment,
   createPublicRouteReport,
+  fetchCatalogPhotos,
   downloadPublicRoute,
   fetchPublicRouteComments,
   fetchPublicRouteHistory,
@@ -13,7 +15,8 @@ import {
   submitPublicRouteValidation,
   withdrawPublicRouteValidation,
 } from '../services/syncService';
-import { refreshSyncSession } from '../database/syncRepository';
+import { getSyncAccount, refreshSyncSession } from '../database/syncRepository';
+import { getRouteByCatalogRouteId } from '../database/routeRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import {
   PublicRouteBundle,
@@ -31,6 +34,7 @@ import { Chip, ChipRow } from '../components/Chip';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { StarRating } from '../components/StarRating';
 import { PhotoGallery } from '../components/PhotoGallery';
+import { RouteHeader } from '../components/RouteHeader';
 import { useToast } from '../ui/toast';
 import {
   buildCatalogVersionActorLabel,
@@ -72,6 +76,10 @@ export function CatalogRouteDetailScreen() {
   const [downloaded, setDownloaded] = useState(params.downloaded);
   const [accountConfigured, setAccountConfigured] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  // Úvodní fotka, aby katalogová cesta vypadala stejně jako ta vlastní.
+  // Zpětná vazba si všimla, že se otevírají dva pohledy na tutéž cestu
+  // a obrázek je jen v jednom z nich.
+  const [heroPhotoUri, setHeroPhotoUri] = useState<string | null>(null);
   const [rating, setRating] = useState(false);
   const [validatingSignal, setValidatingSignal] = useState<PublicRouteValidationSignal | null>(null);
 
@@ -200,6 +208,54 @@ export function CatalogRouteDetailScreen() {
       setDownloading(false);
     }
   }, [accountConfigured, bundle, toast]);
+
+  /**
+   * Otevře staženou cestu tam, kde ji uživatel má - v jeho vlastním detailu.
+   *
+   * Na tohle se ptala zpětná vazba: „kde najdu cesty, které budu chtít lézt,
+   * nebo přidat, že jsem je vylezla? To musím vždycky vyhledávat podle jména?"
+   */
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [photos, account] = await Promise.all([
+          fetchCatalogPhotos('route', bundle.id),
+          getSyncAccount(),
+        ]);
+        if (cancelled || photos.length === 0) {
+          return;
+        }
+        setHeroPhotoUri(buildCatalogPhotoUri(account.config.server_url, photos[0].id, 'full'));
+      } catch {
+        // Bez signálu se fotka neukáže. Není kvůli čemu hlásit chybu.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bundle.id]);
+
+  const handleOpenLocalRoute = useCallback(async () => {
+    setDownloading(true);
+    try {
+      const local = await getRouteByCatalogRouteId(bundle.id);
+      const routeId = local?.id ?? (await downloadPublicRoute(bundle, false)).localRouteId;
+      if (!routeId) {
+        throw new Error('Cestu se nepodařilo najít mezi vašimi cestami.');
+      }
+      navigation.navigate('RouteDetail', { routeId });
+    } catch (error) {
+      toast.show({
+        title: 'Cestu se nepodařilo otevřít',
+        message: String(error),
+        variant: 'error',
+        durationMs: 5200,
+      });
+    } finally {
+      setDownloading(false);
+    }
+  }, [bundle, navigation, toast]);
 
   const handleOpenWorkingCopy = useCallback(async () => {
     setDownloading(true);
@@ -388,17 +444,20 @@ export function CatalogRouteDetailScreen() {
   return (
     <Screen>
       <View style={styles.hero}>
-        <View style={styles.heroHeader}>
-          <View style={styles.heroCopy}>
-            <Text style={styles.heroLocation}>{buildSectionLocationLabel(bundle)}</Text>
-            <Text style={styles.heroType}>
-              {bundle.route.type} · {bundle.route.grade_system || 'bez systému'}
-            </Text>
-          </View>
-          <View style={styles.gradeBadge}>
-            <Text style={styles.gradeText}>{bundle.route.grade || '?'}</Text>
-          </View>
-        </View>
+        {/*
+          Stejná hlavička jako u vlastní cesty. Dřív tu název cesty vůbec
+          nebyl - jen lokace a typ - takže dva pohledy na tutéž cestu
+          vypadaly jako dvě různé věci.
+        */}
+        <RouteHeader
+          photoUri={heroPhotoUri}
+          name={bundle.route.name}
+          grade={bundle.route.grade}
+          gradeSystem={bundle.route.grade_system}
+          typeLabel={bundle.route.type}
+          rating={bundle.rating_summary?.average_rating ?? null}
+          locationLabel={buildSectionLocationLabel(bundle)}
+        />
 
         <ChipRow style={styles.heroTags}>
           <Chip label={downloaded ? 'Už v appce' : 'Nové pro vás'} active={!downloaded} />
@@ -422,21 +481,47 @@ export function CatalogRouteDetailScreen() {
         ) : null}
       </View>
 
+      {/*
+        Dřív tu byla dvě tlačítka, která obě stahovala - „Stáhnout znovu" a
+        „Otevřít pracovní kopii" - a z popisků nešlo poznat, v čem se liší.
+        Zpětná vazba to trefila přesně: „k čemu je tam to tlačítko stáhnout
+        znovu?". Teď má každý stav jednu hlavní akci a je vidět, kam cesta
+        po stažení zmizela.
+      */}
       <View style={styles.actions}>
-        <Button
-          title={downloaded ? 'Stáhnout znovu' : 'Stáhnout do aplikace'}
-          onPress={handleDownload}
-          loading={downloading}
-          disabled={downloading}
-          fullWidth
-        />
-        <Button
-          title="Otevřít pracovní kopii"
-          onPress={handleOpenWorkingCopy}
-          variant="secondary"
-          disabled={downloading}
-          fullWidth
-        />
+        {downloaded ? (
+          <>
+            <Button
+              title="Otevřít u mých cest"
+              onPress={handleOpenLocalRoute}
+              loading={downloading}
+              disabled={downloading}
+              fullWidth
+            />
+            <Button
+              title="Upravit moji kopii"
+              onPress={handleOpenWorkingCopy}
+              variant="secondary"
+              disabled={downloading}
+              fullWidth
+            />
+            <Button
+              title="Aktualizovat z katalogu"
+              onPress={handleDownload}
+              variant="ghost"
+              disabled={downloading}
+              fullWidth
+            />
+          </>
+        ) : (
+          <Button
+            title="Přidat do mých cest"
+            onPress={handleDownload}
+            loading={downloading}
+            disabled={downloading}
+            fullWidth
+          />
+        )}
       </View>
 
       <SectionLabel>Hodnocení cesty</SectionLabel>
@@ -670,36 +755,8 @@ function createStyles(colors: AppColors) {
       borderColor: colors.border,
       padding: spacing.lg,
     },
-    heroHeader: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: spacing.md,
-    },
-    heroCopy: {
-      flex: 1,
-    },
-    heroLocation: {
-      ...typography.rowTitle,
-      color: colors.text,
-    },
-    heroType: {
-      ...typography.caption,
-      color: colors.textMuted,
-      marginTop: 2,
-      textTransform: 'capitalize',
-    },
     heroTags: {
       marginTop: spacing.md,
-    },
-    gradeBadge: {
-      backgroundColor: colors.primary,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: radius.control,
-    },
-    gradeText: {
-      ...typography.cardTitle,
-      color: colors.textOnDark,
     },
     qualitySummary: {
       ...typography.caption,

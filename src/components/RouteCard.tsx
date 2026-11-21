@@ -186,9 +186,9 @@ function buildRouteTags(route: ClimbingRoute, colors: AppColors): RouteTag[] {
     });
   }
 
-  if (!route.synced) {
-    tags.push({ key: 'unsynced', label: 'Nesynchro' });
-  }
+  // Stav synchronizace se na kartě neukazuje. Uživatel s tím nic neudělá
+  // a „Nesynchro" mu nic neříká - zálohování běží samo a případný výpadek
+  // patří do nastavení, ne na každou cestu v seznamu.
 
   return tags;
 }

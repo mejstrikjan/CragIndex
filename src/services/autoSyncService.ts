@@ -1,5 +1,5 @@
 import { AppState, AppStateStatus } from 'react-native';
-import { getSyncMode, SyncMode } from '../database/preferencesRepository';
+import { saveSyncMode, SyncMode } from '../database/preferencesRepository';
 import { getSyncAccount } from '../database/syncRepository';
 import { syncNow, SyncRunSummary } from './syncService';
 import { getAppVersionStatus } from './appVersionGate';
@@ -41,30 +41,22 @@ export async function initAutoSync(): Promise<void> {
   }
   isInitialized = true;
 
-  syncMode = await getSyncMode();
+  // Synchronizace běží vždycky sama.
+  //
+  // Dřív se dal zapnout manuální režim, ve kterém uživatel spouštěl push
+  // a pull ručně. Ta volba z nastavení zmizela, protože je to pojmosloví
+  // pro vývojáře - a kdo ji měl zapnutou, neměl by se jak vrátit. Uložená
+  // hodnota se proto ignoruje a přepíše.
+  syncMode = 'auto';
+  await saveSyncMode('auto');
 
   AppState.addEventListener('change', handleAppStateChange);
 
-  if (syncMode === 'auto') {
-    startAutoSyncInterval();
-    triggerSync();
-  }
+  startAutoSyncInterval();
+  triggerSync();
 }
 
-export async function setSyncModeAndRestart(mode: SyncMode): Promise<void> {
-  syncMode = mode;
 
-  stopAutoSyncInterval();
-
-  if (mode === 'auto') {
-    startAutoSyncInterval();
-    triggerSync();
-  }
-}
-
-export function getCurrentSyncMode(): SyncMode {
-  return syncMode;
-}
 
 export function triggerSync(): void {
   if (syncMode !== 'auto') {

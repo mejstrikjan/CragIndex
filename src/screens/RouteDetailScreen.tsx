@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, Image, ScrollView, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -18,7 +18,7 @@ import { getAreaById } from '../database/areaRepository';
 import { getCragById } from '../database/cragRepository';
 import { getSectorById } from '../database/sectorRepository';
 import { refreshSyncSession } from '../database/syncRepository';
-import { StarRating } from '../components/StarRating';
+import { RouteHeader } from '../components/RouteHeader';
 import { AscentCard } from '../components/AscentCard';
 import { MapyWebView } from '../components/MapyWebView';
 import { Icon } from '../components/Icon';
@@ -397,24 +397,28 @@ export function RouteDetailScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {route.photo_uri && (
-        <Image source={{ uri: route.photo_uri }} style={styles.photo} />
-      )}
-
-      <View style={styles.header}>
-        <Text style={styles.name}>{route.name}</Text>
-        <View style={styles.gradeBadge}>
-          <Text style={styles.gradeText}>{route.grade || '?'} ({route.grade_system})</Text>
-        </View>
-      </View>
-
-      <View style={styles.metaRow}>
-        <View style={styles.typeRow}>
-          <Icon name={routeTypeIcon} size={16} color={colors.textMuted} />
-          <Text style={styles.typeLabel}>{TYPE_LABELS[route.type] || route.type}</Text>
-        </View>
-        <StarRating rating={route.rating} size={22} readonly label="Kvalita cesty" />
-      </View>
+      <RouteHeader
+        photoUri={route.photo_uri}
+        name={route.name}
+        grade={route.grade}
+        gradeSystem={route.grade_system}
+        typeLabel={TYPE_LABELS[route.type] || route.type}
+        typeIcon={routeTypeIcon}
+        rating={route.rating}
+        locationLabel={locationBreadcrumb || null}
+        onPressLocation={
+          locationTarget
+            ? () =>
+                navigation.navigate('RouteList', {
+                  areaId: locationTarget.areaId,
+                  areaName: locationTarget.areaName,
+                  ...(locationTarget.sectorName
+                    ? { sectorId: locationTarget.sectorId, sectorName: locationTarget.sectorName }
+                    : {}),
+                })
+            : undefined
+        }
+      />
       {typeContextLabel ? (
         <View style={styles.contextMetaWrap}>
           <Text
@@ -432,42 +436,6 @@ export function RouteDetailScreen() {
         </View>
       ) : null}
 
-      {locationBreadcrumb ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Místo</Text>
-          {locationTarget ? (
-            <TouchableOpacity
-              style={styles.breadcrumbRow}
-              onPress={() =>
-                navigation.navigate('RouteList', {
-                  areaId: locationTarget.areaId,
-                  areaName: locationTarget.areaName,
-                  // Když cesta sektor má, otevře se rovnou on - to je ta
-                  // nejmenší obrazovka, na které cesta leží.
-                  ...(locationTarget.sectorName
-                    ? {
-                        sectorId: locationTarget.sectorId,
-                        sectorName: locationTarget.sectorName,
-                      }
-                    : {}),
-                })
-              }
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel={`Zobrazit cesty: ${locationBreadcrumb}`}
-            >
-              <Icon name="pin" size={15} color={colors.primary} />
-              <Text style={styles.breadcrumb}>{locationBreadcrumb}</Text>
-              <Icon name="chevron" size={14} color={colors.textMuted} />
-            </TouchableOpacity>
-          ) : (
-            <View style={styles.breadcrumbRow}>
-              <Icon name="pin" size={15} color={colors.primary} />
-              <Text style={styles.breadcrumb}>{locationBreadcrumb}</Text>
-            </View>
-          )}
-        </View>
-      ) : null}
 
       {route.description ? (
         <View style={styles.section}>
@@ -769,14 +737,19 @@ export function RouteDetailScreen() {
         <Text style={styles.info}>Datum vytvoření cesty: {formatRouteDate(route.route_date)}</Text>
         <Text style={styles.info}>Vytvořeno: {new Date(route.created_at).toLocaleDateString('cs-CZ')}</Text>
         <Text style={styles.info}>Upraveno: {new Date(route.updated_at).toLocaleDateString('cs-CZ')}</Text>
+        {/*
+          Dřív tu stálo „Čeká na synchronizaci", což je stav z pohledu
+          serveru, ne z pohledu lezce. Zajímá ho jediné: jestli o zápis
+          nepřijde. Zálohování běží samo, takže čekání není chyba.
+        */}
         <View style={styles.infoRow}>
           <Icon
-            name={route.synced ? 'check' : 'history'}
+            name={route.synced ? 'check' : 'cloud'}
             size={14}
-            color={route.synced ? colors.success : colors.warning}
+            color={route.synced ? colors.success : colors.textMuted}
           />
           <Text style={styles.info}>
-            {route.synced ? 'Synchronizováno' : 'Čeká na synchronizaci'}
+            {route.synced ? 'Zálohováno' : 'Uloženo v telefonu, zálohuje se'}
           </Text>
         </View>
       </View>
@@ -807,16 +780,6 @@ export function RouteDetailScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    typeRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
-    breadcrumbRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
     infoRow: {
       flexDirection: 'row',
       alignItems: 'center',

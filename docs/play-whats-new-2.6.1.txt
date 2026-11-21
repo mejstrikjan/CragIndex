@@ -1,0 +1,7 @@
+Opravy podle zpětné vazby od testerů.
+
+• Fotka cesty se při zveřejnění nahraje i do katalogu — dřív ji autor viděl jen u sebe
+• Hledání podle polohy vždycky napíše, co našlo, a nečeká na signál donekonečna
+• Veřejná cesta vypadá stejně jako ta vaše: se jménem, fotkou i místem, a vede z ní odkaz k vaší kopii
+• Zálohování se řídí samo — z nastavení zmizely technické volby a zůstal jeden srozumitelný stav
+• Moderátoři si ve schránce oddělí zprávy k moderaci od běžných

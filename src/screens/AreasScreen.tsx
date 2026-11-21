@@ -90,7 +90,17 @@ export function AreasScreen() {
     try {
       const result = await findNearestAreas(5);
       setNearest(result.items);
-      setLocationHint(result.status === 'ok' ? null : result.message);
+      // I úspěch si zaslouží větu. Bez ní to vypadá, že se nic nestalo -
+      // uživatel klepne, chvíli to hledá a pak zůstane obrazovka beze změny.
+      if (result.status === 'ok') {
+        setLocationHint(
+          result.items.length > 0
+            ? `Nalezeno ${result.items.length} oblastí v okolí`
+            : 'V okolí nic není. Vyberte oblast ze seznamu.'
+        );
+      } else {
+        setLocationHint(result.message);
+      }
     } finally {
       setLocating(false);
     }

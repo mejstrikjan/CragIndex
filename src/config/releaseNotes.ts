@@ -42,6 +42,29 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2.6.1',
+    date: '2026-11-21',
+    title: 'Opravy ze zpětné vazby',
+    highlights: [
+      {
+        text: 'Fotka cesty se při zveřejnění nahraje i do katalogu. Dřív ji autor viděl jen u sebe.',
+        icon: 'image',
+      },
+      {
+        text: 'Hledání podle polohy vždycky napíše, co našlo, a nečeká na signál donekonečna.',
+        icon: 'eye',
+      },
+      {
+        text: 'Veřejná cesta vypadá stejně jako ta vaše — se jménem, fotkou i místem — a je z ní vidět cesta k vaší kopii.',
+        icon: 'routes',
+      },
+      {
+        text: 'Zálohování se řídí samo. Z nastavení zmizely technické volby, zůstal jeden srozumitelný stav.',
+        icon: 'cloud',
+      },
+    ],
+  },
+  {
     version: '2.6.0',
     date: '2026-11-21',
     title: 'Schránka zpráv a moderace v mobilu',

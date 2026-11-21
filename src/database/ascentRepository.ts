@@ -126,15 +126,6 @@ export async function getAscentCountForRoute(routeId: string): Promise<number> {
   return row?.count ?? 0;
 }
 
-/** Počet výstupů zapsaných k danému dni (`YYYY-MM-DD`). */
-export async function getAscentCountForDate(date: string): Promise<number> {
-  const db = await getDatabase();
-  const row = await db.getFirstAsync<{ count: number }>(
-    'SELECT COUNT(*) as count FROM ascents WHERE date = ?',
-    [date]
-  );
-  return row?.count ?? 0;
-}
 
 export async function getActivityAnalytics(windowDays = 84): Promise<ActivityAnalytics> {
   const db = await getDatabase();

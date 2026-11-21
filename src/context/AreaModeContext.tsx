@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
-import { ClimbingSession } from '../types';
 import { getAreaById } from '../database/areaRepository';
 import {
   endActiveSession,
@@ -245,5 +244,3 @@ export function useAreaMode(): AreaModeValue {
   return value;
 }
 
-/** Jen pro typovou kompatibilitu tam, kde stačí session bez počtu výstupů. */
-export type AreaModeSession = ClimbingSession;

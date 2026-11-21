@@ -153,11 +153,38 @@ const {
 
 const ADMIN_DIR = path.join(__dirname, 'admin');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const STATIC_CONTENT_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+};
+
+/**
+ * Soubor administrace podle cesty v URL.
+ *
+ * Dřív byl seznam napsaný ručně, takže každý nový soubor znamenal úpravu
+ * serveru - a po rozdělení administrace do modulů by jich byl tucet. Tady se
+ * cesta řeší proti adresáři, ale jen uvnitř něj: `..` v URL skončí mimo
+ * `ADMIN_DIR` a tím pádem odmítnutím, aby nešlo číst cokoli z disku.
+ */
+function resolveAdminAsset(pathname) {
+  const relative = pathname.replace(/^\/admin\/?/, '');
+  if (!relative) {
+    return { filePath: path.join(ADMIN_DIR, 'index.html'), contentType: STATIC_CONTENT_TYPES['.html'] };
+  }
+
+  const filePath = path.resolve(ADMIN_DIR, relative);
+  if (filePath !== ADMIN_DIR && !filePath.startsWith(ADMIN_DIR + path.sep)) {
+    return null;
+  }
+
+  const contentType = STATIC_CONTENT_TYPES[path.extname(filePath).toLowerCase()];
+  return contentType ? { filePath, contentType } : null;
+}
+
 const ADMIN_FILES = {
-  '/admin': { filePath: path.join(ADMIN_DIR, 'index.html'), contentType: 'text/html; charset=utf-8' },
-  '/admin/': { filePath: path.join(ADMIN_DIR, 'index.html'), contentType: 'text/html; charset=utf-8' },
-  '/admin/app.js': { filePath: path.join(ADMIN_DIR, 'app.js'), contentType: 'application/javascript; charset=utf-8' },
-  '/admin/styles.css': { filePath: path.join(ADMIN_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
   '/privacy': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
   '/privacy/': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
   '/privacy/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
@@ -192,6 +219,18 @@ const server = http.createServer(async (request, response) => {
     if (request.method === 'GET' && ADMIN_FILES[requestUrl.pathname]) {
       await sendStaticFile(response, ADMIN_FILES[requestUrl.pathname]);
       return;
+    }
+
+    if (
+      request.method === 'GET'
+      && requestUrl.pathname.startsWith('/admin')
+      && !requestUrl.pathname.startsWith('/admin/api/')
+    ) {
+      const asset = resolveAdminAsset(requestUrl.pathname);
+      if (asset) {
+        await sendStaticFile(response, asset);
+        return;
+      }
     }
 
     const adminSession = requestUrl.pathname.startsWith('/admin/api/')

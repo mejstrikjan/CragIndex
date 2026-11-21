@@ -111,6 +111,14 @@ export interface NotificationHistoryFilters {
   /** ISO datum, včetně. */
   from?: string | null;
   to?: string | null;
+  /**
+   * Komu je zpráva určená.
+   *
+   * Moderátorovi chodí do téže schránky upozornění na nové návrhy a reporty
+   * jako běžné zprávy. Server to umí rozlišit, klient ten parametr dosud
+   * nikdy neposlal - takže se mu všechno míchalo dohromady.
+   */
+  audience?: 'all' | 'user' | 'moderator';
 }
 
 export interface NotificationHistoryPage {
@@ -127,7 +135,10 @@ export interface NotificationHistoryPage {
 export async function fetchNotificationHistory(
   filters: NotificationHistoryFilters = {}
 ): Promise<NotificationHistoryPage> {
-  const { limit = 30, offset = 0, status = 'all', type = null, queryText = '', from = null, to = null } = filters;
+  const {
+    limit = 30, offset = 0, status = 'all', type = null, queryText = '',
+    from = null, to = null, audience = 'all',
+  } = filters;
   const serverUrl = await getServerUrl();
   const headers = await getAuthHeaders();
 
@@ -135,6 +146,9 @@ export async function fetchNotificationHistory(
   params.set('limit', String(limit));
   params.set('offset', String(offset));
   params.set('status', status);
+  if (audience !== 'all') {
+    params.set('audience', audience);
+  }
   if (type) {
     params.set('type', type);
   }

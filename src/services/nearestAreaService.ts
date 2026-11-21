@@ -37,25 +37,25 @@ export interface NearestAreaResult {
 
 const EARTH_RADIUS_METERS = 6371000;
 
-/**
- * Je přístup k poloze už povolený?
- *
- * Čte oprávnění, ale o nic nežádá, takže se tím nedá vyvolat systémový dialog.
- * Domovský seznam oblastí to používá k tomu, aby nejbližší oblasti načetl sám,
- * když povolení dávno je - a jinak jen nabídl tlačítko. Vyskočit dialogem na
- * polohu hned po prvním spuštění je přesně to, po čem lidi appky odinstalují.
- */
-export async function hasLocationPermission(): Promise<boolean> {
-  if (Platform.OS === 'web') {
-    return false;
-  }
-  try {
-    const permission = await Location.getForegroundPermissionsAsync();
-    return permission.status === 'granted';
-  } catch {
-    return false;
-  }
+/** Kolik čekat na GPS fix, než se sáhne po poslední známé poloze. */
+const LOCATION_TIMEOUT_MS = 12000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
 }
+
 
 /**
  * Najde nejbližší oblasti. Nevyhazuje - chybějící oprávnění ani vypnutá
@@ -83,12 +83,29 @@ export async function findNearestAreas(limit = 5): Promise<NearestAreaResult> {
       };
     }
 
-    const position = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.Balanced,
-    });
+    // Pod skalami v kaňonu může první fix trvat desítky sekund, nebo
+    // nepřijít vůbec. Bez časového stropu zůstane tlačítko viset v „Hledám"
+    // a uživateli se nikdy nic nenapíše - přesně to hlásila zpětná vazba.
+    const position = await withTimeout(
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      LOCATION_TIMEOUT_MS
+    ).catch(() => null);
+
+    // Poslední známá poloha je lepší než nic: pro seřazení oblastí podle
+    // vzdálenosti stačí i fix starý pár minut.
+    const fallback = position ?? (await Location.getLastKnownPositionAsync().catch(() => null));
+    if (!fallback) {
+      return {
+        status: 'unavailable',
+        items: [],
+        coords: null,
+        message: 'Polohu se nepodařilo zjistit včas. Zkuste to na otevřeném místě, nebo vyberte oblast ze seznamu.',
+      };
+    }
+
     coords = {
-      latitude: position.coords.latitude,
-      longitude: position.coords.longitude,
+      latitude: fallback.coords.latitude,
+      longitude: fallback.coords.longitude,
     };
   } catch {
     return {

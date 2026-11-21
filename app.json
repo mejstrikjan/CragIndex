@@ -2,7 +2,7 @@
   "expo": {
     "name": "CragIndex",
     "slug": "cragindex",
-    "version": "2.6.0",
+    "version": "2.6.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -23,7 +23,11 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "app.cragindex.mobile"
+      "package": "app.cragindex.mobile",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -41,6 +45,15 @@
         }
       ],
       "expo-sharing",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Poloha slouží jen k nabídnutí nejbližších lezeckých oblastí a k předvyplnění souřadnic cesty. Aplikace ji nepoužívá na pozadí.",
+          "locationWhenInUsePermission": "Poloha slouží jen k nabídnutí nejbližších lezeckých oblastí a k předvyplnění souřadnic cesty.",
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
       "@react-native-google-signin/google-signin"
     ],
     "extra": {
@@ -48,6 +61,12 @@
         "projectId": "5b7b03f2-c7b4-48a0-8f91-515f5602b9e7"
       }
     },
-    "owner": "h0nziq"
+    "owner": "h0nziq",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/5b7b03f2-c7b4-48a0-8f91-515f5602b9e7"
+    }
   }
 }
