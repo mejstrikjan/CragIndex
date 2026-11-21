@@ -11,10 +11,26 @@
  * vypne, takže se dá nasadit server i bez vynucování.
  */
 
-const DEFAULT_MIN_APP_VERSION = '2.5.0';
+const DEFAULT_MIN_APP_VERSION = '2.6.0';
 
 const MIN_APP_VERSION = normalizeVersionString(
   process.env.SYNC_MIN_APP_VERSION || DEFAULT_MIN_APP_VERSION
+);
+
+/**
+ * Nejnovější vydaná verze aplikace.
+ *
+ * Je to něco jiného než minimální podporovaná verze. Minimální verze říká
+ * „níž už tě server nepustí", nejnovější říká „tohle je venku". Díky tomu jde
+ * ohlásit novou verzi i tehdy, když se aktualizace vynucovat nemá - uživatel
+ * uvidí ve schránce, že něco vyšlo, a stáhne si to, až bude chtít.
+ *
+ * Bez nastavení se rovná minimální verzi, takže se nic neohlásí navíc.
+ */
+const DEFAULT_LATEST_APP_VERSION = '2.6.0';
+
+const LATEST_APP_VERSION = normalizeVersionString(
+  process.env.SYNC_LATEST_APP_VERSION || DEFAULT_LATEST_APP_VERSION || MIN_APP_VERSION
 );
 
 /**
@@ -124,6 +140,9 @@ function isVersionCheckEnabled() {
 function getAppVersionRequirement() {
   return {
     minVersion: MIN_APP_VERSION,
+    // Nikdy ne nižší než minimální - jinak by klient dostal protimluv.
+    latestVersion:
+      compareVersions(LATEST_APP_VERSION, MIN_APP_VERSION) < 0 ? MIN_APP_VERSION : LATEST_APP_VERSION,
     enforced: isVersionCheckEnabled(),
     updateUrl: APP_UPDATE_URL || null,
     versionHeader: 'X-App-Version',

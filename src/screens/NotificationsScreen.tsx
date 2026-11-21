@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, Linking } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Notification } from '../types';
@@ -13,6 +13,7 @@ import { Icon } from '../components/Icon';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { Screen, SectionHint, SectionLabel } from '../components/Screen';
 import { SkeletonRowList } from '../components/Skeleton';
+import { UpdateAvailableBanner } from '../components/UpdateAvailableBanner';
 import { useToast } from '../ui/toast';
 import {
   fetchNotificationHistory,
@@ -252,6 +253,13 @@ export function NotificationsScreen() {
 
   return (
     <Screen onRefresh={handleRefresh} refreshing={refreshing}>
+      {/*
+        Nová verze se hlásí tady, protože schránka je místo, kam se uživatel
+        chodí dívat na zprávy. Není to vynucená aktualizace - jen informace,
+        že něco vyšlo.
+      */}
+      <UpdateAvailableBanner onOpen={(url) => void Linking.openURL(url)} />
+
       {unreadCount > 0 ? (
         <ListGroup>
           <ListRow

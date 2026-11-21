@@ -107,7 +107,7 @@ Optional env vars:
 - `SYNC_POSTGRES_DB` default: `climbapp_sync`
 - `SYNC_POSTGRES_USER` default: `climbapp`
 - `SYNC_POSTGRES_PASSWORD` default: `climbapp`
-- `SYNC_MIN_APP_VERSION` default: `2.5.0` (`0.0.0` turns the check off)
+- `SYNC_MIN_APP_VERSION` default: `2.6.0` (`0.0.0` turns the check off)
 - `SYNC_APP_UPDATE_URL` default: `https://play.google.com/store/apps/details?id=app.cragindex.mobile`
 - `SYNC_ADMIN_EMAIL` default: `admin@local`
 - `SYNC_ADMIN_PASSWORD` default: `admin1234`
@@ -527,7 +527,8 @@ server rejects anything older than the minimum with **426 Upgrade Required**,
 so an outdated client cannot talk to a newer contract (sync, catalog, photos).
 
 ```bash
-SYNC_MIN_APP_VERSION=2.5.0   # default; 0.0.0 turns the check off
+SYNC_MIN_APP_VERSION=2.6.0   # default; 0.0.0 turns the check off
+SYNC_LATEST_APP_VERSION=2.6.0  # ohlasi novou verzi ve schrance i bez vynuceni
 
 # Where the client sends the user to update. Defaults to Play, so a Railway
 # deploy works without setting it. Override it to point somewhere else

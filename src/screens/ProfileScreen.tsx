@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { countUnreadModerationNotifications } from '../database/moderationNotificationRepository';
+import { useModerator } from '../context/ModeratorContext';
 import { getAllRoutes } from '../database/routeRepository';
 import { getAllAscents } from '../database/ascentRepository';
 import { getSessionCount, getActiveSessionSummary } from '../database/sessionRepository';
@@ -40,6 +41,7 @@ export function ProfileScreen() {
   const [ascentCount, setAscentCount] = useState(0);
   const [sessionCount, setSessionCount] = useState(0);
   const [activeSessionName, setActiveSessionName] = useState<string | null>(null);
+  const { moderator } = useModerator();
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [publishSummary, setPublishSummary] = useState({ published: 0, needsAttention: 0 });
   const [reputation, setReputation] = useState<PublisherReputation | null>(null);
@@ -168,6 +170,25 @@ export function ProfileScreen() {
           onPress={() => navigation.navigate('Watchlist')}
         />
       </ListGroup>
+
+      {/*
+        Moderace se nabídne jen tomu, kdo na ni má právo. Server to odvozuje
+        ze shody e-mailu s admin účtem, takže běžný uživatel řádek nikdy
+        neuvidí - a kdyby se na obrazovku přesto dostal, endpointy ho odmítnou.
+      */}
+      {moderator ? (
+        <>
+          <SectionLabel>Moderace</SectionLabel>
+          <ListGroup>
+            <ListRow
+              icon="lock"
+              title="Moderace"
+              subtitle="Návrhy, reporty, zpětná vazba a ověřování publisherů"
+              onPress={() => navigation.navigate('Moderation')}
+            />
+          </ListGroup>
+        </>
+      ) : null}
 
       {reputation ? (
         <>

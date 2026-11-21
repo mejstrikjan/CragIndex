@@ -20,6 +20,7 @@ import {
 
 export interface AppVersionRequirement {
   minVersion: string;
+  latestVersion?: string;
   enforced: boolean;
   updateUrl: string | null;
 }
@@ -28,6 +29,14 @@ export interface AppVersionStatus {
   supported: boolean;
   appVersion: string;
   minVersion: string | null;
+  /**
+   * Nejnovější vydaná verze podle serveru.
+   *
+   * Oddělené od `minVersion` schválně: aplikace může být plně podporovaná
+   * a přesto zastaralá. Podle tohohle se ve schránce ukáže pruh, že je něco
+   * nového, aniž by se aktualizace vynucovala.
+   */
+  latestVersion: string | null;
   updateUrl: string | null;
 }
 
@@ -35,6 +44,7 @@ const SUPPORTED: AppVersionStatus = {
   supported: true,
   appVersion: APP_VERSION,
   minVersion: null,
+  latestVersion: null,
   updateUrl: null,
 };
 
@@ -65,6 +75,7 @@ export function reportUnsupportedAppVersion(options: {
     supported: false,
     appVersion: APP_VERSION,
     minVersion: normalizeVersionString(options.minVersion) || status.minVersion,
+    latestVersion: status.latestVersion,
     updateUrl: options.updateUrl ?? status.updateUrl,
   };
 
@@ -113,6 +124,19 @@ export async function checkAppVersionRequirement(serverUrl: string): Promise<App
     }
 
     const payload = (await safeJson(response)) as Partial<AppVersionRequirement> | null;
+
+    // Nejnovější verzi si pamatujeme vždycky, i když se nic nevynucuje -
+    // právě to je případ „vyšla nová verze, ale nemusíš hned".
+    const latestVersion = normalizeVersionString(payload?.latestVersion);
+    if (latestVersion && !isVersionAtLeast(APP_VERSION, latestVersion)) {
+      status = {
+        ...status,
+        latestVersion,
+        updateUrl: payload?.updateUrl ?? status.updateUrl,
+      };
+      listeners.forEach((listener) => listener(status));
+    }
+
     const minVersion = normalizeVersionString(payload?.minVersion);
     if (!minVersion || payload?.enforced === false) {
       return status;

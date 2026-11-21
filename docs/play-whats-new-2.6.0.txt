@@ -1,0 +1,7 @@
+Schránka zpráv a moderace z telefonu.
+
+• Nahoře přibyla schránka — chodí do ní výsledky review, novinky ve sledovaných oblastech i zprávy od správce, třeba o plánované údržbě
+• Ve schránce je vidět, když vyjde nová verze aplikace
+• Moderátoři mohou nově rozhodovat přímo z telefonu: návrhy na zveřejnění, reporty cest, zpětná vazba a ověřování publisherů
+
+Tahle verze vyžaduje aktualizaci — starší verze už se nesynchronizují.

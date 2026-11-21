@@ -9,6 +9,7 @@ import { SyncAuthProvider, useSyncAuth } from './src/auth/SyncAuthContext';
 import { AppThemeProvider, useAppTheme } from './src/theme';
 import { ToastProvider, useToast } from './src/ui/toast';
 import { AreaModeProvider } from './src/context/AreaModeContext';
+import { ModeratorProvider } from './src/context/ModeratorContext';
 import {
   syncPushNotificationsForCurrentUser,
   unregisterStoredPushNotifications,
@@ -77,13 +78,15 @@ function AppShell() {
               Režim oblasti obaluje navigaci, protože na něm závisí i podoba
               dolní lišty - v oblasti je kratší.
             */}
-            <AreaModeProvider>
+            <ModeratorProvider>
+              <AreaModeProvider>
               <PushNotificationBridge />
               <SessionGuardBridge />
               <FeedbackQueueBridge />
               <ReleaseNotesBridge />
               <AppNavigator />
-            </AreaModeProvider>
+              </AreaModeProvider>
+            </ModeratorProvider>
           </ToastProvider>
         </SyncAuthProvider>
       </AppVersionGate>

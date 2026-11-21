@@ -41,6 +41,13 @@ import { SyncSettingsScreen } from '../screens/settings/SyncSettingsScreen';
 import { AccountSettingsScreen } from '../screens/settings/AccountSettingsScreen';
 import { AboutScreen } from '../screens/settings/AboutScreen';
 import { FeedbackScreen } from '../screens/FeedbackScreen';
+import { ModerationScreen } from '../screens/ModerationScreen';
+import { ModerationSubmissionsScreen } from '../screens/ModerationSubmissionsScreen';
+import { ModerationReportsScreen } from '../screens/ModerationReportsScreen';
+import { ModerationFeedbackScreen } from '../screens/ModerationFeedbackScreen';
+import { ModerationPublishersScreen } from '../screens/ModerationPublishersScreen';
+import { ModerationBroadcastScreen } from '../screens/ModerationBroadcastScreen';
+import { InboxHeaderButton } from '../components/InboxHeaderButton';
 
 export type RootStackParamList = {
   Auth: undefined;
@@ -83,6 +90,13 @@ export type RootStackParamList = {
    * ve veřejných cestách i v oblastech, které uživatel ještě nemá u sebe.
    */
   RouteCatalog: undefined;
+  /** Moderace. Dostupná jen účtům s moderátorskou rolí. */
+  Moderation: undefined;
+  ModerationSubmissions: undefined;
+  ModerationReports: undefined;
+  ModerationFeedback: undefined;
+  ModerationPublishers: undefined;
+  ModerationBroadcast: undefined;
   Notifications: undefined;
   NotificationPreferences: undefined;
   Watchlist: undefined;
@@ -174,6 +188,8 @@ function MainTabs() {
         headerTitleStyle: { fontWeight: '700', fontSize: 17 },
         // Horní bezpečnou zónu si bere pás session, hlavička ji nesmí přidat znovu.
         headerStatusBarHeight: areaMode.session ? 0 : undefined,
+        // Schránka je dosažitelná z každé záložky, ne schovaná v profilu.
+        headerRight: () => <InboxHeaderButton />,
       })}
     >
       {areaMode.areaId ? (
@@ -313,7 +329,34 @@ export function AppNavigator() {
               component={PublishingScreen}
               options={{ title: 'Zveřejňování' }}
             />
-            <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'Notifikace' }} />
+            {/* Moderace */}
+            <Stack.Screen name="Moderation" component={ModerationScreen} options={{ title: 'Moderace' }} />
+            <Stack.Screen
+              name="ModerationSubmissions"
+              component={ModerationSubmissionsScreen}
+              options={{ title: 'Návrhy na zveřejnění' }}
+            />
+            <Stack.Screen
+              name="ModerationReports"
+              component={ModerationReportsScreen}
+              options={{ title: 'Reporty cest' }}
+            />
+            <Stack.Screen
+              name="ModerationFeedback"
+              component={ModerationFeedbackScreen}
+              options={{ title: 'Zpětná vazba' }}
+            />
+            <Stack.Screen
+              name="ModerationPublishers"
+              component={ModerationPublishersScreen}
+              options={{ title: 'Ověření publisheři' }}
+            />
+            <Stack.Screen
+              name="ModerationBroadcast"
+              component={ModerationBroadcastScreen}
+              options={{ title: 'Zprávy uživatelům' }}
+            />
+            <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'Schránka' }} />
             <Stack.Screen name="Watchlist" component={WatchlistScreen} options={{ title: 'Sledované' }} />
 
             {/* Nastavení a jeho substránky */}

@@ -574,6 +574,9 @@ export const NOTIFICATION_TYPE_LABELS: Record<Notification['type'], string> = {
   submission_flagged: 'Podezřelé návrhy',
   high_priority_report: 'Prioritní nahlášení',
   moderator_digest: 'Souhrny fronty',
+  admin_message: 'Zprávy od správce',
+  announcement: 'Oznámení',
+  maintenance: 'Údržba',
 };
 
 /** Den notifikace jako popisek sekce ("Dnes", "Včera", jinak datum). */

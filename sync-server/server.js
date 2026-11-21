@@ -78,6 +78,12 @@ const {
   updateCatalogRouteReportStatus,
 } = require('./catalog-reports');
 const {
+  assertModeratorRole,
+  getModerationSummary,
+  getModeratorForAppUser,
+  requireModerator,
+} = require('./moderation');
+const {
   approvePendingCatalogSubmission,
   bulkReviewPendingCatalogSubmissions,
   listPendingCatalogSubmissions,
@@ -96,6 +102,8 @@ const {
   upsertAccount,
 } = require('./store');
 const {
+  broadcastNotification,
+  listNotificationBroadcasts,
   NotificationError,
   deleteAllNotifications,
   deleteNotification,
@@ -1107,6 +1115,241 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    // ----------------------------------------------------------------
+    // Moderace z mobilu. Úzký výřez admin agend nad aplikačním tokenem;
+    // správa účtů, hesel a provozní sweepy sem schválně nepatří.
+    // ----------------------------------------------------------------
+
+    if (request.method === 'GET' && requestUrl.pathname === '/moderation/me') {
+      const auth = requireUserAuth(userSession);
+      const moderator = await getModeratorForAppUser(auth.user.userId);
+      // Není to chyba, když uživatel moderátor není - aplikace se ptá při
+      // každém přihlášení, aby věděla, jestli má sekci vůbec nabídnout.
+      sendJson(response, 200, {
+        moderator: moderator ? { role: moderator.role, name: moderator.name } : null,
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/moderation/summary') {
+      const auth = requireUserAuth(userSession);
+      await requireModerator(auth.user.userId);
+      sendJson(response, 200, {
+        summary: await getModerationSummary(),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/moderation/submissions') {
+      const auth = requireUserAuth(userSession);
+      await requireModerator(auth.user.userId);
+      sendJson(response, 200, {
+        items: await listPendingCatalogSubmissions({
+          status: requestUrl.searchParams.get('status') || 'pending',
+        }),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'GET'
+      && requestUrl.pathname.startsWith('/moderation/submissions/')
+      && requestUrl.pathname.endsWith('/preview-diff')
+    ) {
+      const auth = requireUserAuth(userSession);
+      await requireModerator(auth.user.userId);
+      const submissionId = decodeURIComponent(
+        requestUrl.pathname.replace('/moderation/submissions/', '').replace('/preview-diff', '')
+      );
+      sendJson(response, 200, {
+        preview: await previewPendingCatalogSubmissionComparison(submissionId, {
+          targetCatalogId: requestUrl.searchParams.get('targetCatalogId') || null,
+          fieldCodes: (requestUrl.searchParams.get('fieldCodes') || '')
+            .split(',')
+            .map((value) => value.trim())
+            .filter(Boolean),
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname.startsWith('/moderation/submissions/')) {
+      const auth = requireUserAuth(userSession);
+      const moderator = await requireModerator(auth.user.userId);
+      const rest = requestUrl.pathname.replace('/moderation/submissions/', '');
+      const separatorIndex = rest.lastIndexOf('/');
+      const submissionId = decodeURIComponent(rest.slice(0, separatorIndex));
+      const action = rest.slice(separatorIndex + 1);
+      const body = await readJsonBody(request);
+      // Rozhodnutí se zapisuje pod admin ID, ne pod ID aplikačního účtu -
+      // review historie se vede na `admin_users` a musí sedět s webem.
+      const options = {
+        reviewerId: moderator.adminId,
+        targetCatalogId: body.targetCatalogId,
+        comment: body.comment,
+        fieldCodes: body.fieldCodes,
+        outcome: body.outcome,
+      };
+
+      if (action === 'approve') {
+        sendJson(response, 200, {
+          submission: await approvePendingCatalogSubmission(submissionId, options),
+        });
+        return;
+      }
+      if (action === 'changes-requested') {
+        sendJson(response, 200, {
+          submission: await requestChangesForPendingCatalogSubmission(submissionId, options),
+        });
+        return;
+      }
+      if (action === 'reject') {
+        sendJson(response, 200, {
+          submission: await rejectPendingCatalogSubmission(submissionId, {
+            ...options,
+            reason: body.reason,
+          }),
+        });
+        return;
+      }
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/moderation/reports') {
+      const auth = requireUserAuth(userSession);
+      await requireModerator(auth.user.userId);
+      sendJson(response, 200, {
+        items: await listCatalogRouteReports({
+          status: requestUrl.searchParams.get('status') || 'open',
+          queryText: requestUrl.searchParams.get('q') || '',
+        }),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'POST'
+      && requestUrl.pathname.startsWith('/moderation/reports/')
+      && requestUrl.pathname.endsWith('/status')
+    ) {
+      const auth = requireUserAuth(userSession);
+      const moderator = await requireModerator(auth.user.userId);
+      const reportId = decodeURIComponent(
+        requestUrl.pathname.replace('/moderation/reports/', '').replace('/status', '')
+      );
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        item: await updateCatalogRouteReportStatus({
+          reportId,
+          status: body.status,
+          resolutionNote: body.resolutionNote,
+          actorAdminId: moderator.adminId,
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/moderation/feedback') {
+      const auth = requireUserAuth(userSession);
+      await requireModerator(auth.user.userId);
+      sendJson(response, 200, {
+        items: await listFeedback({
+          status: requestUrl.searchParams.get('status') || 'new',
+          queryText: requestUrl.searchParams.get('q') || '',
+        }),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'POST'
+      && requestUrl.pathname.startsWith('/moderation/feedback/')
+      && requestUrl.pathname.endsWith('/status')
+    ) {
+      const auth = requireUserAuth(userSession);
+      const moderator = await requireModerator(auth.user.userId);
+      const feedbackId = decodeURIComponent(
+        requestUrl.pathname.replace('/moderation/feedback/', '').replace('/status', '')
+      );
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        item: await updateFeedbackStatus({
+          feedbackId,
+          status: body.status,
+          adminNote: body.adminNote,
+          actorAdminId: moderator.adminId,
+        }),
+      });
+      return;
+    }
+
+    // Schránka: zprávy od správce. Rozesílat smí jen role admin - zpráva
+    // všem uživatelům je něco jiného než rozhodnutí ve frontě.
+    if (request.method === 'GET' && requestUrl.pathname === '/moderation/broadcasts') {
+      const auth = requireUserAuth(userSession);
+      const moderator = await requireModerator(auth.user.userId);
+      assertModeratorRole(moderator, ['admin']);
+      sendJson(response, 200, {
+        items: await listNotificationBroadcasts({
+          limit: Number(requestUrl.searchParams.get('limit')) || 30,
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/moderation/broadcasts') {
+      const auth = requireUserAuth(userSession);
+      const moderator = await requireModerator(auth.user.userId);
+      assertModeratorRole(moderator, ['admin']);
+      const body = await readJsonBody(request);
+      sendJson(response, 201, {
+        broadcast: await broadcastNotification({
+          type: body.type,
+          title: body.title,
+          body: body.body,
+          userIds: Array.isArray(body.userIds) ? body.userIds : null,
+          actorAdminId: moderator.adminId,
+        }),
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/moderation/publishers') {
+      const auth = requireUserAuth(userSession);
+      await requireModerator(auth.user.userId);
+      sendJson(response, 200, {
+        items: await listPublisherReputations({
+          recommendedOnly: requestUrl.searchParams.get('recommended') === '1',
+          limit: Number(requestUrl.searchParams.get('limit')) || undefined,
+        }),
+      });
+      return;
+    }
+
+    if (
+      request.method === 'POST'
+      && requestUrl.pathname.startsWith('/moderation/publishers/')
+      && requestUrl.pathname.endsWith('/verify')
+    ) {
+      const auth = requireUserAuth(userSession);
+      const moderator = await requireModerator(auth.user.userId);
+      // Ověřování publishera bylo dřív jen pro roli admin, takže moderátor
+      // viděl doporučení, ale nemohl ho provést. Tady to smí i moderátor -
+      // je to rozhodnutí o kvalitě příspěvků, tedy přesně jeho agenda.
+      assertModeratorRole(moderator, ['admin', 'moderator']);
+      const targetUserId = decodeURIComponent(
+        requestUrl.pathname.replace('/moderation/publishers/', '').replace('/verify', '')
+      );
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        account: await setUserVerificationStatus({
+          userId: targetUserId,
+          verificationStatus: body.verificationStatus === 'unverified' ? 'unverified' : 'verified',
+          actorAdminId: moderator.adminId,
+        }),
+      });
+      return;
+    }
+
     if (request.method === 'GET' && requestUrl.pathname === '/admin/api/summary') {
       const auth = requireAdminAuth(adminSession);
       assertAdminRole(auth, ['admin', 'editor', 'moderator']);
@@ -1873,6 +2116,11 @@ function requiresUserAuth(method, pathname) {
   }
 
   if (pathname === '/accounts/upsert') {
+    return true;
+  }
+
+  // Moderace běží nad aplikačním tokenem, ne nad admin session.
+  if (pathname.startsWith('/moderation/')) {
     return true;
   }
 

@@ -28,7 +28,7 @@ services:
       SYNC_SERVER_HOST: "0.0.0.0"
       SYNC_SERVER_PORT: "4000"
       SYNC_DATABASE_URL: "postgres://${SYNC_POSTGRES_USER:-climbapp}:${SYNC_POSTGRES_PASSWORD:-climbapp}@postgres:5432/${SYNC_POSTGRES_DB:-climbapp_sync}"
-      SYNC_MIN_APP_VERSION: "${SYNC_MIN_APP_VERSION:-2.5.0}"
+      SYNC_MIN_APP_VERSION: "${SYNC_MIN_APP_VERSION:-2.6.0}"
       SYNC_APP_UPDATE_URL: "${SYNC_APP_UPDATE_URL:-https://play.google.com/store/apps/details?id=app.cragindex.mobile}"
       SYNC_ADMIN_EMAIL: "${SYNC_ADMIN_EMAIL:-admin@local}"
       SYNC_ADMIN_PASSWORD: "${SYNC_ADMIN_PASSWORD:-admin1234}"

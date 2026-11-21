@@ -42,6 +42,25 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2.6.0',
+    date: '2026-11-21',
+    title: 'Schránka zpráv a moderace v mobilu',
+    highlights: [
+      {
+        text: 'Nahoře přibyla schránka. Chodí do ní výsledky review, novinky ve sledovaných oblastech i zprávy od správce — třeba o plánované údržbě.',
+        icon: 'bell',
+      },
+      {
+        text: 'Ve schránce je vidět, když vyjde nová verze aplikace.',
+        icon: 'download',
+      },
+      {
+        text: 'Moderátoři mohou nově rozhodovat přímo z telefonu: návrhy na zveřejnění, reporty cest, zpětná vazba a ověřování publisherů.',
+        icon: 'check',
+      },
+    ],
+  },
+  {
     version: '2.5.1',
     date: '2026-11-21',
     title: 'Session je vidět pořád a barvy sedí',

@@ -472,7 +472,11 @@ export type NotificationType =
   | 'new_report'
   | 'submission_flagged'
   | 'high_priority_report'
-  | 'moderator_digest';
+  | 'moderator_digest'
+  // Zprávy od správce: schránka, ne událost v aplikaci.
+  | 'admin_message'
+  | 'announcement'
+  | 'maintenance';
 
 export interface Notification {
   id: string;

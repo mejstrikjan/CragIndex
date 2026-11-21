@@ -48,7 +48,8 @@ export type IconName =
   | 'download'
   | 'warning'
   | 'image'
-  | 'cloud';
+  | 'cloud'
+  | 'mail';
 
 interface IconProps {
   name: IconName;
@@ -1033,6 +1034,55 @@ function renderGlyph(name: IconName, size: number, color: string) {
       );
 
     // Šipka dolů nad podstavou.
+    // Obálka: rámeček a zavřená chlopeň ze dvou šikmých tahů.
+    case 'mail':
+      return (
+        <>
+          <View
+            style={[
+              styles.absolute,
+              {
+                left: u(2),
+                right: u(2),
+                top: u(5),
+                height: u(14),
+                borderWidth: stroke,
+                borderColor: color,
+                borderRadius: u(2),
+              },
+            ]}
+          />
+          <View
+            style={[
+              styles.absolute,
+              {
+                left: u(3.2),
+                top: u(7.4),
+                width: u(11),
+                height: stroke,
+                backgroundColor: color,
+                borderRadius: stroke,
+                transform: [{ rotate: '34deg' }],
+              },
+            ]}
+          />
+          <View
+            style={[
+              styles.absolute,
+              {
+                right: u(3.2),
+                top: u(7.4),
+                width: u(11),
+                height: stroke,
+                backgroundColor: color,
+                borderRadius: stroke,
+                transform: [{ rotate: '-34deg' }],
+              },
+            ]}
+          />
+        </>
+      );
+
     case 'download':
       return (
         <>

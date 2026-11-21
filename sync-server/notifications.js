@@ -16,7 +16,20 @@ const NOTIFICATION_TYPES = [
   'submission_flagged',
   'high_priority_report',
   'moderator_digest',
+  'admin_message',
+  'announcement',
+  'maintenance',
 ];
+
+/**
+ * Zprávy od správce. Nemají přepínač v nastavení schválně.
+ *
+ * Informace o plánované údržbě nebo o nové verzi je provozní sdělení, ne
+ * marketing - uživatel, který by si ho vypnul, by se pak divil, proč mu
+ * aplikace přestala fungovat. Push se ale pořád řídí `pushEnabled`, takže
+ * kdo nechce vyskakovat upozornění, dostane zprávu jen do schránky.
+ */
+const BROADCAST_NOTIFICATION_TYPES = ['admin_message', 'announcement', 'maintenance'];
 
 /** Typy, které míří na moderátory, ne na běžného uživatele (O12). */
 const MODERATOR_NOTIFICATION_TYPES = [
@@ -190,6 +203,93 @@ async function createNotification({ userId, type, title, body, payload }) {
   }
 
   return notification;
+}
+
+/**
+ * Rozešle zprávu od správce do schránek uživatelů.
+ *
+ * Zakládá řádek per uživatel, ne jeden sdílený záznam. Je to víc dat, ale
+ * uživatel si pak může zprávu označit jako přečtenou nebo archivovat stejně
+ * jako cokoli jiného ve schránce, bez zvláštní větve v kódu.
+ *
+ * `userIds` omezí rozeslání na konkrétní lidi; bez něj jde zpráva všem
+ * aktivním účtům.
+ */
+async function broadcastNotification({ type, title, body, payload, userIds = null, actorAdminId = null }) {
+  if (!BROADCAST_NOTIFICATION_TYPES.includes(type)) {
+    throw new NotificationError(`Neplatný typ zprávy: ${type}`);
+  }
+
+  const normalizedTitle = typeof title === 'string' ? title.trim() : '';
+  if (!normalizedTitle) {
+    throw new NotificationError('Zpráva musí mít předmět.');
+  }
+
+  let recipients = Array.isArray(userIds)
+    ? userIds.map((value) => String(value).trim()).filter(Boolean)
+    : null;
+
+  if (!recipients) {
+    const result = await query(`SELECT user_id FROM app_users WHERE active = TRUE`);
+    recipients = result.rows.map((row) => row.user_id);
+  }
+
+  const created = await createNotificationBatch(
+    recipients.map((userId) => ({
+      userId,
+      type,
+      title: normalizedTitle,
+      body: typeof body === 'string' && body.trim() ? body.trim() : null,
+      payload: payload || null,
+    }))
+  );
+
+  const broadcastId = createId('broadcast');
+  await query(
+    `
+      INSERT INTO notification_broadcasts
+        (id, type, title, body, audience, recipient_count, created_by_admin_id, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+    `,
+    [
+      broadcastId,
+      type,
+      normalizedTitle,
+      typeof body === 'string' && body.trim() ? body.trim() : null,
+      Array.isArray(userIds) ? 'selected' : 'all',
+      created.length,
+      actorAdminId,
+    ]
+  );
+
+  return { id: broadcastId, type, title: normalizedTitle, recipientCount: created.length };
+}
+
+/** Co už se rozeslalo. Chrání před tím, aby správce poslal totéž dvakrát. */
+async function listNotificationBroadcasts({ limit = 30 } = {}) {
+  const normalizedLimit = Math.min(Math.max(Number(limit) || 30, 1), 200);
+  const result = await query(
+    `
+      SELECT b.id, b.type, b.title, b.body, b.audience, b.recipient_count,
+             b.created_at, admin_user.name AS created_by_name
+      FROM notification_broadcasts b
+      LEFT JOIN admin_users admin_user ON admin_user.id = b.created_by_admin_id
+      ORDER BY b.created_at DESC
+      LIMIT $1
+    `,
+    [normalizedLimit]
+  );
+
+  return result.rows.map((row) => ({
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    body: row.body,
+    audience: row.audience,
+    recipientCount: Number(row.recipient_count || 0),
+    createdAt: row.created_at,
+    createdByName: row.created_by_name,
+  }));
 }
 
 async function createNotificationBatch(notifications) {
@@ -563,6 +663,9 @@ function normalizeUserId(value) {
 }
 
 module.exports = {
+  BROADCAST_NOTIFICATION_TYPES,
+  broadcastNotification,
+  listNotificationBroadcasts,
   NotificationError,
   MODERATOR_FREQUENCIES,
   MODERATOR_NOTIFICATION_TYPES,
