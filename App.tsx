@@ -8,6 +8,7 @@ import { Icon } from './src/components/Icon';
 import { SyncAuthProvider, useSyncAuth } from './src/auth/SyncAuthContext';
 import { AppThemeProvider, useAppTheme } from './src/theme';
 import { ToastProvider, useToast } from './src/ui/toast';
+import { AreaModeProvider } from './src/context/AreaModeContext';
 import {
   syncPushNotificationsForCurrentUser,
   unregisterStoredPushNotifications,
@@ -72,11 +73,17 @@ function AppShell() {
       <AppVersionGate>
         <SyncAuthProvider>
           <ToastProvider>
-            <PushNotificationBridge />
-            <SessionGuardBridge />
-            <FeedbackQueueBridge />
-            <ReleaseNotesBridge />
-            <AppNavigator />
+            {/*
+              Režim oblasti obaluje navigaci, protože na něm závisí i podoba
+              dolní lišty - v oblasti je kratší.
+            */}
+            <AreaModeProvider>
+              <PushNotificationBridge />
+              <SessionGuardBridge />
+              <FeedbackQueueBridge />
+              <ReleaseNotesBridge />
+              <AppNavigator />
+            </AreaModeProvider>
           </ToastProvider>
         </SyncAuthProvider>
       </AppVersionGate>

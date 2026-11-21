@@ -57,6 +57,15 @@ export function RouteDetailScreen() {
   const [route, setRoute] = useState<ClimbingRoute | null>(null);
   const [ascents, setAscents] = useState<Ascent[]>([]);
   const [locationBreadcrumb, setLocationBreadcrumb] = useState('');
+  // Cíl pro klepnutí na breadcrumb. Dřív to byl jen text, takže z detailu
+  // cesty nevedla cesta zpátky k jejímu místu - jediná možnost byla projít
+  // navigaci znovu od oblasti.
+  const [locationTarget, setLocationTarget] = useState<{
+    areaId: string;
+    areaName: string;
+    sectorId: string | null;
+    sectorName?: string;
+  } | null>(null);
   const [areaPreviewUri, setAreaPreviewUri] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [publishFeedback, setPublishFeedback] = useState<{
@@ -87,10 +96,14 @@ export function RouteDetailScreen() {
     setRoute(r);
     if (r) {
       const parts: string[] = [];
+      let areaName: string | null = null;
+      let sectorName: string | undefined;
+
       if (r.area_id) {
         const area = await getAreaById(r.area_id);
         if (area) {
           parts.push(area.name);
+          areaName = area.name;
           setAreaPreviewUri(area.preview_uri);
         } else {
           setAreaPreviewUri(null);
@@ -104,9 +117,18 @@ export function RouteDetailScreen() {
       }
       if (r.sector_id) {
         const sector = await getSectorById(r.sector_id);
-        if (sector) parts.push(sector.name);
+        if (sector) {
+          parts.push(sector.name);
+          sectorName = sector.name;
+        }
       }
       setLocationBreadcrumb(parts.join(' > '));
+      // Bez oblasti není kam navigovat - seznam cest stojí na ní.
+      setLocationTarget(
+        r.area_id && areaName
+          ? { areaId: r.area_id, areaName, sectorId: r.sector_id ?? null, sectorName }
+          : null
+      );
     }
   };
 
@@ -413,10 +435,37 @@ export function RouteDetailScreen() {
       {locationBreadcrumb ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Místo</Text>
-          <View style={styles.breadcrumbRow}>
-            <Icon name="pin" size={15} color={colors.primary} />
-            <Text style={styles.breadcrumb}>{locationBreadcrumb}</Text>
-          </View>
+          {locationTarget ? (
+            <TouchableOpacity
+              style={styles.breadcrumbRow}
+              onPress={() =>
+                navigation.navigate('RouteList', {
+                  areaId: locationTarget.areaId,
+                  areaName: locationTarget.areaName,
+                  // Když cesta sektor má, otevře se rovnou on - to je ta
+                  // nejmenší obrazovka, na které cesta leží.
+                  ...(locationTarget.sectorName
+                    ? {
+                        sectorId: locationTarget.sectorId,
+                        sectorName: locationTarget.sectorName,
+                      }
+                    : {}),
+                })
+              }
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`Zobrazit cesty: ${locationBreadcrumb}`}
+            >
+              <Icon name="pin" size={15} color={colors.primary} />
+              <Text style={styles.breadcrumb}>{locationBreadcrumb}</Text>
+              <Icon name="chevron" size={14} color={colors.textMuted} />
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.breadcrumbRow}>
+              <Icon name="pin" size={15} color={colors.primary} />
+              <Text style={styles.breadcrumb}>{locationBreadcrumb}</Text>
+            </View>
+          )}
         </View>
       ) : null}
 

@@ -38,6 +38,26 @@ export interface NearestAreaResult {
 const EARTH_RADIUS_METERS = 6371000;
 
 /**
+ * Je přístup k poloze už povolený?
+ *
+ * Čte oprávnění, ale o nic nežádá, takže se tím nedá vyvolat systémový dialog.
+ * Domovský seznam oblastí to používá k tomu, aby nejbližší oblasti načetl sám,
+ * když povolení dávno je - a jinak jen nabídl tlačítko. Vyskočit dialogem na
+ * polohu hned po prvním spuštění je přesně to, po čem lidi appky odinstalují.
+ */
+export async function hasLocationPermission(): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    return false;
+  }
+  try {
+    const permission = await Location.getForegroundPermissionsAsync();
+    return permission.status === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Najde nejbližší oblasti. Nevyhazuje - chybějící oprávnění ani vypnutá
  * lokace není chyba, uživatel jen vybere oblast ručně.
  */

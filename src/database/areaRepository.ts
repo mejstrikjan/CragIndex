@@ -1,5 +1,26 @@
 import { getDatabase } from './database';
 import { Area } from '../types';
+import { buildRouteInAreaPredicate, ROUTE_ASCENT_STATS_JOIN } from './routeRepository';
+
+// Cesty se k oblasti připojují podmínkou „cesta patří do oblasti" vztaženou
+// k `areas.id` místo parametru - díky tomu vyjdou počty pro všechny oblasti
+// jedním průchodem. COUNT(routes.id) kvůli LEFT JOINu: oblast bez cest má
+// jeden řádek s NULL a COUNT(*) by z ní udělal jedničku.
+const AREA_OVERVIEW_SELECT = `
+  SELECT areas.id, areas.name, areas.type, areas.favorite, areas.preview_uri,
+         areas.latitude, areas.longitude, areas.created_at, areas.updated_at, areas.synced,
+         COUNT(routes.id) AS route_count,
+         COALESCE(SUM(CASE WHEN COALESCE(route_stats.ascent_count, 0) > 0 THEN 1 ELSE 0 END), 0) AS climbed_count,
+         (
+           SELECT COUNT(*)
+             FROM sectors
+            WHERE sectors.area_id = areas.id
+               OR sectors.crag_id IN (SELECT crags.id FROM crags WHERE crags.area_id = areas.id)
+         ) AS sector_count
+    FROM areas
+    LEFT JOIN routes ON ${buildRouteInAreaPredicate('areas.id')}
+    ${ROUTE_ASCENT_STATS_JOIN}
+`;
 
 function generateId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -18,6 +39,49 @@ export async function getAreaById(id: string): Promise<Area | null> {
   const db = await getDatabase();
   const row = await db.getFirstAsync<any>('SELECT * FROM areas WHERE id = ?', [id]);
   return row ? mapRow(row) : null;
+}
+
+/** Oblast s počty pro domovský seznam oblastí a hlavičku rozcestníku. */
+export interface AreaOverviewEntry {
+  area: Area;
+  routeCount: number;
+  climbedCount: number;
+  sectorCount: number;
+}
+
+/**
+ * Přehled všech oblastí s počty cest, vylezených cest a sektorů.
+ *
+ * Počítá se jedním dotazem v databázi - ne dotazem na každou oblast a ne
+ * in-memory nad všemi cestami, jak to dělal MapScreen. Cesty i sektory se
+ * berou tranzitivně (přes skály a sektory), stejně jako v rozcestníku, takže
+ * číslo v seznamu sedí s tím, co uživatel uvidí po rozkliknutí oblasti.
+ */
+export async function getAreaOverviewList(): Promise<AreaOverviewEntry[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<any>(
+    `${AREA_OVERVIEW_SELECT}
+     GROUP BY areas.id
+     ORDER BY areas.favorite DESC, areas.name COLLATE NOCASE ASC`
+  );
+  return rows.map(mapOverviewRow);
+}
+
+/**
+ * Přehled jedné oblasti pro hlavičku rozcestníku.
+ *
+ * Jde přes stejný dotaz jako getAreaOverviewList, aby se počty v hlavičce
+ * nikdy nelišily od počtů v domovském seznamu.
+ */
+export async function getAreaOverview(areaId: string): Promise<AreaOverviewEntry | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<any>(
+    `${AREA_OVERVIEW_SELECT}
+     WHERE areas.id = ?
+     GROUP BY areas.id`,
+    [areaId]
+  );
+  return row ? mapOverviewRow(row) : null;
 }
 
 export async function insertArea(area: {
@@ -107,6 +171,15 @@ function mapRow(row: any): Area {
     created_at: row.created_at,
     updated_at: row.updated_at ?? row.created_at,
     synced: row.synced === 1,
+  };
+}
+
+function mapOverviewRow(row: any): AreaOverviewEntry {
+  return {
+    area: mapRow(row),
+    routeCount: row.route_count ?? 0,
+    climbedCount: row.climbed_count ?? 0,
+    sectorCount: row.sector_count ?? 0,
   };
 }
 

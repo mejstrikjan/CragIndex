@@ -5,13 +5,17 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ActivityIndicator, View, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSyncAuth } from '../auth/SyncAuthContext';
+import { useAreaMode } from '../context/AreaModeContext';
 import { useAppTheme } from '../theme';
 import { elevation } from '../theme/tokens';
 import { TabBarIcon } from '../components/TabBarIcon';
 import { countUnreadModerationNotifications } from '../database/moderationNotificationRepository';
 import { PublicCatalogAreaSummary, PublicRouteBundle } from '../types';
 
-import { HomeScreen } from '../screens/HomeScreen';
+import { AreasScreen } from '../screens/AreasScreen';
+import { RouteCatalogScreen } from '../screens/RouteCatalogScreen';
+import { AreaHubScreen } from '../screens/AreaHubScreen';
+import { RouteListScreen } from '../screens/RouteListScreen';
 import { AddRouteScreen } from '../screens/AddRouteScreen';
 import { RouteDetailScreen } from '../screens/RouteDetailScreen';
 import { MapScreen } from '../screens/MapScreen';
@@ -19,7 +23,6 @@ import { ProfileScreen } from '../screens/ProfileScreen';
 import { LogbookScreen } from '../screens/LogbookScreen';
 import { AddAscentScreen } from '../screens/AddAscentScreen';
 import { AddAreaScreen } from '../screens/AddAreaScreen';
-import { RouteCatalogScreen } from '../screens/RouteCatalogScreen';
 import { CatalogRouteDetailScreen } from '../screens/CatalogRouteDetailScreen';
 import { CatalogAreasScreen } from '../screens/CatalogAreasScreen';
 import { CatalogAreaDetailScreen } from '../screens/CatalogAreaDetailScreen';
@@ -40,13 +43,44 @@ import { FeedbackScreen } from '../screens/FeedbackScreen';
 export type RootStackParamList = {
   Auth: undefined;
   MainTabs: NavigatorScreenParams<TabParamList> | undefined;
-  AddRoute: { routeId?: string; returnToRouteDetail?: boolean } | undefined;
+  AddRoute:
+    | {
+        routeId?: string;
+        returnToRouteDetail?: boolean;
+        /** Předvyplnění lokace, když cesta vzniká z rozcestníku oblasti. */
+        areaId?: string;
+        cragId?: string;
+        sectorId?: string;
+      }
+    | undefined;
   AddArea: { areaId?: string } | undefined;
   RouteDetail: { routeId: string };
+  /**
+   * Seznam cest v oblasti nebo sektoru.
+   *
+   * `sectorName` rozhoduje, jestli jde o sektor: když chybí, je to celá
+   * oblast. `sectorId: null` je bucket „Bez sektoru".
+   */
+  RouteList: {
+    areaId: string;
+    areaName: string;
+    sectorId?: string | null;
+    sectorName?: string;
+    /** Skála sektoru, aby se nová cesta předvyplnila celou hierarchií. */
+    cragId?: string | null;
+  };
   AddAscent: { routeId: string; ascentId?: string };
   CatalogRouteDetail: { bundle: PublicRouteBundle; downloaded: boolean };
   CatalogAreas: { areas: PublicCatalogAreaSummary[]; watchedAreaIds: string[] };
   CatalogAreaDetail: { area: PublicCatalogAreaSummary; watched: boolean };
+  /**
+   * Veřejný katalog napříč oblastmi.
+   *
+   * Přestal být záložkou (byl to vizuální klon seznamu cest), ale zůstává
+   * dosažitelný ze seznamu oblastí - je to jediné místo, kde se dá hledat
+   * ve veřejných cestách i v oblastech, které uživatel ještě nemá u sebe.
+   */
+  RouteCatalog: undefined;
   Notifications: undefined;
   NotificationPreferences: undefined;
   Watchlist: undefined;
@@ -62,11 +96,14 @@ export type RootStackParamList = {
 };
 
 export type TabParamList = {
-  Home: undefined;
+  Areas: undefined;
   Logbook: undefined;
   Map: undefined;
-  Catalog: undefined;
   Profile: undefined;
+  /** Jen v režimu oblasti. */
+  AreaHub: undefined;
+  /** Jen v režimu oblasti - klepnutí režim opustí, obrazovka se nikdy nevykreslí. */
+  LeaveArea: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -75,6 +112,7 @@ const Tab = createBottomTabNavigator<TabParamList>();
 function MainTabs() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const areaMode = useAreaMode();
   const [unreadNotifications, setUnreadNotifications] = useState(0);
 
   const loadNotificationBadge = useCallback(async () => {
@@ -127,11 +165,36 @@ function MainTabs() {
         headerTitleStyle: { fontWeight: '700', fontSize: 17 },
       })}
     >
-      <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Cesty' }} />
-      <Tab.Screen name="Logbook" component={LogbookScreen} options={{ title: 'Deník' }} />
-      <Tab.Screen name="Map" component={MapScreen} options={{ title: 'Mapa', headerShown: false }} />
-      <Tab.Screen name="Catalog" component={RouteCatalogScreen} options={{ title: 'Katalog' }} />
-      <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil' }} />
+      {areaMode.areaId ? (
+        <>
+          <Tab.Screen
+            name="AreaHub"
+            component={AreaHubScreen}
+            options={{ title: areaMode.areaName ?? 'Oblast' }}
+          />
+          <Tab.Screen name="Logbook" component={LogbookScreen} options={{ title: 'Deník' }} />
+          <Tab.Screen
+            name="LeaveArea"
+            component={AreaHubScreen}
+            options={{ title: 'Odejít' }}
+            listeners={{
+              // Není to obrazovka, ale akce. Proto se přechod zruší a jen se
+              // opustí režim - lišta se tím sama vrátí do normální podoby.
+              tabPress: (event) => {
+                event.preventDefault();
+                void areaMode.leaveArea();
+              },
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <Tab.Screen name="Areas" component={AreasScreen} options={{ title: 'Oblasti' }} />
+          <Tab.Screen name="Logbook" component={LogbookScreen} options={{ title: 'Deník' }} />
+          <Tab.Screen name="Map" component={MapScreen} options={{ title: 'Mapa', headerShown: false }} />
+          <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil' }} />
+        </>
+      )}
     </Tab.Navigator>
   );
 }
@@ -175,6 +238,13 @@ export function AppNavigator() {
                 title: route.params?.areaId ? 'Upravit oblast' : 'Nová oblast',
               })}
             />
+            <Stack.Screen
+              name="RouteList"
+              component={RouteListScreen}
+              options={({ route }) => ({
+                title: route.params.sectorName ?? route.params.areaName,
+              })}
+            />
             <Stack.Screen name="RouteDetail" component={RouteDetailScreen} options={{ title: 'Detail cesty' }} />
             <Stack.Screen
               name="AddAscent"
@@ -185,6 +255,11 @@ export function AppNavigator() {
             />
 
             {/* Katalog */}
+            <Stack.Screen
+              name="RouteCatalog"
+              component={RouteCatalogScreen}
+              options={{ title: 'Veřejný katalog' }}
+            />
             <Stack.Screen
               name="CatalogRouteDetail"
               component={CatalogRouteDetailScreen}

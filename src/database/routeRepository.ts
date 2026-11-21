@@ -14,11 +14,14 @@ import {
   RouteNameUniquenessInput,
 } from './routeNameUniqueness';
 
-const ROUTE_STATS_JOIN = `
-  FROM routes
-  LEFT JOIN areas ON areas.id = routes.area_id
-  LEFT JOIN crags ON crags.id = routes.crag_id
-  LEFT JOIN sectors ON sectors.id = routes.sector_id
+/**
+ * Připojení statistiky výstupů k tabulce `routes` pod aliasem `route_stats`.
+ *
+ * Je vytažené zvlášť a exportované, aby si vylezenost braly ze stejného místa
+ * i přehledy v areaRepository a sectorRepository - ty si skládají vlastní FROM
+ * (jiné JOINy na skály a oblasti) a celý ROUTE_STATS_JOIN použít nemůžou.
+ */
+export const ROUTE_ASCENT_STATS_JOIN = `
   LEFT JOIN (
     SELECT route_id, MAX(date) AS last_ascent_date, COUNT(*) AS ascent_count
       FROM ascents
@@ -26,10 +29,63 @@ const ROUTE_STATS_JOIN = `
   ) AS route_stats ON route_stats.route_id = routes.id
 `;
 
+const ROUTE_STATS_JOIN = `
+  FROM routes
+  LEFT JOIN areas ON areas.id = routes.area_id
+  LEFT JOIN crags ON crags.id = routes.crag_id
+  LEFT JOIN sectors ON sectors.id = routes.sector_id
+  ${ROUTE_ASCENT_STATS_JOIN}
+`;
+
 const ROUTE_SELECT = `
   SELECT routes.*, route_stats.last_ascent_date, COALESCE(route_stats.ascent_count, 0) AS ascent_count
   ${ROUTE_STATS_JOIN}
 `;
+
+/**
+ * Podmínka „cesta patří do oblasti" nad tabulkou `routes`.
+ *
+ * Všechny tři větve jsou nutné a NEDAJÍ se zjednodušit na `routes.area_id = ?`:
+ * `routes.area_id`, `routes.crag_id` a `routes.sector_id` jsou tři nezávislé
+ * nullable cizí klíče, nejsou odvozené jeden z druhého a nikde se nehlídá
+ * jejich konzistence. Cesta tak může viset jen na sektoru (bez `area_id`),
+ * jen na skále, nebo mít `area_id` jiné oblasti, než do které patří její
+ * sektor. Do oblasti proto počítáme sjednocení všech tří cest; protože je to
+ * jedna podmínka nad řádkem `routes`, žádná cesta se nezdvojí.
+ *
+ * Vnitřní poddotazy mají vlastní aliasy, aby se nepletly s tabulkami `crags`
+ * a `sectors`, které si volající běžně připojuje ve vnějším dotazu.
+ *
+ * `areaRef` je výraz s id oblasti. Výchozí `?` znamená čtyři poziční parametry
+ * (viz ROUTE_IN_AREA_PREDICATE); přehled všech oblastí sem dává `areas.id`,
+ * aby šel spočítat jedním dotazem bez N+1.
+ */
+export function buildRouteInAreaPredicate(areaRef = '?'): string {
+  return `(
+    routes.area_id = ${areaRef}
+    OR routes.crag_id IN (SELECT area_crags.id FROM crags AS area_crags WHERE area_crags.area_id = ${areaRef})
+    OR routes.sector_id IN (
+         SELECT area_sectors.id
+           FROM sectors AS area_sectors
+          WHERE area_sectors.area_id = ${areaRef}
+             OR area_sectors.crag_id IN (
+                  SELECT sector_crags.id FROM crags AS sector_crags WHERE sector_crags.area_id = ${areaRef}
+                )
+       )
+  )`;
+}
+
+/**
+ * Parametrická podoba podmínky „cesta patří do oblasti" - důvod tří větví je
+ * popsaný u buildRouteInAreaPredicate. Obsahuje ČTYŘI otazníky, parametry
+ * vždy skládej přes routeInAreaParams, ať počet nikde neujede.
+ */
+export const ROUTE_IN_AREA_PREDICATE = buildRouteInAreaPredicate('?');
+
+/** Parametry k ROUTE_IN_AREA_PREDICATE: čtyřikrát totéž id oblasti. */
+export function routeInAreaParams(areaId: string): string[] {
+  return [areaId, areaId, areaId, areaId];
+}
 
 function generateId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -50,6 +106,26 @@ export async function getRouteById(id: string): Promise<ClimbingRoute | null> {
   return row ? mapRow(row) : null;
 }
 
+/**
+ * Lokální cesta podle jejího katalogového ID.
+ *
+ * Katalogové a lokální ID jsou dvě různé věci. Sledované novinky přicházejí
+ * s katalogovým ID, a to se nesmí posílat do detailu vlastní cesty - ten by
+ * nenašel nic.
+ */
+export async function getRouteByCatalogRouteId(
+  catalogRouteId: string
+): Promise<ClimbingRoute | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<any>(
+    `${ROUTE_SELECT}
+     WHERE routes.catalog_route_id = ? OR routes.published_catalog_id = ?
+     LIMIT 1`,
+    [catalogRouteId, catalogRouteId]
+  );
+  return row ? mapRow(row) : null;
+}
+
 export async function searchRoutes(query: string): Promise<ClimbingRoute[]> {
   const db = await getDatabase();
   const like = `%${query}%`;
@@ -67,14 +143,49 @@ export async function searchRoutes(query: string): Promise<ClimbingRoute[]> {
   return rows.map(mapRow);
 }
 
+/**
+ * Omezení seznamu podle místa, kde uživatel je.
+ *
+ * Je oddělené od `FilterState` schválně: oblast a sektor teď určuje navigace
+ * (rozcestník oblasti), ne filtr, který by si uživatel nastavoval. Hlavní
+ * důvod je ale konzistence čísel - `FilterState.areaIds` porovnává jen
+ * `routes.area_id`, zatímco přehledy oblasti počítají cesty tranzitivně přes
+ * skálu i sektor. Bez tohohle by rozcestník hlásil 12 cest a seznam ukázal 11.
+ */
+export interface RouteScope {
+  /** Oblast tranzitivně - viz buildRouteInAreaPredicate. */
+  areaId?: string;
+  /** Konkrétní sektor. */
+  sectorId?: string;
+  /** Jen cesty bez sektoru. Kombinuje se s `areaId` jako bucket „Bez sektoru". */
+  withoutSector?: boolean;
+}
+
 export async function getFilteredRoutes(
   search: string,
   filter: FilterState,
-  sort: SortState
+  sort: SortState,
+  scope?: RouteScope
 ): Promise<ClimbingRoute[]> {
   const db = await getDatabase();
   const conditions: string[] = [];
   const params: any[] = [];
+
+  if (scope?.areaId) {
+    conditions.push(`(${ROUTE_IN_AREA_PREDICATE})`);
+    params.push(...routeInAreaParams(scope.areaId));
+  }
+
+  if (scope?.sectorId) {
+    conditions.push('routes.sector_id = ?');
+    params.push(scope.sectorId);
+  }
+
+  if (scope?.withoutSector) {
+    // Testuje se navázaný sektor, ne jen `routes.sector_id` - odkaz na
+    // neexistující sektor patří do stejného bucketu, stejně jako v přehledu.
+    conditions.push('sectors.id IS NULL');
+  }
 
   if (search.trim()) {
     const like = `%${search.trim()}%`;
@@ -206,6 +317,61 @@ export async function getUnclimbedRoutesInArea(
   );
 
   return { items: rows.map(mapRow), totalCount: countRow?.total ?? 0 };
+}
+
+/**
+ * Všechny cesty oblasti pro rozcestník oblasti.
+ *
+ * Na rozdíl od filtru v seznamu cest (ten se dívá jen na `routes.area_id`)
+ * bere i cesty zavěšené pouze přes skálu nebo sektor - jinak by v rozcestníku
+ * chyběly a počty by neseděly s přehledem sektorů.
+ */
+export async function getRoutesInArea(areaId: string): Promise<ClimbingRoute[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<any>(
+    `${ROUTE_SELECT}
+     WHERE ${ROUTE_IN_AREA_PREDICATE}
+     ORDER BY routes.name COLLATE NOCASE ASC`,
+    routeInAreaParams(areaId)
+  );
+  return rows.map(mapRow);
+}
+
+/**
+ * Cesty jednoho sektoru, po rozkliknutí řádku v rozcestníku.
+ *
+ * Záměrně se neomezuje oblastí: sektor je jednoznačný sám o sobě a `area_id`
+ * cesty s ním nemusí souhlasit.
+ */
+export async function getRoutesInSector(sectorId: string): Promise<ClimbingRoute[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<any>(
+    `${ROUTE_SELECT}
+     WHERE routes.sector_id = ?
+     ORDER BY routes.name COLLATE NOCASE ASC`,
+    [sectorId]
+  );
+  return rows.map(mapRow);
+}
+
+/**
+ * Cesty oblasti, které nejsou v žádném sektoru - obsah bucketu „Bez sektoru".
+ *
+ * Testuje se `sectors.id IS NULL` z JOINu, ne `routes.sector_id IS NULL`:
+ * pokryje to i cestu s odkazem na už neexistující sektor a hlavně to přesně
+ * odpovídá tomu, jak bucket počítá getSectorOverviewForArea, takže počet
+ * v rozcestníku a délka tohoto seznamu se nemůžou rozejít.
+ */
+export async function getRoutesWithoutSectorInArea(areaId: string): Promise<ClimbingRoute[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<any>(
+    `${ROUTE_SELECT}
+     WHERE ${ROUTE_IN_AREA_PREDICATE}
+       AND sectors.id IS NULL
+     ORDER BY routes.name COLLATE NOCASE ASC`,
+    routeInAreaParams(areaId)
+  );
+  return rows.map(mapRow);
 }
 
 /**

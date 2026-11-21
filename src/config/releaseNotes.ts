@@ -42,6 +42,37 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2.5.0',
+    date: '2026-11-21',
+    title: 'Appka se řídí oblastí, ve které jsi',
+    highlights: [
+      {
+        text: 'Úvodní obrazovka jsou oblasti, nejbližší nahoře podle polohy. Klepnutím se appka přepne do té oblasti a zjednoduší se na ni.',
+        icon: 'routes',
+      },
+      {
+        text: 'Každá oblast má rozcestník: sektory s počtem cest a kolik v nich ještě nemáš vylezeno. Na cesty v sektoru vede jedno klepnutí.',
+        icon: 'check',
+      },
+      {
+        text: 'Při vstupu do oblasti se appka jednou zeptá, jestli spustit session. Dřív se spouštěla jen v deníku.',
+        icon: 'history',
+      },
+      {
+        text: 'Nová cesta si oblast a sektor předvyplní podle místa, odkud ji zakládáš. Místo osmi klepnutí čtyři.',
+        icon: 'star',
+      },
+      {
+        text: 'Veřejné cesty z katalogu jsou přímo v seznamu cest oblasti jako přepínač Moje / Veřejné, ne ve vlastní záložce.',
+        icon: 'download',
+      },
+      {
+        text: 'Klepnutí na oblast na mapě vede na její rozcestník, ne na úpravy. Místo v detailu cesty je odkaz na sektor.',
+        icon: 'filter',
+      },
+    ],
+  },
+  {
     version: '2.4.0',
     date: '2026-11-20',
     // Panel se ukazuje jen pro nainstalovanou verzi, a 2.3.0 vlastní novinky

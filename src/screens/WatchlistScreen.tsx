@@ -12,6 +12,7 @@ import { Screen, SectionLabel } from '../components/Screen';
 import { SkeletonRowList } from '../components/Skeleton';
 import { SegmentedControl } from '../components/Chip';
 import { useToast } from '../ui/toast';
+import { getRouteByCatalogRouteId } from '../database/routeRepository';
 import {
   fetchWatchlistItems,
   fetchWatchlistFeed,
@@ -102,11 +103,30 @@ export function WatchlistScreen() {
     [toast]
   );
 
+  /**
+   * Otevření novinky ze sledovaných.
+   *
+   * Feed nese katalogové ID, ne lokální, takže se nejdřív musí dohledat
+   * stažená kopie. Dřív se katalogové ID posílalo přímo do detailu vlastní
+   * cesty, kde se nenašlo nic a obrazovka zůstala prázdná.
+   */
   const handleFeedItemPress = useCallback(
     (feedItem: WatchlistFeedItem) => {
-      navigation.navigate('RouteDetail', { routeId: feedItem.catalogRouteId });
+      void (async () => {
+        const local = await getRouteByCatalogRouteId(feedItem.catalogRouteId);
+        if (local) {
+          navigation.navigate('RouteDetail', { routeId: local.id });
+          return;
+        }
+
+        toast.show({
+          title: 'Cestu nemáte u sebe',
+          message: 'Najdete ji ve veřejném katalogu a odtud se dá stáhnout.',
+        });
+        navigation.navigate('RouteCatalog');
+      })();
     },
-    [navigation]
+    [navigation, toast]
   );
 
   const groupedItems = items.reduce<Record<WatchlistEntityType, WatchlistItem[]>>(

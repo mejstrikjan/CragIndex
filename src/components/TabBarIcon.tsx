@@ -11,11 +11,13 @@ interface TabBarIconProps {
 }
 
 const TAB_ICONS: Record<string, IconName> = {
-  Home: 'routes',
+  Areas: 'pin',
   Logbook: 'logbook',
   Map: 'map',
-  Catalog: 'catalog',
   Profile: 'profile',
+  // Režim oblasti má vlastní, kratší lištu.
+  AreaHub: 'pin',
+  LeaveArea: 'close',
 };
 
 export function TabBarIcon({ name, focused, badge }: TabBarIconProps) {

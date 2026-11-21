@@ -19,13 +19,13 @@ import { radius, spacing, typography } from '../theme/tokens';
 import { formatStoredDate } from '../utils/date';
 import { describeRouteType } from '../utils/routeType';
 import { syncSessionIdleReminder } from '../services/sessionGuardService';
+import { useAreaMode } from '../context/AreaModeContext';
 import {
   describeNearestArea,
   findNearestAreas,
   type NearestArea,
 } from '../services/nearestAreaService';
 import { getAllAreas } from '../database/areaRepository';
-import { clearDismissedSessionAreaContext } from '../database/preferencesRepository';
 import { Chip, ChipRow } from '../components/Chip';
 
 interface AscentWithRoute extends Ascent {
@@ -42,6 +42,7 @@ interface LogbookSection {
 export function LogbookScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const { enterArea } = useAreaMode();
   const [ascents, setAscents] = useState<AscentWithRoute[]>([]);
   const [activeSession, setActiveSession] = useState<SessionSummary | null>(null);
   const [sessionModalVisible, setSessionModalVisible] = useState(false);
@@ -226,6 +227,17 @@ export function LogbookScreen() {
         autoName: trimmedName === suggestedSessionName,
         areaId: sessionAreaId,
       });
+
+      // Session spuštěná s oblastí appku do té oblasti přepne. Bez tohohle by
+      // existovaly dva nesouvisející stavy - „běží session v Hřensku" a
+      // „aplikace je v Hřensku" - a uživatel by po spuštění session v deníku
+      // musel oblast ještě jednou vybírat v seznamu.
+      if (sessionAreaId) {
+        const area = areaOptions.find((item) => item.id === sessionAreaId);
+        if (area) {
+          await enterArea({ id: area.id, name: area.name });
+        }
+      }
     } else if (activeSession) {
       await updateSession(activeSession.id, {
         name: trimmedName,
@@ -233,12 +245,6 @@ export function LogbookScreen() {
         auto_name: trimmedName === activeSession.name ? activeSession.auto_name : false,
         area_id: sessionAreaId,
       });
-
-      // Změna oblasti je nový kontext, takže dřívější zrušení omezení už
-      // neplatí - jinak by se nová oblast na seznam nikdy nenasadila.
-      if ((activeSession.area_id ?? null) !== sessionAreaId) {
-        await clearDismissedSessionAreaContext();
-      }
     }
 
     setSessionModalVisible(false);

@@ -9,7 +9,8 @@ const PUSH_TOKEN_KEY = 'push_token';
 const SYNC_MODE_KEY = 'sync_mode';
 const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 const LOGIN_METHOD_KEY = 'login_method';
-const SESSION_AREA_CONTEXT_DISMISSED_KEY = 'session_area_context_dismissed';
+const AREA_MODE_AREA_KEY = 'area_mode_area_id';
+const AREA_SESSION_PROMPT_KEY = 'area_mode_session_prompt_answered';
 
 export async function getThemePreference(): Promise<ThemePreference> {
   const db = await getDatabase();
@@ -145,34 +146,67 @@ export async function clearLoginMethod(): Promise<void> {
 }
 
 /**
- * ID session, u které uživatel zrušil omezení seznamu na její oblast.
+ * Oblast, ve které uživatel právě je (režim oblasti).
  *
- * Bez tohohle by se kontext po návratu na seznam znovu nasadil a zrušení by
- * vydrželo jen do přepnutí obrazovky. Drží se jen poslední ID - starší session
- * už žádný kontext nenasazují.
+ * Ukládá se do databáze, a ne jen do stavu komponenty, protože pod skalami se
+ * aplikace zavírá a znovu otevírá pořád - a kdo zavřel appku v Hřensku, je po
+ * jejím otevření pořád v Hřensku. Restartem se tedy režim neztrácí.
+ *
+ * Je to schválně oddělené od aktivní session: v oblasti jde být i bez session
+ * („jen se rozhlédnu") a session může přežít odchod z oblasti.
  */
-export async function getDismissedSessionAreaContext(): Promise<string | null> {
+export async function getAreaModeAreaId(): Promise<string | null> {
   const db = await getDatabase();
   const row = await db.getFirstAsync<{ value: string }>(
     'SELECT value FROM app_preferences WHERE key = ?',
-    [SESSION_AREA_CONTEXT_DISMISSED_KEY]
+    [AREA_MODE_AREA_KEY]
   );
   return row?.value?.trim() ? row.value.trim() : null;
 }
 
-export async function saveDismissedSessionAreaContext(sessionId: string): Promise<void> {
+export async function saveAreaModeAreaId(areaId: string): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
     `INSERT INTO app_preferences (key, value)
      VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    [SESSION_AREA_CONTEXT_DISMISSED_KEY, sessionId]
+    [AREA_MODE_AREA_KEY, areaId]
   );
 }
 
-export async function clearDismissedSessionAreaContext(): Promise<void> {
+export async function clearAreaModeAreaId(): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM app_preferences WHERE key = ?', [
-    SESSION_AREA_CONTEXT_DISMISSED_KEY,
-  ]);
+  await db.runAsync('DELETE FROM app_preferences WHERE key = ?', [AREA_MODE_AREA_KEY]);
+}
+
+/**
+ * ID oblasti, u které už uživatel na nabídku session odpověděl.
+ *
+ * Nabídka „Lezeš tady?" se ukazuje jednou při vstupu do oblasti. Bez
+ * zapamatování by vyskočila při každém návratu na rozcestník, což je přesně ta
+ * otravnost, kvůli které lidi takové dialogy nenávidí. Maže se při odchodu
+ * z oblasti, takže příští příchod se zeptá znovu.
+ */
+export async function getAreaSessionPromptAnswered(): Promise<string | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM app_preferences WHERE key = ?',
+    [AREA_SESSION_PROMPT_KEY]
+  );
+  return row?.value?.trim() ? row.value.trim() : null;
+}
+
+export async function saveAreaSessionPromptAnswered(areaId: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO app_preferences (key, value)
+     VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [AREA_SESSION_PROMPT_KEY, areaId]
+  );
+}
+
+export async function clearAreaSessionPromptAnswered(): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM app_preferences WHERE key = ?', [AREA_SESSION_PROMPT_KEY]);
 }

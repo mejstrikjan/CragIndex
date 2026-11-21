@@ -16,6 +16,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Area, ClimbingRoute, ROUTE_TYPE_OPTIONS, RouteType } from '../types';
 import { getAllRoutes } from '../database/routeRepository';
 import { getAllAreas, updateArea } from '../database/areaRepository';
+import { useAreaMode } from '../context/AreaModeContext';
 import { AreaChip } from '../components/AreaChip';
 import { MapyWebView } from '../components/MapyWebView';
 import { BottomSheet } from '../components/BottomSheet';
@@ -54,6 +55,21 @@ export function MapScreen() {
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { enterArea } = useAreaMode();
+
+  /**
+   * Klepnutí na oblast na mapě otevře její rozcestník, ne editační formulář.
+   *
+   * Dřív vedl marker i štítek rovnou na „Upravit oblast", takže jediná věc,
+   * kterou šlo s oblastí na mapě udělat, bylo přejmenovat ji. Úpravy jsou
+   * teď o úroveň hlouběji v rozcestníku, kde je čeká ten, kdo je hledá.
+   */
+  const handleOpenArea = useCallback(
+    async (area: { id: string; name: string }) => {
+      await enterArea({ id: area.id, name: area.name });
+    },
+    [enterArea]
+  );
 
   const [routes, setRoutes] = useState<ClimbingRoute[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
@@ -193,7 +209,12 @@ export function MapScreen() {
             markers={areaMarkers}
             emptyStateTitle="Chybí Mapy.com API klíč"
             emptyStateText="Uložte klíč do .env.local jako EXPO_PUBLIC_MAPY_API_KEY. Klíč nedávejte do repozitáře a v Mapy.com ho omezte na User-Agent a jen na potřebné služby."
-            onMarkerPress={(areaId) => navigation.navigate('AddArea', { areaId })}
+            onMarkerPress={(areaId) => {
+              const area = areas.find((item) => item.id === areaId);
+              if (area) {
+                void handleOpenArea(area);
+              }
+            }}
             onMapError={(message) => Alert.alert('Mapa oblastí', message)}
           />
         ) : null}
@@ -272,7 +293,7 @@ export function MapScreen() {
               <AreaChip
                 area={item}
                 routeCount={routesByAreaId.get(item.id) ?? 0}
-                onPress={() => navigation.navigate('AddArea', { areaId: item.id })}
+                onPress={() => void handleOpenArea(item)}
                 onToggleFavorite={() => handleToggleFavorite(item)}
               />
             )}

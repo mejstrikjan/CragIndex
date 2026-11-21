@@ -54,9 +54,13 @@ export function AddRouteScreen() {
   const [routeStatus, setRouteStatus] = useState<RouteStatus>('');
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
-  const [areaId, setAreaId] = useState<string | null>(null);
-  const [cragId, setCragId] = useState<string | null>(null);
-  const [sectorId, setSectorId] = useState<string | null>(null);
+  // Nová cesta zakládaná z rozcestníku oblasti nebo ze seznamu sektoru si
+  // lokaci předvyplní. Dřív se vybírala vždy ručně třemi vnořenými modaly, i
+  // když aplikace oblast i sektor znala z běžící session - bylo to šest
+  // klepnutí za něco, co se dalo odvodit.
+  const [areaId, setAreaId] = useState<string | null>(route.params?.areaId ?? null);
+  const [cragId, setCragId] = useState<string | null>(route.params?.cragId ?? null);
+  const [sectorId, setSectorId] = useState<string | null>(route.params?.sectorId ?? null);
   const [saving, setSaving] = useState(false);
   // U nové cesty se čeká i na doplnění „Do systému přidal“ z účtu, aby se
   // předvyplnění nepočítalo jako uživatelská změna.
