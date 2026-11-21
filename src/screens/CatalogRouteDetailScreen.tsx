@@ -14,6 +14,7 @@ import {
   withdrawPublicRouteValidation,
 } from '../services/syncService';
 import { refreshSyncSession } from '../database/syncRepository';
+import { getRouteByCatalogRouteId } from '../database/routeRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import {
   PublicRouteBundle,
@@ -200,6 +201,33 @@ export function CatalogRouteDetailScreen() {
       setDownloading(false);
     }
   }, [accountConfigured, bundle, toast]);
+
+  /**
+   * Otevře staženou cestu tam, kde ji uživatel má - v jeho vlastním detailu.
+   *
+   * Na tohle se ptala zpětná vazba: „kde najdu cesty, které budu chtít lézt,
+   * nebo přidat, že jsem je vylezla? To musím vždycky vyhledávat podle jména?"
+   */
+  const handleOpenLocalRoute = useCallback(async () => {
+    setDownloading(true);
+    try {
+      const local = await getRouteByCatalogRouteId(bundle.id);
+      const routeId = local?.id ?? (await downloadPublicRoute(bundle, false)).localRouteId;
+      if (!routeId) {
+        throw new Error('Cestu se nepodařilo najít mezi vašimi cestami.');
+      }
+      navigation.navigate('RouteDetail', { routeId });
+    } catch (error) {
+      toast.show({
+        title: 'Cestu se nepodařilo otevřít',
+        message: String(error),
+        variant: 'error',
+        durationMs: 5200,
+      });
+    } finally {
+      setDownloading(false);
+    }
+  }, [bundle, navigation, toast]);
 
   const handleOpenWorkingCopy = useCallback(async () => {
     setDownloading(true);
@@ -422,21 +450,47 @@ export function CatalogRouteDetailScreen() {
         ) : null}
       </View>
 
+      {/*
+        Dřív tu byla dvě tlačítka, která obě stahovala - „Stáhnout znovu" a
+        „Otevřít pracovní kopii" - a z popisků nešlo poznat, v čem se liší.
+        Zpětná vazba to trefila přesně: „k čemu je tam to tlačítko stáhnout
+        znovu?". Teď má každý stav jednu hlavní akci a je vidět, kam cesta
+        po stažení zmizela.
+      */}
       <View style={styles.actions}>
-        <Button
-          title={downloaded ? 'Stáhnout znovu' : 'Stáhnout do aplikace'}
-          onPress={handleDownload}
-          loading={downloading}
-          disabled={downloading}
-          fullWidth
-        />
-        <Button
-          title="Otevřít pracovní kopii"
-          onPress={handleOpenWorkingCopy}
-          variant="secondary"
-          disabled={downloading}
-          fullWidth
-        />
+        {downloaded ? (
+          <>
+            <Button
+              title="Otevřít u mých cest"
+              onPress={handleOpenLocalRoute}
+              loading={downloading}
+              disabled={downloading}
+              fullWidth
+            />
+            <Button
+              title="Upravit moji kopii"
+              onPress={handleOpenWorkingCopy}
+              variant="secondary"
+              disabled={downloading}
+              fullWidth
+            />
+            <Button
+              title="Aktualizovat z katalogu"
+              onPress={handleDownload}
+              variant="ghost"
+              disabled={downloading}
+              fullWidth
+            />
+          </>
+        ) : (
+          <Button
+            title="Přidat do mých cest"
+            onPress={handleDownload}
+            loading={downloading}
+            disabled={downloading}
+            fullWidth
+          />
+        )}
       </View>
 
       <SectionLabel>Hodnocení cesty</SectionLabel>

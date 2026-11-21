@@ -23,6 +23,7 @@ import {
   updateSyncCursor,
 } from '../database/syncRepository';
 import { normalizeServerUrl } from '../config/sync';
+import { preparePhotoForUpload } from './imageCompression';
 import { appVersionHeaders } from '../config/appVersion';
 import { reportUnsupportedAppVersion } from './appVersionGate';
 import { getAllRoutes, getRouteById, setRoutePublishedState } from '../database/routeRepository';
@@ -886,10 +887,44 @@ async function publishLoadedRouteToCatalog(
     publishSubmissionRevision: null,
   });
 
+  // Fotka cesty se při zveřejnění nahraje do katalogu.
+  //
+  // Dřív se nenahrávala vůbec: autor ji viděl u sebe (lokální soubor), ale
+  // ve veřejné cestě nebyla žádná. Zpětná vazba to popsala jako „obrázky se
+  // v katalogu nezobrazují, ale když si cestu najdu, tak tam jsou".
+  await publishRoutePhotoIfAny(route, publishedItem.id);
+
   return {
     mode: 'published',
     item: publishedItem,
   };
+}
+
+/**
+ * Nahraje lokální fotku cesty k její veřejné verzi.
+ *
+ * Selhání se jen zaloguje. Zveřejnění cesty je ta podstatná operace a
+ * nepovedená fotka ho nesmí shodit - uživatel by jinak musel publikovat
+ * znovu a vznikl by duplicitní návrh.
+ */
+async function publishRoutePhotoIfAny(route: ClimbingRoute, catalogRouteId: string): Promise<void> {
+  const uri = route.photo_uri;
+  // Vzdálená adresa znamená, že fotka na serveru už je.
+  if (!uri || /^https?:\/\//i.test(uri)) {
+    return;
+  }
+
+  try {
+    const existing = await fetchCatalogPhotos('route', catalogRouteId);
+    if (existing.length > 0) {
+      return;
+    }
+
+    const prepared = await preparePhotoForUpload(uri, { originalBytes: 0 });
+    await uploadCatalogPhoto('route', catalogRouteId, prepared);
+  } catch (error) {
+    console.warn('[catalog] fotku cesty se nepodařilo nahrát při zveřejnění', error);
+  }
 }
 
 function keepRemoteUri(value: string | null | undefined): string | null {
