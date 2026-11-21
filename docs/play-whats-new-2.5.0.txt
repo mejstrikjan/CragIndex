@@ -1,0 +1,8 @@
+Appka se teď řídí oblastí, ve které jsi.
+
+• Úvodní obrazovka jsou oblasti, nejbližší nahoře podle polohy
+• Každá oblast má rozcestník se sektory a počtem cest, které v nich ještě nemáš vylezené
+• Při vstupu do oblasti se appka jednou zeptá, jestli spustit session
+• Nová cesta si oblast a sektor předvyplní — místo osmi klepnutí čtyři
+• Veřejné cesty z katalogu jsou přímo v seznamu cest oblasti
+• Klepnutí na oblast na mapě vede na její rozcestník, ne na úpravy
