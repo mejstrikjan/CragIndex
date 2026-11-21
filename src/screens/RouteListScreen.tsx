@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, RefreshControl, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { FlatList } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -17,7 +17,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
-import { elevation, spacing, typography } from '../theme/tokens';
+import { elevation, spacing } from '../theme/tokens';
 import {
   DEFAULT_ROUTE_FILTER,
   DEFAULT_ROUTE_SORT,

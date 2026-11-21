@@ -11,7 +11,6 @@ import {
   fetchPublicCatalogAreas,
   fetchWatchedCatalogAreaIds,
   PublicCatalogFilters,
-  CatalogFetchResult,
 } from './syncService';
 import { getSyncAccount } from '../database/syncRepository';
 import { PublicRouteBundle, PublicCatalogAreaSummary } from '../types';

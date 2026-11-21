@@ -11,7 +11,6 @@ import {
   fetchModerationSubmissions,
   reviewSubmission,
   type ModerationSubmission,
-  type SubmissionStatus,
 } from '../services/moderationService';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';

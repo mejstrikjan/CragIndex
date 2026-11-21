@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
@@ -34,6 +34,7 @@ import { Chip, ChipRow } from '../components/Chip';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { StarRating } from '../components/StarRating';
 import { PhotoGallery } from '../components/PhotoGallery';
+import { RouteHeader } from '../components/RouteHeader';
 import { useToast } from '../ui/toast';
 import {
   buildCatalogVersionActorLabel,
@@ -442,20 +443,21 @@ export function CatalogRouteDetailScreen() {
 
   return (
     <Screen>
-      {heroPhotoUri ? <Image source={{ uri: heroPhotoUri }} style={styles.heroPhoto} /> : null}
-
       <View style={styles.hero}>
-        <View style={styles.heroHeader}>
-          <View style={styles.heroCopy}>
-            <Text style={styles.heroLocation}>{buildSectionLocationLabel(bundle)}</Text>
-            <Text style={styles.heroType}>
-              {bundle.route.type} · {bundle.route.grade_system || 'bez systému'}
-            </Text>
-          </View>
-          <View style={styles.gradeBadge}>
-            <Text style={styles.gradeText}>{bundle.route.grade || '?'}</Text>
-          </View>
-        </View>
+        {/*
+          Stejná hlavička jako u vlastní cesty. Dřív tu název cesty vůbec
+          nebyl - jen lokace a typ - takže dva pohledy na tutéž cestu
+          vypadaly jako dvě různé věci.
+        */}
+        <RouteHeader
+          photoUri={heroPhotoUri}
+          name={bundle.route.name}
+          grade={bundle.route.grade}
+          gradeSystem={bundle.route.grade_system}
+          typeLabel={bundle.route.type}
+          rating={bundle.rating_summary?.average_rating ?? null}
+          locationLabel={buildSectionLocationLabel(bundle)}
+        />
 
         <ChipRow style={styles.heroTags}>
           <Chip label={downloaded ? 'Už v appce' : 'Nové pro vás'} active={!downloaded} />
@@ -746,12 +748,6 @@ export function CatalogRouteDetailScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    heroPhoto: {
-      width: '100%',
-      height: 200,
-      borderRadius: radius.card,
-      backgroundColor: colors.surfaceMuted,
-    },
     hero: {
       backgroundColor: colors.surface,
       borderRadius: radius.card,
@@ -759,36 +755,8 @@ function createStyles(colors: AppColors) {
       borderColor: colors.border,
       padding: spacing.lg,
     },
-    heroHeader: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: spacing.md,
-    },
-    heroCopy: {
-      flex: 1,
-    },
-    heroLocation: {
-      ...typography.rowTitle,
-      color: colors.text,
-    },
-    heroType: {
-      ...typography.caption,
-      color: colors.textMuted,
-      marginTop: 2,
-      textTransform: 'capitalize',
-    },
     heroTags: {
       marginTop: spacing.md,
-    },
-    gradeBadge: {
-      backgroundColor: colors.primary,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: radius.control,
-    },
-    gradeText: {
-      ...typography.cardTitle,
-      color: colors.textOnDark,
     },
     qualitySummary: {
       ...typography.caption,

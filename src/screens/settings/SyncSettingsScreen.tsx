@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { DEFAULT_SYNC_SERVER_URL } from '../../config/sync';
 import { refreshSyncSession, saveSyncServerUrl } from '../../database/syncRepository';
-import { getSyncMode, saveSyncMode, SyncMode } from '../../database/preferencesRepository';
 import {
   addSyncListener,
   initAutoSync,
@@ -15,7 +14,6 @@ import { radius, spacing, typography } from '../../theme/tokens';
 import { Screen, SectionHint, SectionLabel } from '../../components/Screen';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
-import { Icon } from '../../components/Icon';
 import { ListGroup, ListRow } from '../../components/ListRow';
 import {
   formatByteSize,
@@ -277,72 +275,6 @@ export function SyncSettingsScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    options: {
-      gap: spacing.md,
-    },
-    option: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      backgroundColor: colors.surface,
-      borderRadius: radius.card,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: spacing.lg,
-    },
-    optionActive: {
-      borderColor: colors.primary,
-      backgroundColor: colors.primarySoft,
-    },
-    optionCopy: {
-      flex: 1,
-    },
-    optionTitleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    optionLabel: {
-      ...typography.rowTitle,
-      color: colors.text,
-    },
-    optionHint: {
-      ...typography.caption,
-      color: colors.textMuted,
-      marginTop: 2,
-      lineHeight: 18,
-    },
-    recommendedBadge: {
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 2,
-      borderRadius: radius.pill,
-      backgroundColor: colors.primary,
-    },
-    recommendedText: {
-      fontSize: 10,
-      fontWeight: '800',
-      color: colors.textOnDark,
-    },
-    radio: {
-      width: 22,
-      height: 22,
-      borderRadius: 11,
-      borderWidth: 1.5,
-      borderColor: colors.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    radioActive: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
-    },
-    syncButtons: {
-      flexDirection: 'row',
-      gap: spacing.md,
-    },
-    syncButton: {
-      flex: 1,
-    },
     footerButton: {
       flex: 1,
     },

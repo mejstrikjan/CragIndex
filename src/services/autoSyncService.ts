@@ -56,20 +56,7 @@ export async function initAutoSync(): Promise<void> {
   triggerSync();
 }
 
-export async function setSyncModeAndRestart(mode: SyncMode): Promise<void> {
-  syncMode = mode;
 
-  stopAutoSyncInterval();
-
-  if (mode === 'auto') {
-    startAutoSyncInterval();
-    triggerSync();
-  }
-}
-
-export function getCurrentSyncMode(): SyncMode {
-  return syncMode;
-}
 
 export function triggerSync(): void {
   if (syncMode !== 'auto') {
