@@ -53,7 +53,7 @@ export function RouteCard({ route, onPress, onAddAscent, onToggleFavorite }: Pro
           <Icon
             name="star"
             size={16}
-            color={route.favorite ? colors.accent : colors.textMuted}
+            color={route.favorite ? colors.star : colors.textMuted}
           />
         </TouchableOpacity>
       ) : null}

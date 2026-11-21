@@ -42,6 +42,29 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2.5.1',
+    date: '2026-11-21',
+    title: 'Session je vidět pořád a barvy sedí',
+    highlights: [
+      {
+        text: 'Běžící session je vidět v pásu nahoře na všech záložkách, dokud ji neukončíš. Odchod z oblasti ji nevypíná.',
+        icon: 'history',
+      },
+      {
+        text: 'Ukončení session se ptá na potvrzení, aby nešla zavřít omylem uprostřed lezení.',
+        icon: 'check',
+      },
+      {
+        text: 'Sjednocené barvy v celé aplikaci a lepší čitelnost v tmavém režimu.',
+        icon: 'star',
+      },
+      {
+        text: 'Na polohu se appka ptá jen tehdy, když sám klepneš na „Jsem tady“. Ne při spuštění.',
+        icon: 'eye',
+      },
+    ],
+  },
+  {
     version: '2.5.0',
     date: '2026-11-21',
     title: 'Appka se řídí oblastí, ve které jsi',

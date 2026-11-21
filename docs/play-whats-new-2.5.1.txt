@@ -1,0 +1,7 @@
+Drobné vylepšení po zpětné vazbě.
+
+• Běžící session je vidět v pásu nahoře na všech záložkách, dokud ji neukončíš — odchod z oblasti ji nevypíná
+• Ukončení session se ptá na potvrzení, aby nešla zavřít omylem
+• Sjednocené barvy v celé aplikaci a lepší čitelnost v tmavém režimu
+• Na polohu se aplikace ptá jen když sám klepneš na „Jsem tady“, ne při spuštění
+• Upřesněné zásady ochrany osobních údajů

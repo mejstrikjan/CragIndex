@@ -11,7 +11,16 @@ export const lightColors = {
   primary: '#3B7A57',
   primaryDark: '#2D5F43',
   primarySoft: '#E8F5ED',
-  accent: '#E07B39',
+  /**
+   * Hvězdička a hodnocení. Jediná teplá barva, která v rozhraní zůstala -
+   * zlatá hvězda je zažitá a zelená by na tom místě mátla. Všechno ostatní,
+   * co dřív bylo oranžové, se řídí primární zelenou nebo významem akce.
+   */
+  star: '#C8860D',
+  /** Barvy štítků (styl výstupu, stav cesty). Mají dvojníky pro tmavý režim. */
+  labelViolet: '#6D4AAE',
+  labelBlue: '#2F6E8F',
+  labelSlate: '#6B7280',
   success: '#22863A',
   warning: '#CA8A04',
   danger: '#BE3A3A',
@@ -32,7 +41,11 @@ export const darkColors = {
   primary: '#5AA77A',
   primaryDark: '#7AC49A',
   primarySoft: '#2A4538',
-  accent: '#F0935A',
+  // Světlejší varianty, aby na tmavém povrchu zůstal čitelný kontrast.
+  star: '#E8B65A',
+  labelViolet: '#B9A3E8',
+  labelBlue: '#7FC0DD',
+  labelSlate: '#A8B0AE',
   success: '#4ADE80',
   warning: '#FACC15',
   danger: '#F87171',

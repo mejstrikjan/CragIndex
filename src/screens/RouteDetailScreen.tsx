@@ -1181,7 +1181,7 @@ function createStyles(colors: AppColors) {
     marginHorizontal: 16,
     marginTop: 12,
     paddingVertical: 14,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.primary,
     borderRadius: 12,
     alignItems: 'center',
   },
@@ -1207,9 +1207,9 @@ function formatRouteDate(value: string): string {
 function getRouteStatusAccents(colors: AppColors): Record<string, string> {
   return {
     wishlist: colors.warning,
-    project: '#7C5CBF',
+    project: colors.labelViolet,
     sent: colors.success,
-    retired: '#8B9591',
+    retired: colors.labelSlate,
   };
 }
 

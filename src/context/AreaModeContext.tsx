@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
 import { ClimbingSession } from '../types';
 import { getAreaById } from '../database/areaRepository';
 import {
@@ -45,7 +46,8 @@ export interface AreaModeValue {
   /** `false`, dokud se nepřečte uložený stav - jinak by lišta po startu poskočila. */
   isReady: boolean;
   enterArea: (area: { id: string; name: string }) => Promise<void>;
-  leaveArea: () => Promise<void>;
+  /** Vrací `true`, když po odchodu z oblasti session dál běží. */
+  leaveArea: () => Promise<boolean>;
   /** Spustí session v aktuální oblasti a zavře nabídku. */
   startSessionHere: () => Promise<void>;
   /** Zavře nabídku bez spuštění session a už se u téhle oblasti neptá. */
@@ -120,6 +122,22 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refresh]);
 
+  /**
+   * Obnova při návratu aplikace do popředí.
+   *
+   * Session může mezitím zavřít hlídač nečinnosti. Bez tohohle by pás nad
+   * aplikací dál ukazoval session, která už neběží, a tlačítko „Ukončit" by
+   * nemělo co ukončit.
+   */
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void refresh().catch((error) => console.warn('Obnova režimu oblasti selhala', error));
+      }
+    });
+    return () => subscription.remove();
+  }, [refresh]);
+
   const enterArea = useCallback(
     async (area: { id: string; name: string }) => {
       // Příchod do jiné oblasti je nový příchod, takže se nabídka session má
@@ -136,16 +154,23 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
     [promptAnsweredAreaId, refresh]
   );
 
+  /**
+   * Opuštění oblasti. Session se schválně NEUKONČUJE.
+   *
+   * Odchod z oblasti není konec lezení - uživatel může jen přepnout do
+   * zbytku aplikace a vrátit se. Session se ukončuje výhradně tlačítkem
+   * v pásu nad aplikací, a to s potvrzením. Vrací `true`, když session
+   * zůstala běžet, aby o tom obrazovka mohla dát vědět.
+   */
   const leaveArea = useCallback(async () => {
-    // Session se schválně neukončuje. Odchod z oblasti není konec lezení -
-    // uživatel může jen přepnout do zbytku aplikace a vrátit se.
     await clearAreaModeAreaId();
     await clearAreaSessionPromptAnswered();
     setAreaId(null);
     setAreaName(null);
     setPromptAnsweredAreaId(null);
     await refresh();
-  }, [refresh]);
+    return session !== null;
+  }, [refresh, session]);
 
   const startSessionHere = useCallback(async () => {
     if (!areaId) {

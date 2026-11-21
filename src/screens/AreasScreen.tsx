@@ -16,7 +16,6 @@ import { searchRoutes } from '../database/routeRepository';
 import {
   describeNearestArea,
   findNearestAreas,
-  hasLocationPermission,
   type NearestArea,
 } from '../services/nearestAreaService';
 import { useAreaMode } from '../context/AreaModeContext';
@@ -81,15 +80,12 @@ export function AreasScreen() {
   /**
    * Nejbližší oblasti podle GPS.
    *
-   * `silent` se používá při příchodu na obrazovku: když oprávnění není,
-   * neděláme nic a jen necháme stát tlačítko. Žádost o polohu musí vyjít
-   * z klepnutí uživatele, ne ze zobrazení seznamu.
+   * Spouští se výhradně z klepnutí uživatele. Poloha se nečte při startu
+   * aplikace ani při příchodu na obrazovku: systémový dotaz na polohu hned po
+   * spuštění je obtěžující a čtení GPS na pozadí stojí baterii, která je pod
+   * skalami to poslední, co lze obětovat.
    */
-  const locate = useCallback(async (silent: boolean) => {
-    if (silent && !(await hasLocationPermission())) {
-      return;
-    }
-
+  const locate = useCallback(async () => {
     setLocating(true);
     try {
       const result = await findNearestAreas(5);
@@ -116,18 +112,17 @@ export function AreasScreen() {
   useFocusEffect(
     useCallback(() => {
       void loadAreas();
-      void locate(true);
-    }, [loadAreas, locate])
+    }, [loadAreas])
   );
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([loadAreas(), locate(true)]);
+      await loadAreas();
     } finally {
       setRefreshing(false);
     }
-  }, [loadAreas, locate]);
+  }, [loadAreas]);
 
   const handleSearchChange = useCallback(
     (value: string) => {
@@ -259,15 +254,18 @@ export function AreasScreen() {
         ListHeaderComponent={
           <View style={styles.rowWrap}>
             <ListGroup>
-              {nearest.length === 0 ? (
-                <ListRow
-                  icon="target"
-                  title={locating ? 'Hledám polohu...' : 'Jsem tady'}
-                  subtitle={locationHint ?? 'Najde nejbližší oblasti podle polohy'}
-                  onPress={locating ? undefined : () => void locate(false)}
-                  hideChevron
-                />
-              ) : null}
+              <ListRow
+                icon="target"
+                title={locating ? 'Hledám polohu...' : 'Jsem tady'}
+                subtitle={
+                  locationHint ??
+                  (nearest.length > 0
+                    ? 'Hledat nejbližší oblasti znovu'
+                    : 'Najde nejbližší oblasti podle polohy')
+                }
+                onPress={locating ? undefined : () => void locate()}
+                hideChevron
+              />
               <ListRow
                 icon="catalog"
                 title="Veřejný katalog"

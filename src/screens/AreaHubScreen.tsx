@@ -14,7 +14,6 @@ import {
   type SectorOverviewEntry,
 } from '../database/sectorRepository';
 import { getAreaOverview, type AreaOverviewEntry } from '../database/areaRepository';
-import { calculateRunningMinutes, formatRunningTime } from '../utils/sessionTime';
 import { formatRouteCount } from '../utils/plural';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useThemedStyles } from '../theme';
@@ -40,12 +39,11 @@ export function AreaHubScreen() {
   const {
     areaId,
     areaName,
-    session,
+
     sessionInArea,
     sessionPromptVisible,
     startSessionHere,
     skipSessionPrompt,
-    endSession,
     refresh,
   } = useAreaMode();
 
@@ -96,26 +94,6 @@ export function AreaHubScreen() {
     }
   }, [areaName, startSessionHere, toast]);
 
-  const handleEndSession = useCallback(() => {
-    Alert.alert('Ukončit session?', 'Zapsané výstupy zůstanou v deníku.', [
-      { text: 'Zpět', style: 'cancel' },
-      {
-        text: 'Ukončit',
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            try {
-              await endSession();
-              toast.show({ title: 'Session ukončena' });
-            } catch (error) {
-              Alert.alert('Chyba', `Session se nepodařilo ukončit: ${error}`);
-            }
-          })();
-        },
-      },
-    ]);
-  }, [endSession, toast]);
-
   if (!areaId || !areaName) {
     return (
       <Screen>
@@ -128,18 +106,21 @@ export function AreaHubScreen() {
     );
   }
 
-  const runningLabel =
-    sessionInArea && session ? formatRunningTime(calculateRunningMinutes(session.started_at)) : null;
-
   return (
     <View style={styles.container}>
-      <SessionStrip
-        areaName={areaName}
-        runningLabel={runningLabel}
-        ascentCount={sessionInArea && session ? session.ascentCount : 0}
-        onEndSession={sessionInArea ? handleEndSession : undefined}
-        onStartSession={sessionInArea ? undefined : handleStartSession}
-      />
+      {/*
+        Když session v téhle oblasti běží, pás nad aplikací už ji ukazuje
+        i s tlačítkem na ukončení. Tady by to bylo podruhé, a dvě tlačítka
+        „Ukončit" na jedné obrazovce jsou past.
+      */}
+      {sessionInArea ? null : (
+        <SessionStrip
+          areaName={areaName}
+          runningLabel={null}
+          ascentCount={0}
+          onStartSession={handleStartSession}
+        />
+      )}
 
       <Screen onRefresh={handleRefresh} refreshing={refreshing}>
         {overview ? (

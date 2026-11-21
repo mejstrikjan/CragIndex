@@ -164,7 +164,7 @@ function createStyles(colors: AppColors) {
       minWidth: 22,
       height: 22,
       borderRadius: radius.pill,
-      backgroundColor: colors.accent,
+      backgroundColor: colors.danger,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: 6,

@@ -497,7 +497,7 @@ function createStyles(colors: AppColors) {
       width: 8,
       height: 8,
       borderRadius: 4,
-      backgroundColor: colors.accent,
+      backgroundColor: colors.primary,
     },
     cardBody: {
       ...typography.caption,

@@ -332,7 +332,7 @@ function createStyles(colors: AppColors) {
       borderRadius: 16,
       paddingVertical: 15,
       alignItems: 'center',
-      backgroundColor: colors.accent,
+      backgroundColor: colors.primary,
     },
     submitButtonDisabled: {
       opacity: 0.6,

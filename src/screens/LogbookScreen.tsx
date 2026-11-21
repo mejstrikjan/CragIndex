@@ -42,7 +42,7 @@ interface LogbookSection {
 export function LogbookScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  const { enterArea } = useAreaMode();
+  const { enterArea, refresh: refreshAreaMode } = useAreaMode();
   const [ascents, setAscents] = useState<AscentWithRoute[]>([]);
   const [activeSession, setActiveSession] = useState<SessionSummary | null>(null);
   const [sessionModalVisible, setSessionModalVisible] = useState(false);
@@ -138,18 +138,35 @@ export function LogbookScreen() {
     setQuickAddRoutes(buildQuickAddRoutes(routes));
   };
 
+  /** Ukončení session po potvrzení. Nevratná akce uprostřed lezení. */
+  const confirmEndSession = async () => {
+    if (!activeSession) {
+      return;
+    }
+    await endActiveSession();
+    // Připomínka „Lezeš ještě?" se musí zrušit hned, ne až při dalším
+    // probuzení aplikace.
+    await syncSessionIdleReminder();
+    const summary = await getSessionAnalytics(activeSession.id);
+    if (summary) {
+      setEndedSessionSummary(summary);
+      setSessionSummaryVisible(true);
+    }
+    await loadData();
+    // Pás nad aplikací čte stav z kontextu, musí se o konci dozvědět.
+    await refreshAreaMode();
+  };
+
   const handleSessionAction = async () => {
     if (activeSession) {
-      await endActiveSession();
-      // Připomínka „Lezeš ještě?" se musí zrušit hned, ne až při dalším
-      // probuzení aplikace.
-      await syncSessionIdleReminder();
-      const summary = await getSessionAnalytics(activeSession.id);
-      if (summary) {
-        setEndedSessionSummary(summary);
-        setSessionSummaryVisible(true);
-      }
-      await loadData();
+      Alert.alert(
+        'Ukončit session?',
+        'Zapsané výstupy zůstanou v deníku. Novou session můžete kdykoli spustit znovu.',
+        [
+          { text: 'Zpět', style: 'cancel' },
+          { text: 'Ukončit', style: 'destructive', onPress: () => void confirmEndSession() },
+        ]
+      );
       return;
     }
     const suggestedName = getSuggestedSessionName();
@@ -166,9 +183,9 @@ export function LogbookScreen() {
         .sort((a, b) => a.name.localeCompare(b.name, 'cs'))
     );
     setSessionModalVisible(true);
-    // Nabídku „jsem tady" spustíme hned - uživatel pod skalami tak většinou
-    // jen potvrdí, co mu appka nabídne.
-    void handleLocateAreas();
+    // Poloha se nečte sama. Nabídka nejbližších oblastí se spustí až
+    // tlačítkem „Jsem tady" v panelu - systémový dotaz na polohu nemá
+    // vyskočit jen proto, že uživatel otevřel formulář.
   };
 
   const openEditSessionModal = async () => {
@@ -373,7 +390,7 @@ export function LogbookScreen() {
                     >
                       <View style={styles.quickAddCardHeader}>
                         {route.favorite ? (
-                          <Icon name="star" size={12} color={colors.accent} />
+                          <Icon name="star" size={12} color={colors.star} />
                         ) : null}
                         <Text style={styles.quickAddCardName} numberOfLines={1}>
                           {route.name}
@@ -689,7 +706,7 @@ function createStyles(colors: AppColors) {
     backgroundColor: colors.primary,
   },
   sessionButtonEnd: {
-    backgroundColor: colors.accent,
+    backgroundColor: colors.danger,
   },
   sessionButtonText: {
     ...typography.caption,

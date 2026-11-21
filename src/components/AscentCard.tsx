@@ -90,11 +90,11 @@ export function AscentCard({ ascent, routeName, routeGrade, onPress, onDelete }:
 
 function getStyleLabels(colors: AppColors): Record<string, { label: string; icon: IconName; color: string }> {
   return {
-    onsight: { label: 'On-sight', icon: 'eye', color: '#7C5CBF' },
-    flash: { label: 'Flash', icon: 'flash', color: colors.accent },
+    onsight: { label: 'On-sight', icon: 'eye', color: colors.labelViolet },
+    flash: { label: 'Flash', icon: 'flash', color: colors.star },
     redpoint: { label: 'Redpoint', icon: 'dot', color: colors.danger },
-    toprope: { label: 'Top rope', icon: 'link', color: '#3B82A0' },
-    project: { label: 'Projekt', icon: 'target', color: '#6366F1' },
+    toprope: { label: 'Top rope', icon: 'link', color: colors.labelBlue },
+    project: { label: 'Projekt', icon: 'target', color: colors.warning },
   };
 }
 
@@ -103,7 +103,7 @@ function getCategoryLabels(colors: AppColors): Record<string, { label: string; c
     training: { label: 'Trénink', color: colors.surfaceMuted },
     trip: { label: 'Výjezd', color: colors.primarySoft },
     milestone: { label: 'Milník', color: colors.warning },
-    competition: { label: 'Závody', color: colors.accent },
+    competition: { label: 'Závody', color: colors.labelBlue },
   };
 }
 

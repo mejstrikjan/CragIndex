@@ -55,7 +55,7 @@ export function MapScreen() {
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { enterArea } = useAreaMode();
+  const { enterArea, session } = useAreaMode();
 
   /**
    * Klepnutí na oblast na mapě otevře její rozcestník, ne editační formulář.
@@ -220,7 +220,15 @@ export function MapScreen() {
         ) : null}
       </View>
 
-      <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
+      <View
+        style={[
+          styles.topBar,
+          // Mapa je pod stavovým řádkem schválně, ale když nad ní stojí pás
+          // session, horní zóna už je vybraná a přičíst ji znovu by kartu
+          // odsunulo doprostřed obrazovky.
+          { paddingTop: (session ? 0 : insets.top) + spacing.sm },
+        ]}
+      >
         <View style={styles.topBarCard}>
           <View style={styles.topBarCopy}>
             <Text style={styles.topBarTitle}>Lezecké oblasti</Text>

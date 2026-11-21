@@ -49,7 +49,7 @@ export function TabBarIcon({ name, focused, badge }: TabBarIconProps) {
         />
       </Animated.View>
       {badge && badge > 0 ? (
-        <View style={[styles.badge, { backgroundColor: colors.accent }]}>
+        <View style={[styles.badge, { backgroundColor: colors.danger }]}>
           <Text style={styles.badgeText}>{badge > 99 ? '99+' : badge}</Text>
         </View>
       ) : null}

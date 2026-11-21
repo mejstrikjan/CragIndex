@@ -133,7 +133,7 @@ export function StatsScreen() {
           { label: 'Celkem', value: routeStats.total },
           { label: 'Zveřejněno', value: routeStats.published, color: colors.primaryDark },
           { label: 'Synchronizováno', value: routeStats.synced, color: colors.primaryDark },
-          { label: 'Nesynchronizováno', value: routeStats.unsynced, color: colors.accent },
+          { label: 'Nesynchronizováno', value: routeStats.unsynced, color: colors.warning },
         ]}
       />
 

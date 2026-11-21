@@ -76,7 +76,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const variant = toast?.variant ?? 'info';
   const accentColor =
-    variant === 'success' ? colors.success : variant === 'error' ? colors.danger : colors.accent;
+    variant === 'success' ? colors.success : variant === 'error' ? colors.danger : colors.primary;
   const surface = isDark ? colors.surfaceDark : colors.surface;
 
   return (

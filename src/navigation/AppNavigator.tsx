@@ -9,6 +9,8 @@ import { useAreaMode } from '../context/AreaModeContext';
 import { useAppTheme } from '../theme';
 import { elevation } from '../theme/tokens';
 import { TabBarIcon } from '../components/TabBarIcon';
+import { GlobalSessionBar } from '../components/GlobalSessionBar';
+import { useToast } from '../ui/toast';
 import { countUnreadModerationNotifications } from '../database/moderationNotificationRepository';
 import { PublicCatalogAreaSummary, PublicRouteBundle } from '../types';
 
@@ -113,6 +115,7 @@ function MainTabs() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
   const areaMode = useAreaMode();
+  const toast = useToast();
   const [unreadNotifications, setUnreadNotifications] = useState(0);
 
   const loadNotificationBadge = useCallback(async () => {
@@ -135,8 +138,14 @@ function MainTabs() {
   const tabBarHeight = 60 + bottomPadding;
 
   return (
-    <Tab.Navigator
-      screenOptions={({ route }) => ({
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      {/*
+        Pás stojí nad záložkovou navigací, takže je vidět na všech záložkách
+        včetně Deníku, Mapy i Profilu a nezmizí odchodem z oblasti.
+      */}
+      <GlobalSessionBar />
+      <Tab.Navigator
+        screenOptions={({ route }) => ({
         tabBarIcon: ({ focused }) => (
           <TabBarIcon
             name={route.name}
@@ -163,6 +172,8 @@ function MainTabs() {
         headerStyle: { backgroundColor: colors.surfaceDark },
         headerTintColor: colors.textOnDark,
         headerTitleStyle: { fontWeight: '700', fontSize: 17 },
+        // Horní bezpečnou zónu si bere pás session, hlavička ji nesmí přidat znovu.
+        headerStatusBarHeight: areaMode.session ? 0 : undefined,
       })}
     >
       {areaMode.areaId ? (
@@ -176,13 +187,26 @@ function MainTabs() {
           <Tab.Screen
             name="LeaveArea"
             component={AreaHubScreen}
-            options={{ title: 'Odejít' }}
+            options={{ title: 'Opustit' }}
             listeners={{
               // Není to obrazovka, ale akce. Proto se přechod zruší a jen se
               // opustí režim - lišta se tím sama vrátí do normální podoby.
+              //
+              // Opuštění oblasti NEUKONČUJE session. Běží dál a je vidět
+              // v pásu nad aplikací; ukončuje se jen tlačítkem v něm, a to
+              // s potvrzením. Kdyby odchod z oblasti session zavíral, přišel
+              // by uživatel o rozepsané lezení jedním klepnutím vedle.
               tabPress: (event) => {
                 event.preventDefault();
-                void areaMode.leaveArea();
+                void (async () => {
+                  const sessionStillRunning = await areaMode.leaveArea();
+                  if (sessionStillRunning) {
+                    toast.show({
+                      title: 'Odešel jsi z oblasti',
+                      message: 'Session běží dál, ukončíš ji v pásu nahoře.',
+                    });
+                  }
+                })();
               },
             }}
           />
@@ -195,7 +219,8 @@ function MainTabs() {
           <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil' }} />
         </>
       )}
-    </Tab.Navigator>
+      </Tab.Navigator>
+    </View>
   );
 }
 

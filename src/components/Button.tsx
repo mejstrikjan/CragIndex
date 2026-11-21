@@ -130,8 +130,8 @@ function createStyles(colors: AppColors) {
     },
 
     accentButton: {
-      backgroundColor: colors.accent,
-      shadowColor: colors.accent,
+      backgroundColor: colors.primary,
+      shadowColor: colors.primary,
       shadowOffset: { width: 0, height: 3 },
       shadowOpacity: 0.25,
       shadowRadius: 6,

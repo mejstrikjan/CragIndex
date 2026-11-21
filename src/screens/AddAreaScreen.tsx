@@ -273,8 +273,8 @@ function createStyles(colors: AppColors) {
     marginBottom: 6,
   },
   favoriteToggleActive: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   favoriteToggleText: {
     fontSize: 13,

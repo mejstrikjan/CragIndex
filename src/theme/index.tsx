@@ -61,7 +61,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       card: colors.surfaceDark,
       text: colors.text,
       border: colors.border,
-      notification: colors.accent,
+      notification: colors.danger,
     },
   }), [colors, isDark]);
 

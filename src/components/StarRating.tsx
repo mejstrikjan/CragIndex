@@ -13,7 +13,7 @@ interface Props {
 
 export function StarRating({ rating, onRate, size = 28, readonly = false, label = 'Hodnocení' }: Props) {
   const { colors } = useAppTheme();
-  const activeColor = colors.accent;
+  const activeColor = colors.star;
   const inactiveColor = colors.border;
 
   // Jen pro čtení je hodnocení jediná informace, ne pět tlačítek: čtečka ho

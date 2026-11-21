@@ -42,8 +42,32 @@
             (např. stažení do zařízení, komentáře, reporty, hodnocení).
           </li>
           <li>
+            <strong>Poloha</strong>: aplikace může na vyžádání zjistit vaši přesnou polohu, aby nabídla nejbližší lezecké oblasti
+            nebo předvyplnila souřadnice zakládané cesty či oblasti. Vaše poloha se <strong>neukládá ani neodesílá</strong> –
+            použije se jen v daný okamžik v zařízení. Souřadnice, které sami uložíte k cestě nebo oblasti, jsou běžný obsah
+            aplikace: ukládají se, synchronizují a při zveřejnění do katalogu se stanou veřejnými.
+          </li>
+          <li>
+            <strong>Fotografie</strong>: fotky cest a oblastí, které sami vyberete z galerie. Ukládají se v zařízení, při zapnuté
+            synchronizaci i na serveru, a při zveřejnění cesty se stanou veřejnými.
+          </li>
+          <li>
             <strong>Technická data</strong>: přihlašovací tokeny (pro udržení session), nastavení aplikace, a případně token pro push
-            notifikace (pokud jsou zapnuté).
+            notifikace včetně označení platformy (pokud jsou zapnuté).
+          </li>
+        </ul>
+
+        <h2>Oprávnění aplikace</h2>
+        <ul>
+          <li>
+            <strong>Poloha (pouze při používání aplikace)</strong> – nabídka nejbližších oblastí a předvyplnění souřadnic.
+            Aplikace nepoužívá polohu na pozadí. Oprávnění je dobrovolné; bez něj lze oblast vybrat ručně ze seznamu.
+          </li>
+          <li>
+            <strong>Fotografie</strong> – výběr fotek cest a oblastí z galerie.
+          </li>
+          <li>
+            <strong>Notifikace</strong> – upozornění na změny ve sledovaných oblastech a cestách a připomínka běžící session.
           </li>
         </ul>
 
@@ -63,10 +87,25 @@
 
         <h2>Sdílení dat</h2>
         <p>
-          Data neposkytujeme třetím stranám pro marketing.
-          Pro účely provozu sync služby jsou data ukládána a zpracovávána u poskytovatele hostingu
-          <strong>Railway</strong> (railway.com) jako zpracovatele.
+          Data neposkytujeme třetím stranám pro marketing ani je neprodáváme. Pro provoz služby využíváme tyto zpracovatele
+          a služby třetích stran:
         </p>
+        <ul>
+          <li>
+            <strong>Railway</strong> (railway.com) – hosting serveru a databáze, tedy úložiště synchronizovaných dat.
+          </li>
+          <li>
+            <strong>Expo</strong> (expo.dev) a <strong>Google Firebase Cloud Messaging</strong> – doručování push notifikací.
+            Pokud notifikace zapnete, předává se těmto službám token zařízení a obsah upozornění.
+          </li>
+          <li>
+            <strong>Mapy.com</strong> (Seznam.cz) – mapové podklady. Mapa se načítá přímo ze serverů Mapy.com, kterým se při
+            tom zpřístupní IP adresa zařízení a zobrazovaný výřez mapy.
+          </li>
+          <li>
+            <strong>Google Play</strong> – distribuce aplikace. Google zpracovává údaje o instalaci podle vlastních zásad.
+          </li>
+        </ul>
 
         <h2>Zabezpečení</h2>
         <ul>
@@ -77,7 +116,12 @@
 
         <h2>SDK / analytika / crash reporting</h2>
         <p>
-          Nepoužíváme žádné externí analytické nástroje ani crash reporting (např. Firebase Analytics/Crashlytics, Sentry).
+          <strong>Nepoužíváme žádné analytické nástroje ani crash reporting</strong> (např. Firebase Analytics, Crashlytics,
+          Sentry) a nesledujeme chování uživatelů v aplikaci pro reklamní ani statistické účely.
+        </p>
+        <p>
+          Aplikace obsahuje knihovnu <strong>Google Firebase Cloud Messaging</strong>, a to výhradně kvůli doručování push
+          notifikací. Žádnou další součást Firebase nevyužíváme.
         </p>
 
         <h2>Doba uchování</h2>
@@ -89,9 +133,8 @@
         </p>
 
         <h2>Jak požádat o smazání účtu a dat</h2>
-        <p>
-          Sync účet a serverová data můžete odstranit:
-          <ul>
+        <p>Sync účet a serverová data můžete odstranit:</p>
+        <ul>
             <li>
               přes veřejnou stránku <a href="/delete-account">Odstranit účet</a> (vyžaduje přihlášení k danému sync účtu)
             </li>
@@ -99,15 +142,14 @@
               nebo e‑mailem na <a href="mailto:honzikmejstrik@gmail.com">honzikmejstrik@gmail.com</a>
               (uveďte e‑mail sync účtu a text „Smazat účet a data“)
             </li>
-          </ul>
-        </p>
+        </ul>
 
         <h2>Změny těchto zásad</h2>
         <p>
           Tyto zásady můžeme aktualizovat. Datum poslední aktualizace je uvedené níže.
         </p>
 
-        <p class="meta">Poslední aktualizace: 2026-04-24</p>
+        <p class="meta">Poslední aktualizace: 2026-11-21</p>
       </main>
     </div>
   </body>

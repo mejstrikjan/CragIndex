@@ -99,7 +99,7 @@ function createStyles(colors: AppColors) {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.star,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -134,8 +134,8 @@ function createStyles(colors: AppColors) {
     borderColor: colors.border,
   },
   favoriteButtonActive: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
+    backgroundColor: colors.star,
+    borderColor: colors.star,
   },
   favoriteButtonText: {
     fontSize: 11,
