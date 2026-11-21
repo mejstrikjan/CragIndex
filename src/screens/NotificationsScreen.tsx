@@ -13,6 +13,7 @@ import { Icon } from '../components/Icon';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { Screen, SectionHint, SectionLabel } from '../components/Screen';
 import { SkeletonRowList } from '../components/Skeleton';
+import { useModerator } from '../context/ModeratorContext';
 import { UpdateAvailableBanner } from '../components/UpdateAvailableBanner';
 import { useToast } from '../ui/toast';
 import {
@@ -71,6 +72,10 @@ export function NotificationsScreen() {
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
 
+  // Moderátorovi chodí do téže schránky upozornění na nové návrhy a reporty.
+  // Server je umí oddělit, dosud se o to klient neprosil.
+  const [audience, setAudience] = useState<'all' | 'user' | 'moderator'>('all');
+  const { isModerator } = useModerator();
   const [typeSheetVisible, setTypeSheetVisible] = useState(false);
   const [actionTarget, setActionTarget] = useState<Notification | null>(null);
 
@@ -83,6 +88,7 @@ export function NotificationsScreen() {
           status,
           type: typeFilter,
           queryText: appliedSearch,
+          audience,
         }),
         fetchUnreadCount(),
       ]);
@@ -90,7 +96,7 @@ export function NotificationsScreen() {
       setUnreadCount(count);
       return page.items;
     },
-    [appliedSearch, status, typeFilter]
+    [appliedSearch, audience, status, typeFilter]
   );
 
   const loadNotifications = useCallback(async () => {
@@ -283,6 +289,21 @@ export function NotificationsScreen() {
             />
           ))}
         </ChipRow>
+        {isModerator ? (
+          <ChipRow>
+            <Chip label="Vše" active={audience === 'all'} onPress={() => setAudience('all')} />
+            <Chip
+              label="Moje"
+              active={audience === 'user'}
+              onPress={() => setAudience('user')}
+            />
+            <Chip
+              label="Moderace"
+              active={audience === 'moderator'}
+              onPress={() => setAudience('moderator')}
+            />
+          </ChipRow>
+        ) : null}
         <ChipRow>
           <Chip
             label={typeFilter ? NOTIFICATION_TYPE_LABELS[typeFilter] : 'Všechny typy'}
