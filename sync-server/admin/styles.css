@@ -732,3 +732,57 @@ textarea {
     text-align: center;
   }
 }
+
+/* --- Review fronta: návrh vs. výsledek vedle sebe --- */
+/*
+ * Moderátor dřív scrolloval mezi tím, co uživatel navrhuje, a tím, co
+ * z toho po schválení bude. Na širokém displeji to patří vedle sebe.
+ */
+.review-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .review-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Historie se rozbalí, jen když ji moderátor potřebuje. */
+.review-history {
+  border: 1px solid var(--border, #d4cfc5);
+  border-radius: 12px;
+  padding: 8px 14px;
+}
+
+.review-history > summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 6px 0;
+}
+
+.review-history[open] > summary {
+  margin-bottom: 8px;
+}
+
+/* --- Stránkování tabulek --- */
+.table-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px 0;
+}
+
+.table-pager-info {
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+.table-pager-buttons {
+  display: flex;
+  gap: 8px;
+}

@@ -56,6 +56,7 @@ export const state = {
   accountQuery: '',
   catalogQuery: '',
   catalogQualityFilter: 'all',
+  catalogPage: 0,
   catalogRouteReportQuery: '',
   catalogRouteReportStatusFilter: 'open',
   feedbackItems: [],

@@ -109,7 +109,14 @@ document.addEventListener('DOMContentLoaded', () => {
   clearCatalogRouteReportSelection();
   clearFeedbackSelection();
   clearPendingSubmissionSelection();
+  applyLocationState();
   hydrateSession();
+
+  // Tlačítko zpět v prohlížeči vrací o krok v administraci, ne pryč z ní.
+  window.addEventListener('hashchange', () => {
+    applyLocationState();
+    restoreSelectionAfterRefresh();
+  });
 });
 
 function cacheElements() {
@@ -146,6 +153,10 @@ function cacheElements() {
   elements.catalogSearch = document.getElementById('catalog-search');
   elements.catalogQualityFilter = document.getElementById('catalog-quality-filter');
   elements.catalogTableBody = document.getElementById('catalog-table-body');
+  elements.catalogPager = document.getElementById('catalog-pager');
+  elements.catalogPagerInfo = document.getElementById('catalog-pager-info');
+  elements.catalogPagerPrev = document.getElementById('catalog-pager-prev');
+  elements.catalogPagerNext = document.getElementById('catalog-pager-next');
   elements.catalogNewButton = document.getElementById('catalog-new-button');
   elements.catalogEditorTitle = document.getElementById('catalog-editor-title');
   elements.catalogForm = document.getElementById('catalog-form');
@@ -400,10 +411,12 @@ function bindEvents() {
   elements.catalogHistoryBaseId.addEventListener('change', () => handleCatalogHistoryBaseChange());
   elements.catalogSearch.addEventListener('input', (event) => {
     state.catalogQuery = event.target.value;
+    state.catalogPage = 0;
     renderCatalogTable();
   });
   elements.catalogQualityFilter.addEventListener('change', (event) => {
     state.catalogQualityFilter = event.target.value || 'all';
+    state.catalogPage = 0;
     renderCatalogTable();
   });
   elements.catalogRouteReportSearch.addEventListener('input', (event) => {
@@ -472,6 +485,15 @@ function bindEvents() {
   elements.tabButtons.forEach((button) => {
     button.addEventListener('click', () => switchTab(button.dataset.tab));
   });
+  elements.catalogPagerPrev.addEventListener('click', () => {
+    state.catalogPage = Math.max(0, state.catalogPage - 1);
+    renderCatalogTable();
+  });
+  elements.catalogPagerNext.addEventListener('click', () => {
+    state.catalogPage += 1;
+    renderCatalogTable();
+  });
+
   elements.catalogTableBody.addEventListener('click', (event) => {
     const button = event.target.closest('[data-catalog-id]');
     if (!button) {
@@ -707,6 +729,8 @@ export async function refreshAll() {
 }
 
 function restoreSelectionAfterRefresh() {
+  // Adresa se po obnove dat srovná s tím, co je opravdu vybrané.
+  setTimeout(writeLocationState, 0);
   if (state.selectedCatalogId) {
     const item = state.catalogItems.find((entry) => entry.id === state.selectedCatalogId);
     if (item) {
@@ -791,6 +815,35 @@ function renderSummary() {
   elements.summaryAdminUsers.textContent = String(summary.adminUserCount || 0);
 }
 
+/**
+ * Nastaví záložku a výběr podle adresy.
+ *
+ * Výběr se jen zapíše do stavu; vybrat ho umí `restoreSelectionAfterRefresh`,
+ * který běží po načtení dat - v tu chvíli teprve existuje seznam, ve kterém
+ * se dá záznam najít.
+ */
+export function applyLocationState() {
+  const target = readLocationState();
+  if (!target?.tab) {
+    return;
+  }
+
+  switchTab(target.tab);
+  if (!target.id) {
+    return;
+  }
+
+  switch (target.tab) {
+    case 'catalog': state.selectedCatalogId = target.id; break;
+    case 'pending-submissions': state.selectedPendingSubmissionId = target.id; break;
+    case 'catalog-route-reports': state.selectedCatalogRouteReportId = target.id; break;
+    case 'feedback': state.selectedFeedbackId = target.id; break;
+    case 'accounts': state.selectedAccountId = target.id; break;
+    case 'admin-users': state.selectedAdminUserId = target.id; break;
+    default: break;
+  }
+}
+
 export function switchTab(tabName) {
   const visibleTabs = getVisibleTabNames();
   const nextTab = visibleTabs.includes(tabName) ? tabName : visibleTabs[0] || 'catalog';
@@ -805,6 +858,58 @@ export function switchTab(tabName) {
   Object.entries(elements.tabPanels).forEach(([key, panel]) => {
     panel.classList.toggle('is-active', key === nextTab);
   });
+  applySummaryVisibility(nextTab);
+  writeLocationState();
+}
+
+/**
+ * Souhrnné karty patřící k aktivní záložce.
+ *
+ * Karta bez `data-summary-tabs` je společná a zůstává vidět vždycky.
+ */
+function applySummaryVisibility(tabName) {
+  document.querySelectorAll('[data-summary-tabs]').forEach((card) => {
+    const tabs = (card.dataset.summaryTabs || '').split(',').map((value) => value.trim());
+    card.hidden = tabs.length > 0 && !tabs.includes(tabName);
+  });
+}
+
+/**
+ * Stav v adrese: záložka a vybraný záznam.
+ *
+ * Bez toho nešlo poslat kolegovi odkaz na konkrétní návrh a tlačítko zpět
+ * v prohlížeči zavřelo celou administraci místo návratu o krok.
+ */
+export function writeLocationState() {
+  const selected = selectedIdForTab(state.activeTab);
+  const next = selected
+    ? `#${state.activeTab}/${encodeURIComponent(selected)}`
+    : `#${state.activeTab}`;
+  if (window.location.hash !== next) {
+    window.history.replaceState(null, '', next);
+  }
+}
+
+function selectedIdForTab(tabName) {
+  switch (tabName) {
+    case 'catalog': return state.selectedCatalogId;
+    case 'pending-submissions': return state.selectedPendingSubmissionId;
+    case 'catalog-route-reports': return state.selectedCatalogRouteReportId;
+    case 'feedback': return state.selectedFeedbackId;
+    case 'accounts': return state.selectedAccountId;
+    case 'admin-users': return state.selectedAdminUserId;
+    default: return null;
+  }
+}
+
+/** Přečte záložku a vybraný záznam z adresy. Vrací `null`, když tam nic není. */
+export function readLocationState() {
+  const raw = (window.location.hash || '').replace(/^#/, '');
+  if (!raw) {
+    return null;
+  }
+  const [tab, id] = raw.split('/');
+  return { tab, id: id ? decodeURIComponent(id) : null };
 }
 
 function showLoggedOutState() {

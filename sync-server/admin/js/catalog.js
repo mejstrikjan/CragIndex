@@ -1,6 +1,7 @@
 import {
   refreshAll,
   switchTab,
+  writeLocationState,
 } from '../app.js';
 import {
   emptyStateRow,
@@ -40,7 +41,24 @@ export function renderCatalogTable() {
     return;
   }
 
-  const groups = groupCatalogItemsByArea(items);
+  // Stránkuje se po oblastech, ne po řádcích - rozpůlená oblast by se
+  // četla hůř než o stránku víc.
+  const AREAS_PER_PAGE = 15;
+  const allGroups = groupCatalogItemsByArea(items);
+  const pageCount = Math.max(1, Math.ceil(allGroups.length / AREAS_PER_PAGE));
+  const page = Math.min(Math.max(0, state.catalogPage), pageCount - 1);
+  state.catalogPage = page;
+  const groups = allGroups.slice(page * AREAS_PER_PAGE, (page + 1) * AREAS_PER_PAGE);
+
+  if (elements.catalogPager) {
+    elements.catalogPager.hidden = allGroups.length <= AREAS_PER_PAGE;
+    elements.catalogPagerInfo.textContent =
+      `Oblasti ${page * AREAS_PER_PAGE + 1}–${Math.min((page + 1) * AREAS_PER_PAGE, allGroups.length)} `
+      + `z ${allGroups.length} · ${items.length} cest`;
+    elements.catalogPagerPrev.disabled = page === 0;
+    elements.catalogPagerNext.disabled = page >= pageCount - 1;
+  }
+
   elements.catalogTableBody.innerHTML = groups.map((group) => `
     <tr class="catalog-group-row">
       <td colspan="6">
@@ -115,6 +133,7 @@ export function loadCatalogEntry(item, options = {}) {
   }
   loadCatalogHistory(item.id);
   loadCatalogValidations(item.id);
+  writeLocationState();
 }
 
 /** O6: souhrn komunitních signálů a poznámky k rozporům pro moderátora. */

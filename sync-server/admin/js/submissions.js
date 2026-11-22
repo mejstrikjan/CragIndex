@@ -1,6 +1,7 @@
 import {
   refreshAll,
   switchTab,
+  writeLocationState,
 } from '../app.js';
 import {
   REVIEW_FIELD_CODE_SET,
@@ -169,6 +170,7 @@ export function loadPendingSubmission(submission, options = {}) {
   if (!options.silent) {
     switchTab('pending-submissions');
   }
+  writeLocationState();
 }
 
 export function renderPendingSubmissionStats(submission) {

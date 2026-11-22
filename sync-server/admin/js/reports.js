@@ -1,6 +1,7 @@
 import {
   refreshAll,
   switchTab,
+  writeLocationState,
 } from '../app.js';
 import {
   emptyStateRow,
@@ -115,6 +116,7 @@ export function loadCatalogRouteReport(report, options = {}) {
   }
 
   loadCatalogRouteReportHistory(report.id);
+  writeLocationState();
 }
 
 export function renderCatalogRouteReportHistory(items, options = {}) {

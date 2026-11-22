@@ -1,6 +1,7 @@
 import {
   refreshAll,
   switchTab,
+  writeLocationState,
 } from '../app.js';
 import {
   emptyStateRow,
@@ -150,6 +151,7 @@ export function loadFeedback(item, options = {}) {
   if (!options.silent) {
     switchTab('feedback');
   }
+  writeLocationState();
 }
 
 export async function handleFeedbackStatusChange(status) {

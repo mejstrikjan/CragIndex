@@ -48,32 +48,37 @@
         </div>
       </header>
 
+      <!--
+        Karty se řídí aktivní záložkou. Dřív jich tu viselo sedm pořád,
+        bez ohledu na to, co moderátor zrovna dělal - a dvě z nich mu vždycky
+        ukazovaly nulu, protože se dotahují jen pro roli admin.
+      -->
       <section class="summary-grid">
-        <article class="summary-card">
+        <article class="summary-card" data-summary-tabs="accounts">
           <p class="summary-label">Účty</p>
           <p id="summary-accounts" class="summary-value">0</p>
         </article>
-        <article class="summary-card">
+        <article class="summary-card" data-summary-tabs="catalog">
           <p class="summary-label">Open databáze</p>
           <p id="summary-catalog" class="summary-value">0</p>
         </article>
-        <article class="summary-card">
+        <article class="summary-card" data-summary-tabs="catalog">
           <p class="summary-label">Server mutations</p>
           <p id="summary-mutations" class="summary-value">0</p>
         </article>
-        <article class="summary-card">
+        <article class="summary-card" data-summary-tabs="catalog">
           <p class="summary-label">Lokální sync routes</p>
           <p id="summary-routes" class="summary-value">0</p>
         </article>
-        <article class="summary-card">
+        <article class="summary-card" data-summary-tabs="pending-submissions">
           <p class="summary-label">Pending review</p>
           <p id="summary-pending-submissions" class="summary-value">0</p>
         </article>
-        <article class="summary-card">
+        <article class="summary-card" data-summary-tabs="catalog-route-reports">
           <p class="summary-label">Open reporty</p>
           <p id="summary-catalog-route-reports" class="summary-value">0</p>
         </article>
-        <article id="summary-admin-users-card" class="summary-card">
+        <article id="summary-admin-users-card" class="summary-card" data-summary-tabs="admin-users">
           <p class="summary-label">Admin uživatelé</p>
           <p id="summary-admin-users" class="summary-value">0</p>
         </article>
@@ -127,6 +132,14 @@
                 </thead>
                 <tbody id="catalog-table-body"></tbody>
               </table>
+              <!-- Katalog se dřív vykresloval celý, včetně stovek řádků naráz. -->
+              <div id="catalog-pager" class="table-pager" hidden>
+                <span id="catalog-pager-info" class="table-pager-info"></span>
+                <div class="table-pager-buttons">
+                  <button id="catalog-pager-prev" class="button button-ghost" type="button">Předchozí</button>
+                  <button id="catalog-pager-next" class="button button-ghost" type="button">Další</button>
+                </div>
+              </div>
             </div>
           </article>
 
@@ -464,7 +477,12 @@
                   </label>
                 </div>
               </section>
-
+              <!--
+                Návrh a výsledek vedle sebe. Dřív byly pod sebou a mezi nimi
+                ještě diff, takže moderátor scrolloval mezi „co uživatel
+                navrhuje" a „co z toho bude".
+              -->
+              <div class="review-split">
               <section class="form-section">
                 <h3>Návrh</h3>
                 <div class="field-grid field-grid-double">
@@ -486,12 +504,16 @@
                   <textarea id="pending-submission-route-description" rows="5" readonly></textarea>
                 </label>
               </section>
-
+              <section class="form-section">
+                <h3>Preview výsledné veřejné verze</h3>
+                <p id="pending-submission-merge-preview-hint" class="hint">Vyber target a pole k propsání.</p>
+                <div id="pending-submission-merge-preview-diff-list" class="stack-list"></div>
+              </section>
+              </div>
               <section class="form-section">
                 <h3>Diff proti katalogu</h3>
                 <div id="pending-submission-diff-list" class="stack-list"></div>
               </section>
-
               <section class="form-section">
                 <h3>Rozhodnutí</h3>
                 <label class="field">
@@ -522,23 +544,21 @@
                 </div>
                 <div class="mini-stat-grid" id="pending-submission-stat-grid"></div>
               </section>
-
-              <section class="form-section">
-                <h3>Preview výsledné veřejné verze</h3>
-                <p id="pending-submission-merge-preview-hint" class="hint">Vyber target a pole k propsání.</p>
-                <div id="pending-submission-merge-preview-diff-list" class="stack-list"></div>
-              </section>
-
+              <div class="form-actions">
+                <button id="pending-submission-approve-button" class="button button-primary" type="button" disabled>Schválit</button>
+                <button id="pending-submission-changes-requested-button" class="button button-secondary" type="button" disabled>Vrátit k úpravě</button>
+                <button id="pending-submission-reject-button" class="button button-danger" type="button" disabled>Zamítnout</button>
+              </div>
+              <details class="review-history">
+                <summary>Historie a revize</summary>
               <section class="form-section">
                 <h3>Historie review</h3>
                 <div id="pending-submission-review-history" class="stack-list"></div>
               </section>
-
               <section class="form-section">
                 <h3>Historie revizí</h3>
                 <div id="pending-submission-revision-history" class="stack-list"></div>
               </section>
-
               <section class="form-section">
                 <h3>Detail vybrané revize</h3>
                 <div class="field-grid field-grid-double">
@@ -575,12 +595,15 @@
                 </div>
                 <div id="pending-revision-preview-diff-list" class="stack-list"></div>
               </section>
+              </details>
 
-              <div class="form-actions">
-                <button id="pending-submission-approve-button" class="button button-primary" type="button" disabled>Schválit</button>
-                <button id="pending-submission-changes-requested-button" class="button button-secondary" type="button" disabled>Vrátit k úpravě</button>
-                <button id="pending-submission-reject-button" class="button button-danger" type="button" disabled>Zamítnout</button>
-              </div>
+
+
+
+
+
+
+
             </form>
           </article>
 
