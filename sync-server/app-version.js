@@ -76,6 +76,10 @@ function isVersionCheckExempt(method, pathname) {
   if (pathname === '/terms' || pathname.startsWith('/terms/')) {
     return true;
   }
+  // Googlebot si pro ověření domény sahá pro soubor bez hlavičky s verzí.
+  if (pathname.startsWith('/google') && pathname.endsWith('.html')) {
+    return true;
+  }
   if (pathname === '/privacy' || pathname.startsWith('/privacy/')) {
     return true;
   }

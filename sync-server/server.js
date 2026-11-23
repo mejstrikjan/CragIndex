@@ -190,6 +190,12 @@ const ADMIN_FILES = {
   '/terms': { filePath: path.join(PUBLIC_DIR, 'terms.html'), contentType: 'text/html; charset=utf-8' },
   '/terms/': { filePath: path.join(PUBLIC_DIR, 'terms.html'), contentType: 'text/html; charset=utf-8' },
   '/terms/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
+  // Ověření vlastnictví domény pro Google Search Console. Soubor musí být
+  // na přesně téhle cestě a vracet se jako text/html, jinak ověření selže.
+  '/google2086d9dba3ecc08c.html': {
+    filePath: path.join(PUBLIC_DIR, 'google2086d9dba3ecc08c.html'),
+    contentType: 'text/html; charset=utf-8',
+  },
   '/privacy': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
   '/privacy/': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
   '/privacy/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
