@@ -40,6 +40,11 @@ services:
       EMAIL_PROVIDER: "${EMAIL_PROVIDER:-}"
       EMAIL_API_KEY: "${EMAIL_API_KEY:-}"
       EMAIL_FROM: "${EMAIL_FROM:-}"
+      # Bez GOOGLE_WEB_CLIENT_ID vraci /auth/providers google:false a mobil
+      # tlacitko "Pokracovat s Googlem" vubec nenabidne.
+      GOOGLE_WEB_CLIENT_ID: "${GOOGLE_WEB_CLIENT_ID:-}"
+      GOOGLE_ANDROID_CLIENT_ID: "${GOOGLE_ANDROID_CLIENT_ID:-}"
+      GOOGLE_IOS_CLIENT_ID: "${GOOGLE_IOS_CLIENT_ID:-}"
       SYNC_PUBLIC_URL: "${SYNC_PUBLIC_URL:-}"
       SYNC_SERVER_LEGACY_STORE_PATH: "/app/legacy-data/store.json"
       SYNC_SERVER_LEGACY_CATALOG_PATH: "/app/legacy-public-route-library.json"

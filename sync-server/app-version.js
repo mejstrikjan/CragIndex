@@ -68,6 +68,14 @@ function isVersionCheckExempt(method, pathname) {
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     return true;
   }
+  // Veřejné stránky otevírá prohlížeč, ne aplikace, takže hlavičku s verzí
+  // neposílá. Bez výjimky by úvodní stránka i dokumenty vracely 426.
+  if (pathname === '/' || pathname === '/styles.css') {
+    return true;
+  }
+  if (pathname === '/terms' || pathname.startsWith('/terms/')) {
+    return true;
+  }
   if (pathname === '/privacy' || pathname.startsWith('/privacy/')) {
     return true;
   }

@@ -185,6 +185,11 @@ function resolveAdminAsset(pathname) {
 }
 
 const ADMIN_FILES = {
+  '/': { filePath: path.join(PUBLIC_DIR, 'index.html'), contentType: 'text/html; charset=utf-8' },
+  '/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
+  '/terms': { filePath: path.join(PUBLIC_DIR, 'terms.html'), contentType: 'text/html; charset=utf-8' },
+  '/terms/': { filePath: path.join(PUBLIC_DIR, 'terms.html'), contentType: 'text/html; charset=utf-8' },
+  '/terms/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
   '/privacy': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
   '/privacy/': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
   '/privacy/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },

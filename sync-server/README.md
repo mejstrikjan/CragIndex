@@ -122,6 +122,13 @@ Optional env vars:
   sent
 - `EMAIL_API_KEY` required by `resend`
 - `EMAIL_FROM` sender address, required by `resend`
+- `GOOGLE_WEB_CLIENT_ID` Web OAuth client ID from Google Cloud Console; the
+  audience of the ID token the app sends. Unset means `POST /auth/google`
+  answers 503 and `GET /auth/providers` reports `google: false`
+- `GOOGLE_ANDROID_CLIENT_ID` optional extra accepted audience
+- `GOOGLE_IOS_CLIENT_ID` optional extra accepted audience
+- `GOOGLE_EXTRA_CLIENT_IDS` optional comma-separated list of further
+  accepted audiences, useful while rotating OAuth clients
 - `SYNC_PUBLIC_URL` public base URL, used to build the unsubscribe link
 
 Reset the local store:

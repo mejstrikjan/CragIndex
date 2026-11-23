@@ -42,6 +42,21 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2.7.0',
+    date: '2026-11-23',
+    title: 'Přihlášení přes Google',
+    highlights: [
+      {
+        text: 'Do aplikace se jde přihlásit účtem Google, bez zakládání dalšího hesla.',
+        icon: 'check',
+      },
+      {
+        text: 'Kdo už účet má, přihlásí se Googlem ke stejným datům — páruje se podle e-mailu.',
+        icon: 'cloud',
+      },
+    ],
+  },
+  {
     version: '2.6.1',
     date: '2026-11-21',
     title: 'Opravy ze zpětné vazby',
