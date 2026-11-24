@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
 import { IS_GOOGLE_SIGN_IN_CONFIGURED } from '../config/googleAuth';
 import {
@@ -210,17 +210,22 @@ export function AuthScreen() {
               style={[styles.googleButton, busy && styles.submitButtonDisabled]}
               onPress={handleGoogleSignIn}
               disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel={
+                googleSubmitting ? 'Přihlašuji přes Google' : 'Přihlásit se přes Google'
+              }
             >
               {/*
-                TODO: pro plnou shodu s brand guidelines Googlu sem patří
-                oficiální "G" logo jako <Image source={require('../../assets/google-logo.png')} />.
+                Celé tlačítko je oficiální asset ze sady "Sign in with Google"
+                (Light, Pill, s textem). Nesmí se překreslovat barvou ani
+                deformovat, proto žádný tintColor a pevný poměr stran 4.5:1.
               */}
-              <View style={styles.googleBadge}>
-                <Text style={styles.googleBadgeText}>G</Text>
-              </View>
-              <Text style={styles.googleButtonText}>
-                {googleSubmitting ? 'Přihlašuji přes Google...' : 'Pokračovat s Googlem'}
-              </Text>
+              <Image
+                source={require('../../assets/google-signin-button.png')}
+                style={styles.googleButtonImage}
+                resizeMode="contain"
+                accessibilityIgnoresInvertColors
+              />
             </TouchableOpacity>
           </>
         ) : null}
@@ -357,36 +362,13 @@ function createStyles(colors: AppColors) {
     },
     googleButton: {
       marginTop: 12,
-      borderRadius: 16,
-      paddingVertical: 13,
-      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 10,
-      backgroundColor: '#FFFFFF',
-      borderWidth: 1,
-      borderColor: colors.border,
     },
-    googleBadge: {
-      width: 24,
-      height: 24,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: '#FFFFFF',
-      borderWidth: 1,
-      borderColor: '#DADCE0',
-    },
-    googleBadgeText: {
-      fontSize: 15,
-      fontWeight: '800',
-      color: '#4285F4',
-    },
-    googleButtonText: {
-      fontSize: 15,
-      fontWeight: '800',
-      // Google vyžaduje tmavý text na bílém tlačítku i v dark mode.
-      color: '#1F1F1F',
+    googleButtonImage: {
+      // Asset je 180x40, poměr stran musí zůstat zachovaný.
+      height: 48,
+      width: 216,
     },
     submitButtonText: {
       color: colors.textOnDark,
