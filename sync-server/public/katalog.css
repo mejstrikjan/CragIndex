@@ -1,0 +1,268 @@
+/* Veřejný katalog. Staví na /katalog/styles.css (stejný vzhled jako ostatní
+   veřejné stránky) a přidává jen to, co je navíc: filtry, strom a detail. */
+
+.shell-wide {
+  max-width: 1180px;
+}
+
+.header {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.app-cta {
+  flex: none;
+  background: var(--primary);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 800;
+  padding: 12px 18px;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.filters {
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.filter-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.filter-row-end {
+  align-items: center;
+}
+
+.field-grow {
+  flex: 1 1 240px;
+}
+
+.field select,
+.field input[type='search'] {
+  width: 100%;
+  border-radius: 14px;
+  padding: 11px 12px;
+  border: 1px solid rgba(212, 207, 197, 0.9);
+  background: rgba(245, 243, 239, 0.95);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid rgba(212, 207, 197, 0.9);
+  color: var(--text);
+}
+
+.result-count {
+  margin: 0 0 0 auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.list-card,
+.detail-card {
+  padding: 18px;
+}
+
+.tree-area > summary,
+.tree-group > summary {
+  cursor: pointer;
+  padding: 8px 4px;
+  font-weight: 800;
+  list-style: none;
+}
+
+.tree-area > summary::-webkit-details-marker,
+.tree-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tree-area > summary::before,
+.tree-group > summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 1em;
+  color: var(--primary);
+  transition: transform 0.15s ease;
+}
+
+.tree-area[open] > summary::before,
+.tree-group[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.tree-group {
+  margin-left: 14px;
+}
+
+.tree-count {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 13px;
+  margin-left: 6px;
+}
+
+.route-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: 12px;
+  padding: 9px 10px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 14px;
+  margin-left: 14px;
+}
+
+.route-row:hover,
+.route-row:focus-visible {
+  background: rgba(59, 122, 87, 0.09);
+}
+
+.route-row[aria-current='true'] {
+  background: rgba(59, 122, 87, 0.16);
+  font-weight: 700;
+}
+
+.route-grade {
+  flex: none;
+  font-weight: 800;
+  color: var(--primary);
+  min-width: 3.2em;
+}
+
+.route-meta {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pager {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(212, 207, 197, 0.6);
+}
+
+.detail-photos {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 0 12px 0;
+  padding-bottom: 4px;
+}
+
+.detail-photos img {
+  height: 150px;
+  border-radius: 12px;
+  border: 1px solid rgba(212, 207, 197, 0.8);
+}
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.badge {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(59, 122, 87, 0.12);
+  color: var(--primary);
+}
+
+.badge.warn {
+  background: rgba(224, 123, 57, 0.16);
+  color: #9a4b16;
+}
+
+.detail-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.detail-facts dt {
+  color: var(--muted);
+}
+
+.detail-facts dd {
+  margin: 0;
+}
+
+.map {
+  height: 420px;
+  border-radius: 16px;
+  overflow: hidden;
+  margin-top: 12px;
+}
+
+.map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.map-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.map-note {
+  margin: 10px 0 0 0;
+  font-size: 13px;
+}
+
+.map-card {
+  padding: 18px;
+}
+
+.page-footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 8px 0 4px;
+}

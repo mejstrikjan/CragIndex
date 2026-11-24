@@ -18,6 +18,7 @@ import {
   showFlash,
   state,
 } from './core.js';
+import { elements } from './elements.js';
 
 /**
  * Review fronta: návrhy na zveřejnění veřejných cest.

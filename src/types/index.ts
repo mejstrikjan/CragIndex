@@ -297,7 +297,13 @@ export interface PublicRouteComment {
   verifiedAt: string | null;
 }
 
-export type CatalogPhotoTargetKind = 'area' | 'route';
+/**
+ * `submission` je návrh čekající na schválení. Fotka se k němu nahraje hned
+ * při zveřejnění a při schválení se přepojí na vzniklou katalogovou cestu —
+ * jinak by se ztratila, protože v payloadu návrhu je lokální adresa fotky
+ * vynulovaná.
+ */
+export type CatalogPhotoTargetKind = 'area' | 'route' | 'submission';
 
 /** Komunitní fotka u oblasti nebo cesty. Bajty se tahají zvlášť přes URL. */
 export interface CatalogPhoto {

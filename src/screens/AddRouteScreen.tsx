@@ -316,7 +316,14 @@ export function AddRouteScreen() {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        // Bez tohohle první klepnutí při otevřené klávesnici jen zavře
+        // klávesnici a tlačítko se netrefí napoprvé.
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         {catalogEditorTitle && catalogEditorText ? (
           <View style={styles.catalogNotice}>
             <Text style={styles.catalogNoticeEyebrow}>Otevřená databáze</Text>

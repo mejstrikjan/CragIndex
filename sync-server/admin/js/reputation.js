@@ -5,6 +5,7 @@ import {
   showFlash,
   state,
 } from './core.js';
+import { elements } from './elements.js';
 
 /**
  * Reputace publisherů a doporučení k ověření.

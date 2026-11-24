@@ -20,8 +20,10 @@ const MAX_DIMENSION = 2200;
 const MIN_DIMENSION = 160;
 const MAX_CAPTION_LENGTH = 280;
 
-/** Kolik fotek celkem unese jedna oblast / cesta. */
-const MAX_PHOTOS_PER_TARGET = { area: 12, route: 8 };
+/** Kolik fotek celkem unese jedna oblast / cesta / návrh. */
+// U návrhu je limit stejný jako u cesty, protože se na ni při schválení
+// přepojí - jinak by schválením vznikla cesta nad svým vlastním limitem.
+const MAX_PHOTOS_PER_TARGET = { area: 12, route: 8, submission: 8 };
 /** Kolik jich smí k jednomu cíli přidat jeden uživatel. */
 const MAX_PHOTOS_PER_USER_PER_TARGET = 4;
 /** Denní strop na uživatele, ať se nedá server zasypat. */
@@ -30,6 +32,14 @@ const MAX_UPLOADS_PER_USER_PER_DAY = 40;
 const TARGET_COLUMNS = {
   area: { column: 'catalog_area_id', table: 'catalog_areas', label: 'Oblast' },
   route: { column: 'catalog_route_id', table: 'catalog_routes', label: 'Cesta' },
+  // Návrh čekající na schválení. Fotka se k němu nahraje hned při zveřejnění
+  // a při schválení se přepojí na vzniklou katalogovou cestu - jinak by se
+  // ztratila, protože v payloadu návrhu je lokální adresa fotky vynulovaná.
+  submission: {
+    column: 'submission_id',
+    table: 'pending_catalog_submissions',
+    label: 'Návrh',
+  },
 };
 
 class CatalogPhotoError extends Error {
@@ -320,6 +330,7 @@ async function createCatalogPhoto({
   const id = createId('catalog-photo');
   const areaId = targetKind === 'area' ? normalizedTargetId : null;
   const routeId = targetKind === 'route' ? normalizedTargetId : null;
+  const submissionId = targetKind === 'submission' ? normalizedTargetId : null;
 
   try {
     await query(
@@ -329,6 +340,7 @@ async function createCatalogPhoto({
           target_kind,
           catalog_area_id,
           catalog_route_id,
+          submission_id,
           user_id,
           caption,
           content_type,
@@ -342,13 +354,14 @@ async function createCatalogPhoto({
           created_at,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, 'image/jpeg', $7, $8, $9, $10, $11, $12, $13, NOW(), NOW())
+        VALUES ($1, $2, $3, $4, $5, $6, $7, 'image/jpeg', $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())
       `,
       [
         id,
         targetKind,
         areaId,
         routeId,
+        submissionId,
         normalizedUserId,
         normalizedCaption,
         normalizedWidth,
@@ -523,8 +536,69 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * Přepojí fotky schváleného návrhu na katalogovou cestu, která z něj vznikla.
+ *
+ * Bajty se nikam nekopírují, mění se jen vazba. Volá se ve stejné transakci
+ * jako schválení návrhu, aby nemohla vzniknout cesta bez fotek ani fotky
+ * ukazující na návrh, který už není ve frontě.
+ *
+ * Fotky, které cesta už má, se započítají do limitu: když by se přepojením
+ * limit překročil, přenesou se jen nejstarší do naplnění a zbytek se označí
+ * jako smazaný. Radši o fotku míň než cesta, která se neuloží.
+ *
+ * @param {object} client Klient otevřené transakce.
+ * @returns {Promise<number>} Kolik fotek se přepojilo.
+ */
+async function attachSubmissionPhotosToRoute(client, submissionId, catalogRouteId) {
+  const normalizedSubmissionId = normalizeId(submissionId, 'Chybí ID návrhu.');
+  const normalizedRouteId = normalizeId(catalogRouteId, 'Chybí ID katalogové cesty.');
+
+  const existing = await client.query(
+    `
+      SELECT COUNT(*)::INTEGER AS count
+      FROM catalog_photos
+      WHERE catalog_route_id = $1 AND deleted_at IS NULL
+    `,
+    [normalizedRouteId]
+  );
+  const freeSlots = Math.max(0, MAX_PHOTOS_PER_TARGET.route - Number(existing.rows[0]?.count || 0));
+
+  const result = await client.query(
+    `
+      UPDATE catalog_photos
+      SET target_kind = 'route',
+          catalog_route_id = $2,
+          submission_id = NULL,
+          updated_at = NOW()
+      WHERE id IN (
+        SELECT id
+        FROM catalog_photos
+        WHERE submission_id = $1 AND deleted_at IS NULL
+        ORDER BY created_at ASC
+        LIMIT $3
+      )
+      RETURNING id
+    `,
+    [normalizedSubmissionId, normalizedRouteId, freeSlots]
+  );
+
+  // Co se nevešlo do limitu, ať nezůstane viset na návrhu, který zmizí.
+  await client.query(
+    `
+      UPDATE catalog_photos
+      SET deleted_at = NOW(), updated_at = NOW()
+      WHERE submission_id = $1 AND deleted_at IS NULL
+    `,
+    [normalizedSubmissionId]
+  );
+
+  return result.rowCount;
+}
+
 module.exports = {
   CatalogPhotoError,
+  attachSubmissionPhotosToRoute,
   MAX_IMAGE_BYTES,
   MAX_PHOTOS_PER_TARGET,
   MAX_PHOTOS_PER_USER_PER_TARGET,

@@ -1,3 +1,4 @@
+import { elements } from './js/elements.js';
 import {
   createNewAccount,
   handleAccountDelete,
@@ -97,7 +98,7 @@ import {
   togglePendingSubmissionSelection,
 } from './js/submissions.js';
 
-const elements = {};
+
 
 document.addEventListener('DOMContentLoaded', () => {
   setUnauthorizedHandler(showLoggedOutState);

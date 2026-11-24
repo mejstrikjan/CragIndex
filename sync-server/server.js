@@ -28,6 +28,7 @@ const {
 const { isGoogleAuthConfigured } = require('./google-auth');
 const {
   deleteCatalogRoute,
+  countPublicRouteCatalog,
   getCatalogRoute,
   getCatalogRouteHistory,
   getPublicRouteCatalog,
@@ -88,6 +89,7 @@ const {
   bulkReviewPendingCatalogSubmissions,
   listPendingCatalogSubmissions,
   previewPendingCatalogSubmissionComparison,
+  assertSubmissionBelongsToUser,
   rejectPendingCatalogSubmission,
   requestChangesForPendingCatalogSubmission,
 } = require('./pending-submissions');
@@ -187,6 +189,11 @@ function resolveAdminAsset(pathname) {
 const ADMIN_FILES = {
   '/': { filePath: path.join(PUBLIC_DIR, 'index.html'), contentType: 'text/html; charset=utf-8' },
   '/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
+  '/katalog': { filePath: path.join(PUBLIC_DIR, 'katalog.html'), contentType: 'text/html; charset=utf-8' },
+  '/katalog/': { filePath: path.join(PUBLIC_DIR, 'katalog.html'), contentType: 'text/html; charset=utf-8' },
+  '/katalog/katalog.js': { filePath: path.join(PUBLIC_DIR, 'katalog.js'), contentType: 'text/javascript; charset=utf-8' },
+  '/katalog/katalog.css': { filePath: path.join(PUBLIC_DIR, 'katalog.css'), contentType: 'text/css; charset=utf-8' },
+  '/katalog/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
   '/terms': { filePath: path.join(PUBLIC_DIR, 'terms.html'), contentType: 'text/html; charset=utf-8' },
   '/terms/': { filePath: path.join(PUBLIC_DIR, 'terms.html'), contentType: 'text/html; charset=utf-8' },
   '/terms/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
@@ -449,19 +456,60 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (request.method === 'GET' && requestUrl.pathname === '/catalog/routes') {
+      const catalogFilters = {
+        queryText: requestUrl.searchParams.get('q') || '',
+        type: requestUrl.searchParams.get('type') || '',
+        gradeSystem: requestUrl.searchParams.get('grade_system') || '',
+        scope: requestUrl.searchParams.get('scope') || '',
+        areaIds: requestUrl.searchParams.get('area_ids') || '',
+        hasDescription: requestUrl.searchParams.get('has_description') || '',
+        minGradeIndex: requestUrl.searchParams.get('min_grade_index') || '',
+        maxGradeIndex: requestUrl.searchParams.get('max_grade_index') || '',
+        limit: requestUrl.searchParams.get('limit') || '',
+        offset: requestUrl.searchParams.get('offset') || '',
+      };
+      const catalogOptions = { userId: userSession?.user?.userId || null };
+      const items = await getPublicRouteCatalog(catalogFilters, catalogOptions);
+
+      // `total` se počítá jen při stránkování. Mobil si říká o celý katalog
+      // a druhý dotaz navíc by byl zbytečný - délka pole mu stačí.
+      const payload = { items };
+      if (catalogFilters.limit) {
+        payload.total = await countPublicRouteCatalog(catalogFilters, catalogOptions);
+      }
+      sendJson(response, 200, payload);
+      return;
+    }
+
+    // Detail jedné veřejné cesty.
+    //
+    // Doteď chyběl: mobil si detail bere z celého seznamu, ale web potřebuje
+    // odkazovatelnou adresu na konkrétní cestu. Musí stát až za větvemi pro
+    // `/photos`, `/comments` a spol., aby jim nepřebral cestu.
+    if (
+      request.method === 'GET' &&
+      requestUrl.pathname.startsWith('/catalog/routes/') &&
+      !requestUrl.pathname.slice('/catalog/routes/'.length).includes('/')
+    ) {
+      const routeId = decodeURIComponent(requestUrl.pathname.slice('/catalog/routes/'.length));
+      const item = await getCatalogRoute(routeId, {
+        userId: userSession?.user?.userId || null,
+      });
+      if (!item) {
+        throw new SyncRequestError(`Cesta "${routeId}" nebyla nalezena.`, 404);
+      }
+      sendJson(response, 200, { item });
+      return;
+    }
+
+    // Konfigurace veřejného webu.
+    //
+    // Klíč k mapovým podkladům nemůže být v souboru, který se servíruje všem
+    // stejně - mobil má svůj vlastní a webový je potřeba umět vyměnit bez
+    // nového nasazení. Bez klíče web mapu nenabídne a zbytek funguje dál.
+    if (request.method === 'GET' && requestUrl.pathname === '/katalog/config') {
       sendJson(response, 200, {
-        items: await getPublicRouteCatalog({
-          queryText: requestUrl.searchParams.get('q') || '',
-          type: requestUrl.searchParams.get('type') || '',
-          gradeSystem: requestUrl.searchParams.get('grade_system') || '',
-          scope: requestUrl.searchParams.get('scope') || '',
-          areaIds: requestUrl.searchParams.get('area_ids') || '',
-          hasDescription: requestUrl.searchParams.get('has_description') || '',
-          minGradeIndex: requestUrl.searchParams.get('min_grade_index') || '',
-          maxGradeIndex: requestUrl.searchParams.get('max_grade_index') || '',
-        }, {
-          userId: userSession?.user?.userId || null,
-        }),
+        mapyApiKey: String(process.env.MAPY_WEB_API_KEY || '').trim(),
       });
       return;
     }
@@ -646,6 +694,37 @@ const server = http.createServer(async (request, response) => {
         result: await deleteCatalogPhoto({
           photoId,
           userId: requireUserAuth(userSession).user.userId,
+        }),
+      });
+      return;
+    }
+
+    // Fotka k návrhu čekajícímu na schválení.
+    //
+    // Vlastní endpoint, a ne další větev u oblastí a cest, protože tady je
+    // navíc kontrola vlastnictví: k cizímu návrhu nemá co nahrávat nikdo.
+    // Veřejné čtení tu taky není - návrh ve frontě není veřejný obsah.
+    if (
+      request.method === 'POST' &&
+      requestUrl.pathname.startsWith('/catalog/submissions/') &&
+      requestUrl.pathname.endsWith('/photos')
+    ) {
+      const auth = requireUserAuth(userSession);
+      const submissionId = decodeURIComponent(
+        requestUrl.pathname.replace('/catalog/submissions/', '').replace('/photos', '')
+      );
+      await assertSubmissionBelongsToUser(submissionId, auth.user.userId);
+      const body = await readJsonBody(request, { maxBytes: PHOTO_UPLOAD_MAX_BODY_BYTES });
+      sendJson(response, 201, {
+        item: await createCatalogPhoto({
+          targetKind: 'submission',
+          targetId: submissionId,
+          userId: auth.user.userId,
+          imageBase64: body.imageBase64,
+          thumbBase64: body.thumbBase64,
+          width: body.width,
+          height: body.height,
+          caption: body.caption,
         }),
       });
       return;

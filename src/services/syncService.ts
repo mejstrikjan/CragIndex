@@ -853,6 +853,16 @@ async function publishLoadedRouteToCatalog(
       publishReviewedAt: submission.reviewedAt ?? null,
       publishSubmissionRevision: submission.revisionNumber ?? null,
     });
+
+    // Fotka musí nahoru i tady, ne jen u rovnou zveřejněné cesty.
+    //
+    // Neověřený publisher tvoří návrh do fronty, a dřív se v téhle větvi
+    // fotka nenahrála vůbec. Při schválení už ji nebylo kde vzít: v uloženém
+    // payloadu návrhu je `photo_uri` vynulované, protože adresa souboru
+    // z cizího telefonu je pro ostatní k ničemu. Fotka se tím ztrácela
+    // každému, kdo není ověřený - tedy skoro všem.
+    await publishRoutePhotoIfAny(route, submission.id, 'submission');
+
     return {
       mode: 'pending_review',
       submission,
@@ -907,7 +917,11 @@ async function publishLoadedRouteToCatalog(
  * nepovedená fotka ho nesmí shodit - uživatel by jinak musel publikovat
  * znovu a vznikl by duplicitní návrh.
  */
-async function publishRoutePhotoIfAny(route: ClimbingRoute, catalogRouteId: string): Promise<void> {
+async function publishRoutePhotoIfAny(
+  route: ClimbingRoute,
+  targetId: string,
+  targetKind: 'route' | 'submission' = 'route'
+): Promise<void> {
   const uri = route.photo_uri;
   // Vzdálená adresa znamená, že fotka na serveru už je.
   if (!uri || /^https?:\/\//i.test(uri)) {
@@ -915,13 +929,17 @@ async function publishRoutePhotoIfAny(route: ClimbingRoute, catalogRouteId: stri
   }
 
   try {
-    const existing = await fetchCatalogPhotos('route', catalogRouteId);
-    if (existing.length > 0) {
-      return;
+    // U návrhu se neptáme, co tam už je: fotky návrhu nejsou veřejně čitelné
+    // a návrh je vždycky čerstvý, takže by to byl jen request navíc.
+    if (targetKind === 'route') {
+      const existing = await fetchCatalogPhotos('route', targetId);
+      if (existing.length > 0) {
+        return;
+      }
     }
 
     const prepared = await preparePhotoForUpload(uri, { originalBytes: 0 });
-    await uploadCatalogPhoto('route', catalogRouteId, prepared);
+    await uploadCatalogPhoto(targetKind, targetId, prepared);
   } catch (error) {
     console.warn('[catalog] fotku cesty se nepodařilo nahrát při zveřejnění', error);
   }
@@ -938,9 +956,14 @@ function keepRemoteUri(value: string | null | undefined): string | null {
  * obrázky natáhne přes `buildCatalogPhotoUri()`. Tím se dá nechat cachování
  * na `<Image>` a HTTP vrstvě místo toho, aby se base64 vozilo do paměti.
  */
+const PHOTO_TARGET_SEGMENTS: Record<CatalogPhotoTargetKind, string> = {
+  area: 'areas',
+  route: 'routes',
+  submission: 'submissions',
+};
+
 function photosEndpoint(serverUrl: string, targetKind: CatalogPhotoTargetKind, targetId: string): string {
-  const segment = targetKind === 'area' ? 'areas' : 'routes';
-  return `${serverUrl}/catalog/${segment}/${encodeURIComponent(targetId)}/photos`;
+  return `${serverUrl}/catalog/${PHOTO_TARGET_SEGMENTS[targetKind]}/${encodeURIComponent(targetId)}/photos`;
 }
 
 /** Manifest fotek oblasti pro offline balíček (krok 4). */
@@ -993,7 +1016,7 @@ export async function uploadCatalogPhoto(
   caption = ''
 ): Promise<CatalogPhoto> {
   if (!targetId.trim()) {
-    throw new Error('Chybí ID oblasti nebo cesty.');
+    throw new Error('Chybí ID cíle fotky.');
   }
 
   const account = await getSyncAccount();

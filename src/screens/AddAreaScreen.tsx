@@ -166,6 +166,10 @@ export function AddAreaScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         scrollEnabled={!mapInteracting}
+        // Bez tohohle první klepnutí při otevřené klávesnici jen zavře
+        // klávesnici a tlačítko se netrefí napoprvé.
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         nestedScrollEnabled
       >
         <Text style={styles.sectionTitle}>Základní údaje</Text>

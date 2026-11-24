@@ -6,6 +6,7 @@ import {
   showFlash,
   state,
 } from './core.js';
+import { elements } from './elements.js';
 
 /**
  * Moderátorský inbox a provozní běhy.

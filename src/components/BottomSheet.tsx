@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAndroidKeyboardHeight } from '../hooks/useAndroidKeyboardHeight';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { elevation, radius, spacing, typography } from '../theme/tokens';
 import { Icon } from './Icon';
@@ -32,6 +33,11 @@ export function BottomSheet({ visible, title, subtitle, onClose, children, foote
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useAndroidKeyboardHeight(visible);
+  // Když je klávesnice venku, překrývá navigační lištu, takže její inset už
+  // není co odsazovat - jinak by nad klávesnicí zbyla prázdná mezera.
+  const sheetBottomPadding =
+    keyboardHeight > 0 ? keyboardHeight : Math.max(insets.bottom, spacing.lg);
 
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
@@ -48,7 +54,7 @@ export function BottomSheet({ visible, title, subtitle, onClose, children, foote
           accessibilityRole="button"
           accessibilityLabel="Zavřít panel"
         />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+        <View style={[styles.sheet, { paddingBottom: sheetBottomPadding }]}>
           <View style={styles.grabber} />
           <View style={styles.header}>
             <View style={styles.headerCopy}>

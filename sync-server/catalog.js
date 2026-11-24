@@ -26,6 +26,29 @@ function cloneValue(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+/**
+ * Stránkování katalogu.
+ *
+ * Bez limitu vrací celý filtrovaný katalog - tak to volá mobil, který si
+ * data drží offline a potřebuje je všechna. Veřejný web si naopak říká po
+ * stránkách, protože na pomalém připojení nemá smysl tahat tisíce cest kvůli
+ * první obrazovce. Strop je tu proto, aby se dotazem `?limit=999999` nedal
+ * server vytížit.
+ */
+const MAX_CATALOG_PAGE_SIZE = 200;
+
+function normalizePagination({ limit, offset } = {}) {
+  const parsedLimit = Number.parseInt(limit, 10);
+  const parsedOffset = Number.parseInt(offset, 10);
+  return {
+    limit:
+      Number.isFinite(parsedLimit) && parsedLimit > 0
+        ? Math.min(parsedLimit, MAX_CATALOG_PAGE_SIZE)
+        : null,
+    offset: Number.isFinite(parsedOffset) && parsedOffset > 0 ? parsedOffset : 0,
+  };
+}
+
 async function getPublicRouteCatalog(filters = {}, options = {}) {
   const normalizedFilters = normalizeCatalogFilters(filters);
   if (normalizedFilters.scope === 'watchlist') {
@@ -35,6 +58,13 @@ async function getPublicRouteCatalog(filters = {}, options = {}) {
   const { whereClause, params } = buildCatalogFilterQuery(normalizedFilters);
   const userIdParam =
     typeof options.userId === 'string' && options.userId.trim() ? `$${params.push(options.userId.trim().toLowerCase())}` : null;
+
+  const { limit, offset } = normalizePagination(filters);
+  let pageClause = '';
+  if (limit !== null) {
+    pageClause = ` LIMIT $${params.push(limit)} OFFSET $${params.push(offset)}`;
+  }
+
   const result = await query(
     `${buildCatalogSelectQuery(`
       ${whereClause}
@@ -43,10 +73,35 @@ async function getPublicRouteCatalog(filters = {}, options = {}) {
         LOWER(COALESCE(crag.name, '')) ASC,
         LOWER(COALESCE(sector.name, '')) ASC,
         LOWER(COALESCE(route.name, route.id)) ASC
-    `, { myRatingParam: userIdParam })}`,
+    `, { myRatingParam: userIdParam })}${pageClause}`,
     params
   );
   return cloneValue(result.rows.map(mapCatalogRow));
+}
+
+/**
+ * Kolik cest filtru odpovídá celkem. Potřebuje to stránkování na webu, aby
+ * šlo říct „1-50 z 198" a nabídnout další stránku.
+ */
+async function countPublicRouteCatalog(filters = {}, options = {}) {
+  const normalizedFilters = normalizeCatalogFilters(filters);
+  if (normalizedFilters.scope === 'watchlist') {
+    normalizedFilters.userIdForWatchlist =
+      typeof options.userId === 'string' && options.userId.trim() ? options.userId.trim().toLowerCase() : '';
+  }
+  const { whereClause, params } = buildCatalogFilterQuery(normalizedFilters);
+  const result = await query(
+    `
+      SELECT COUNT(*)::INTEGER AS total
+      FROM catalog_routes route
+      INNER JOIN catalog_areas area ON area.id = route.area_id
+      LEFT JOIN catalog_crags crag ON crag.id = route.crag_id
+      LEFT JOIN catalog_sectors sector ON sector.id = route.sector_id
+      ${whereClause}
+    `,
+    params
+  );
+  return Number(result.rows[0]?.total || 0);
 }
 
 async function listCatalogRoutes() {
@@ -608,6 +663,8 @@ class ErrorWithStatus extends Error {
 
 module.exports = {
   CATALOG_FILE_PATH,
+  MAX_CATALOG_PAGE_SIZE,
+  countPublicRouteCatalog,
   deleteCatalogRoute,
   getCatalogRoute,
   getCatalogRouteHistory,

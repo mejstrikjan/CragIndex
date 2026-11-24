@@ -1,5 +1,16 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
 import { IS_GOOGLE_SIGN_IN_CONFIGURED } from '../config/googleAuth';
 import {
@@ -18,6 +29,7 @@ type AuthMode = 'login' | 'register';
 
 export function AuthScreen() {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const styles = useThemedStyles(createStyles);
   const { reloadAuthState } = useSyncAuth();
   const toast = useToast();
@@ -99,8 +111,28 @@ export function AuthScreen() {
   }, [reloadAuthState, serverUrl, toast]);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.card}>
+    // Přihlašovací obrazovka stojí mimo záložky, takže pod ní není nic, co by
+    // drželo odstup od navigační lišty Androidu - inset si musí přidat sama.
+    // Zároveň musí jít odrolovat: na nízkém displeji s otevřenou klávesnicí se
+    // vycentrovaná karta nevejde a spodní pole zůstane pod klávesnicí.
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: insets.top + 20,
+            paddingBottom: insets.bottom + 20,
+            paddingLeft: insets.left + 20,
+            paddingRight: insets.right + 20,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
+        <View style={styles.card}>
         <View style={styles.heroBadge}>
           <Icon name="routes" size={34} color={colors.primary} />
         </View>
@@ -210,17 +242,22 @@ export function AuthScreen() {
               style={[styles.googleButton, busy && styles.submitButtonDisabled]}
               onPress={handleGoogleSignIn}
               disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel={
+                googleSubmitting ? 'Přihlašuji přes Google' : 'Přihlásit se přes Google'
+              }
             >
               {/*
-                TODO: pro plnou shodu s brand guidelines Googlu sem patří
-                oficiální "G" logo jako <Image source={require('../../assets/google-logo.png')} />.
+                Celé tlačítko je oficiální asset ze sady "Sign in with Google"
+                (Light, Pill, s textem). Nesmí se překreslovat barvou ani
+                deformovat, proto žádný tintColor a pevný poměr stran 4.5:1.
               */}
-              <View style={styles.googleBadge}>
-                <Text style={styles.googleBadgeText}>G</Text>
-              </View>
-              <Text style={styles.googleButtonText}>
-                {googleSubmitting ? 'Přihlašuji přes Google...' : 'Pokračovat s Googlem'}
-              </Text>
+              <Image
+                source={require('../../assets/google-signin-button.png')}
+                style={styles.googleButtonImage}
+                resizeMode="contain"
+                accessibilityIgnoresInvertColors
+              />
             </TouchableOpacity>
           </>
         ) : null}
@@ -228,8 +265,9 @@ export function AuthScreen() {
         <Text style={styles.footerText}>
           Přihlášení v zařízení zůstane aktivní, dokud se z profilu sami neodhlásíte.
         </Text>
-      </View>
-    </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -238,7 +276,9 @@ function createStyles(colors: AppColors) {
     container: {
       flex: 1,
       backgroundColor: colors.background,
-      paddingHorizontal: 20,
+    },
+    scrollContent: {
+      flexGrow: 1,
       justifyContent: 'center',
     },
     card: {
@@ -356,37 +396,15 @@ function createStyles(colors: AppColors) {
       letterSpacing: 0.8,
     },
     googleButton: {
+      // Vlastní pozadí ani rámeček tu nejsou schválně: nese si je sám asset.
       marginTop: 12,
-      borderRadius: 16,
-      paddingVertical: 13,
-      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 10,
-      backgroundColor: '#FFFFFF',
-      borderWidth: 1,
-      borderColor: colors.border,
     },
-    googleBadge: {
-      width: 24,
-      height: 24,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: '#FFFFFF',
-      borderWidth: 1,
-      borderColor: '#DADCE0',
-    },
-    googleBadgeText: {
-      fontSize: 15,
-      fontWeight: '800',
-      color: '#4285F4',
-    },
-    googleButtonText: {
-      fontSize: 15,
-      fontWeight: '800',
-      // Google vyžaduje tmavý text na bílém tlačítku i v dark mode.
-      color: '#1F1F1F',
+    googleButtonImage: {
+      // Asset je 180x40, poměr stran musí zůstat zachovaný.
+      height: 48,
+      width: 216,
     },
     submitButtonText: {
       color: colors.textOnDark,

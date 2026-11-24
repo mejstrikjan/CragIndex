@@ -7,6 +7,7 @@ const {
   upsertCatalogEntry,
 } = require('./catalog-model');
 const { setCatalogRouteUserRating } = require('./catalog-ratings');
+const { attachSubmissionPhotosToRoute } = require('./catalog-photos');
 const { upsertRoutePublishState } = require('./store');
 const {
   notifyModeratorsAboutSubmission,
@@ -465,6 +466,11 @@ async function reviewPendingCatalogSubmissionWithClient(
         rating: payload.route.rating,
       });
     }
+    // Fotky nahrané k návrhu se přepojí na cestu, která z něj vznikla.
+    // Bez tohohle by schválená cesta zůstala bez fotky, protože v payloadu
+    // návrhu je lokální `photo_uri` vynulované - adresa souboru z cizího
+    // telefonu je pro ostatní k ničemu.
+    await attachSubmissionPhotosToRoute(client, row.id, approvedItem.id);
     nextSubmissionStatus = 'approved';
     nextApprovedCatalogId = approvedItem.id;
   } else if (normalizedAction === 'changes_requested') {
@@ -1568,7 +1574,33 @@ function toIsoString(value) {
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
 }
 
+/**
+ * Ověří, že návrh existuje a patří danému uživateli.
+ *
+ * Používá se před nahráním fotky k návrhu: bez téhle kontroly by šlo přilepit
+ * fotku k cizímu návrhu ve frontě a moderátor by ji schválil spolu s ním.
+ */
+async function assertSubmissionBelongsToUser(submissionId, userId) {
+  const normalizedId = typeof submissionId === 'string' ? submissionId.trim() : '';
+  if (!normalizedId) {
+    throw new PendingSubmissionError('Chybí ID návrhu.', 400);
+  }
+
+  const result = await query(
+    `SELECT user_id FROM pending_catalog_submissions WHERE id = $1 LIMIT 1`,
+    [normalizedId]
+  );
+  const row = result.rows[0];
+  if (!row) {
+    throw new PendingSubmissionError(`Návrh "${normalizedId}" nebyl nalezen.`, 404);
+  }
+  if (String(row.user_id).toLowerCase() !== String(userId).toLowerCase()) {
+    throw new PendingSubmissionError('K cizímu návrhu nelze přidávat fotky.', 403);
+  }
+}
+
 module.exports = {
+  assertSubmissionBelongsToUser,
   PendingSubmissionError,
   REVIEW_FIELD_LABELS,
   approvePendingCatalogSubmission,

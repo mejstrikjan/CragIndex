@@ -76,6 +76,18 @@ function isVersionCheckExempt(method, pathname) {
   if (pathname === '/terms' || pathname.startsWith('/terms/')) {
     return true;
   }
+  if (pathname === '/katalog' || pathname.startsWith('/katalog/')) {
+    return true;
+  }
+  // Čtení katalogu z prohlížeče.
+  //
+  // Veřejný web běží bez aplikace, takže hlavičku s verzí nemá odkud vzít -
+  // a kvůli CORS by ji ani nemohl poslat, `Access-Control-Allow-Headers` ji
+  // nepovoluje. Vyjmuté je jen GET: zápisy (hodnocení, komentáře, fotky,
+  // hlášení) kontrakt dál hlídají, protože je posílá aplikace.
+  if (method === 'GET' && pathname.startsWith('/catalog/')) {
+    return true;
+  }
   // Googlebot si pro ověření domény sahá pro soubor bez hlavičky s verzí.
   if (pathname.startsWith('/google') && pathname.endsWith('.html')) {
     return true;

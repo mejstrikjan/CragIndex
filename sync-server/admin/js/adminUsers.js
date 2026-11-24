@@ -14,6 +14,7 @@ import {
   showFlash,
   state,
 } from './core.js';
+import { elements } from './elements.js';
 
 /**
  * Správa admin účtů a rolí. Jen pro roli admin.

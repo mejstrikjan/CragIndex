@@ -190,7 +190,14 @@ export function AddAscentScreen() {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        // Bez tohohle první klepnutí při otevřené klávesnici jen zavře
+        // klávesnici a tlačítko se netrefí napoprvé.
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         <View style={styles.routeInfo}>
           <Text style={styles.routeLabel}>Cesta</Text>
           <Text style={styles.routeName}>{routeName}</Text>

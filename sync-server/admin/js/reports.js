@@ -13,6 +13,7 @@ import {
   showFlash,
   state,
 } from './core.js';
+import { elements } from './elements.js';
 
 /**
  * Reporty veřejných cest.

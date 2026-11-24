@@ -14,6 +14,7 @@ import {
 import {
   canCurrentUserReviewCatalogRouteReports,
 } from './reports.js';
+import { elements } from './elements.js';
 
 /**
  * Zpětná vazba z aplikace.

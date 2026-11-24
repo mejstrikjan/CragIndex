@@ -1,3 +1,4 @@
+import { elements } from './elements.js';
 /**
  * Jádro administrace.
  *

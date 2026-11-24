@@ -1,5 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, Modal, ScrollView, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAndroidKeyboardHeight } from '../hooks/useAndroidKeyboardHeight';
 import { Area, Crag, ROUTE_TYPE_OPTIONS, RouteType, Sector } from '../types';
 import { getAllAreas, insertArea } from '../database/areaRepository';
 import { getCragsByArea, getAllCrags, insertCrag } from '../database/cragRepository';
@@ -21,10 +23,15 @@ type PickerEntity = Area | Crag | Sector;
 export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport', onChange }: Props) {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const [areas, setAreas] = useState<Area[]>([]);
   const [crags, setCrags] = useState<Crag[]>([]);
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [modalLevel, setModalLevel] = useState<PickerLevel | null>(null);
+  const keyboardHeight = useAndroidKeyboardHeight(modalLevel !== null);
+  // S otevřenou klávesnicí překrývá navigační lištu, takže její inset už není
+  // co odsazovat - jinak by nad klávesnicí zbyla prázdná mezera.
+  const modalBottomPadding = keyboardHeight > 0 ? keyboardHeight : Math.max(insets.bottom, 20);
   const [newName, setNewName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [newAreaType, setNewAreaType] = useState<Area['type']>('sport');
@@ -226,9 +233,14 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
         </View>
       )}
 
-      <Modal visible={modalLevel !== null} transparent animationType="slide">
+      <Modal visible={modalLevel !== null} transparent animationType="slide" statusBarTranslucent>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          {/*
+            Panel si odsazuje spodek sám: pod ním je navigační lišta Androidu
+            (edge-to-edge) a při psaní klávesnice, která v modálu okno
+            nezmenší - viz useAndroidKeyboardHeight.
+          */}
+          <View style={[styles.modalContent, { paddingBottom: modalBottomPadding }]}>
             <Text style={styles.modalTitle}>{getTitle()}</Text>
             <TextInput
               style={styles.searchInput}
@@ -237,7 +249,7 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
               placeholder={`${getTitle()} hledat...`}
               placeholderTextColor={colors.textMuted}
             />
-            <ScrollView style={styles.itemList}>
+            <ScrollView style={styles.itemList} keyboardShouldPersistTaps="handled">
               {filteredItems.map((item) => (
                 <TouchableOpacity key={item.id} style={styles.item} onPress={() => handleSelect(item)}>
                   <Text style={styles.itemText}>{item.name}</Text>

@@ -15,6 +15,7 @@ import {
   showFlash,
   state,
 } from './core.js';
+import { elements } from './elements.js';
 
 /**
  * Uživatelské účty aplikace. Jen pro roli admin - jsou tu hesla a mazání.

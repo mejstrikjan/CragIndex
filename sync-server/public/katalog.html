@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Katalog cest · CragIndex</title>
+    <meta
+      name="description"
+      content="Otevřená databáze lezeckých cest — oblasti, skály, sektory a cesty s obtížností a popisem."
+    />
+    <link rel="stylesheet" href="/katalog/styles.css" />
+    <link rel="stylesheet" href="/katalog/katalog.css" />
+  </head>
+  <body>
+    <div class="shell shell-wide">
+      <header class="header">
+        <div>
+          <p class="eyebrow">CragIndex</p>
+          <h1>Katalog cest</h1>
+          <p class="lead">
+            Otevřená databáze lezeckých cest. Prohlížet může kdokoliv, bez přihlášení.
+            Zapisovat výstupy a přispívat novými cestami jde v aplikaci.
+          </p>
+        </div>
+        <a class="app-cta" href="https://play.google.com/store/apps/details?id=app.cragindex.mobile">
+          Stáhnout aplikaci
+        </a>
+      </header>
+
+      <section class="card filters" aria-label="Filtry">
+        <div class="filter-row">
+          <label class="field field-grow">
+            <span>Hledat</span>
+            <input id="f-query" type="search" placeholder="název cesty, oblast, popis…" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Oblast</span>
+            <select id="f-area"><option value="">Všechny</option></select>
+          </label>
+          <label class="field">
+            <span>Typ</span>
+            <select id="f-type"><option value="">Všechny</option></select>
+          </label>
+          <label class="field">
+            <span>Obtížnost</span>
+            <select id="f-grade"><option value="">Všechny systémy</option></select>
+          </label>
+        </div>
+        <div class="filter-row filter-row-end">
+          <label class="checkbox">
+            <input id="f-described" type="checkbox" />
+            <span>Jen cesty s popisem</span>
+          </label>
+          <button id="f-reset" class="btn btn-ghost" type="button">Zrušit filtry</button>
+          <p id="result-count" class="result-count" role="status" aria-live="polite">Načítám…</p>
+        </div>
+      </section>
+
+      <div id="map-card" class="card map-card" hidden>
+        <div class="map-head">
+          <h2>Mapa</h2>
+          <button id="map-toggle" class="btn btn-ghost" type="button" aria-expanded="false">Zobrazit mapu</button>
+        </div>
+        <div id="map" class="map" hidden></div>
+        <p id="map-note" class="muted map-note" hidden></p>
+      </div>
+
+      <div class="workspace">
+        <section class="card list-card" aria-label="Seznam cest">
+          <div id="tree" class="tree"><p class="muted">Načítám katalog…</p></div>
+          <div id="pager" class="pager" hidden>
+            <button id="pager-prev" class="btn btn-ghost" type="button">Předchozí</button>
+            <span id="pager-info" class="muted"></span>
+            <button id="pager-next" class="btn btn-ghost" type="button">Další</button>
+          </div>
+        </section>
+
+        <section id="detail" class="card detail-card" aria-label="Detail cesty" aria-live="polite">
+          <p class="muted">Vyberte cestu v seznamu.</p>
+        </section>
+      </div>
+
+      <footer class="page-footer">
+        <a href="/">Úvod</a> · <a href="/terms">Podmínky</a> · <a href="/privacy">Zásady ochrany údajů</a>
+      </footer>
+    </div>
+
+    <script src="/katalog/katalog.js" type="module"></script>
+  </body>
+</html>

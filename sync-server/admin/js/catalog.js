@@ -22,6 +22,7 @@ import {
   buildClientBundleDiff,
   renderDiffList,
 } from './submissions.js';
+import { elements } from './elements.js';
 
 /**
  * Otevřená databáze: veřejné cesty, jejich historie a komunitní signály.
