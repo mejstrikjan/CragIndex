@@ -107,7 +107,7 @@ Optional env vars:
 - `SYNC_POSTGRES_DB` default: `climbapp_sync`
 - `SYNC_POSTGRES_USER` default: `climbapp`
 - `SYNC_POSTGRES_PASSWORD` default: `climbapp`
-- `SYNC_MIN_APP_VERSION` default: `2.7.0` (`0.0.0` turns the check off)
+- `SYNC_MIN_APP_VERSION` default: `2.8.0` (`0.0.0` turns the check off)
 - `SYNC_APP_UPDATE_URL` default: `https://play.google.com/store/apps/details?id=app.cragindex.mobile`
 - `SYNC_ADMIN_EMAIL` default: `admin@local`
 - `SYNC_ADMIN_PASSWORD` default: `admin1234`

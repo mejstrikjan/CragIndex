@@ -42,6 +42,29 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2.8.0',
+    date: '2026-11-24',
+    title: 'Fotky u zveřejněných cest a katalog na webu',
+    highlights: [
+      {
+        text: 'Fotka cesty se při zveřejnění dostane do katalogu i tehdy, když návrh čeká na schválení. Dřív se v tom případě ztratila.',
+        icon: 'image',
+      },
+      {
+        text: 'Katalog cest si teď jde prohlédnout i v prohlížeči, bez aplikace a bez přihlášení.',
+        icon: 'routes',
+      },
+      {
+        text: 'Moderátoři mohou přepnout aplikaci do režimu moderace. Spodní lišta se změní na frontu návrhů a reporty.',
+        icon: 'check',
+      },
+      {
+        text: 'Obsah už se neschovává pod spodní lištou telefonu a klávesnice nepřekrývá pole, do kterých píšete.',
+        icon: 'eye',
+      },
+    ],
+  },
+  {
     version: '2.7.0',
     date: '2026-11-23',
     title: 'Přihlášení přes Google',
