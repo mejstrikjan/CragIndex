@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+const { verifyGoogleIdToken } = require('./google-auth');
 const {
   createId,
   createOpaqueToken,
@@ -57,6 +59,102 @@ async function loginAdmin({ email, password }) {
       user: sanitizeAdminUserRow(user),
     };
   });
+}
+
+/**
+ * Přihlášení do adminu Google účtem.
+ *
+ * Záměrně **nezakládá** admin účty. Google tu jen prokazuje, že jsi vlastník
+ * e-mailu; jestli ten e-mail něco smí, rozhoduje dál tabulka `admin_users`,
+ * kam se dostaneš jen přes jiného admina nebo `make-admin.js`. Kdyby se účty
+ * zakládaly samy, stačilo by k adminu mít Google účet.
+ *
+ * Heslo zůstává funkční: tohle je druhá cesta dovnitř, ne náhrada.
+ */
+async function loginAdminWithGoogle({ idToken }) {
+  const profile = await verifyGoogleIdToken(idToken);
+
+  return withTransaction(async (client) => {
+    await purgeExpiredSessions(client);
+
+    const userResult = await client.query(
+      `
+        SELECT id, email, name, role, password_hash, active, created_at, updated_at
+        FROM admin_users
+        WHERE LOWER(email) = LOWER($1)
+      `,
+      [profile.email]
+    );
+
+    const user = userResult.rows[0];
+    // Stejná hláška pro „účet neexistuje" i „je zablokovaný". Jinak by šlo
+    // přes přihlašovací formulář zjišťovat, kdo je v projektu admin.
+    if (!user || !user.active) {
+      throw new AdminAuthError(
+        `Účet "${profile.email}" nemá přístup do administrace.`,
+        403
+      );
+    }
+
+    const sessionToken = createOpaqueToken();
+    const sessionId = createId('session');
+    const expiresAt = new Date(Date.now() + DEFAULT_SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+
+    await client.query(
+      `
+        INSERT INTO admin_sessions (id, user_id, token_hash, expires_at)
+        VALUES ($1, $2, $3, $4)
+      `,
+      [sessionId, user.id, hashSessionToken(sessionToken), expiresAt]
+    );
+
+    return {
+      token: sessionToken,
+      tokenType: 'Bearer',
+      expiresAt,
+      user: sanitizeAdminUserRow(user),
+    };
+  });
+}
+
+/**
+ * Udělí admin roli uživateli aplikace.
+ *
+ * Řeší přesně ten případ, kvůli kterému dřív musel admin do konzole: člověk
+ * už má účet v aplikaci a má se z něj stát moderátor. Páruje se e-mailem,
+ * stejně jako všechno ostatní mezi oběma světy.
+ *
+ * Heslo nikdo nezadává, protože `admin_users.password_hash` je povinný a
+ * vymýšlet za uživatele heslo je horší než mu ho vygenerovat. Vrací se jednou
+ * a dál se nedá zjistit; kdo má Google login, nepotřebuje ho vůbec.
+ *
+ * Už existujícímu admin účtu se jen upraví role a heslo zůstane.
+ */
+async function grantAdminRoleToEmail({ email, name, role }) {
+  const normalizedEmail = requireEmail(email);
+  const normalizedRole = requireRole(role);
+
+  const existing = await query(
+    `SELECT id, email, name, role, active FROM admin_users WHERE LOWER(email) = LOWER($1)`,
+    [normalizedEmail]
+  );
+
+  if (existing.rowCount > 0) {
+    const row = existing.rows[0];
+    const updated = await updateAdminUser(row.id, { role: normalizedRole, active: true });
+    return { user: updated, generatedPassword: null, created: false };
+  }
+
+  // 18 bajtů v base64url je 24 znaků bez znaků, co se pletou při přepisu.
+  const generatedPassword = crypto.randomBytes(18).toString('base64url');
+  const created = await createAdminUser({
+    email: normalizedEmail,
+    name: (typeof name === 'string' && name.trim()) || normalizedEmail.split('@')[0],
+    role: normalizedRole,
+    password: generatedPassword,
+  });
+
+  return { user: created, generatedPassword, created: true };
 }
 
 async function getAdminSession(token, { touch = true } = {}) {
@@ -411,6 +509,8 @@ function toIsoString(value) {
 module.exports = {
   AdminAuthError,
   createAdminUser,
+  grantAdminRoleToEmail,
+  loginAdminWithGoogle,
   deleteAdminUser,
   getAdminSession,
   listAdminUsers,

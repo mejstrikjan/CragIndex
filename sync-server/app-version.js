@@ -106,6 +106,11 @@ function isVersionCheckExempt(method, pathname) {
   if (pathname === '/auth/login') {
     return true;
   }
+  // Přihlášení Googlem z prohlížeče. Hlavičku s verzí nemá odkud vzít a CORS
+  // by ji stejně nepustil, stejně jako u přihlášení heslem výš.
+  if (pathname === '/auth/google' || pathname === '/auth/providers') {
+    return true;
+  }
   if (method === 'DELETE' && pathname === '/auth/account') {
     return true;
   }

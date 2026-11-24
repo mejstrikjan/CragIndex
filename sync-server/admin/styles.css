@@ -786,3 +786,41 @@ textarea {
   display: flex;
   gap: 8px;
 }
+
+/* Oddělovač nad Google přihlášením v auth kartě. */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 12px;
+  color: var(--muted, #6b7280);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.25;
+}
+
+#google-signin-button {
+  display: flex;
+  justify-content: center;
+}
+
+/* Řádek s polem a tlačítkem vedle sebe (udělení role v detailu účtu). */
+.field-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.field-row .field {
+  flex: 1 1 260px;
+}

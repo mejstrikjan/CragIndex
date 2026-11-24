@@ -41,6 +41,7 @@ import { SyncSettingsScreen } from '../screens/settings/SyncSettingsScreen';
 import { AccountSettingsScreen } from '../screens/settings/AccountSettingsScreen';
 import { AboutScreen } from '../screens/settings/AboutScreen';
 import { FeedbackScreen } from '../screens/FeedbackScreen';
+import { useModerator } from '../context/ModeratorContext';
 import { ModerationScreen } from '../screens/ModerationScreen';
 import { ModerationSubmissionsScreen } from '../screens/ModerationSubmissionsScreen';
 import { ModerationReportsScreen } from '../screens/ModerationReportsScreen';
@@ -120,6 +121,10 @@ export type TabParamList = {
   AreaHub: undefined;
   /** Jen v režimu oblasti - klepnutí režim opustí, obrazovka se nikdy nevykreslí. */
   LeaveArea: undefined;
+  /** Jen v admin režimu. */
+  AdminQueue: undefined;
+  AdminReports: undefined;
+  AdminHub: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -128,6 +133,7 @@ const Tab = createBottomTabNavigator<TabParamList>();
 function MainTabs() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { adminMode } = useModerator();
   const areaMode = useAreaMode();
   const toast = useToast();
   const [unreadNotifications, setUnreadNotifications] = useState(0);
@@ -226,6 +232,31 @@ function MainTabs() {
               },
             }}
           />
+        </>
+      ) : adminMode ? (
+        /*
+          Admin režim má vlastní lištu, ne další položku v té uživatelské.
+          Moderování a vlastní lezení jsou dvě různé činnosti a míchat je do
+          jedné navigace znamená, že si v obou překáží. Zpátky se přepíná
+          v profilu, který zůstává i tady - jinak by z režimu nevedla cesta
+          ven.
+
+          Režim oblasti se testuje dřív schválně: kdo stojí pod skalami,
+          nepotřebuje frontu návrhů, i kdyby měl režim zapnutý.
+        */
+        <>
+          <Tab.Screen
+            name="AdminQueue"
+            component={ModerationSubmissionsScreen}
+            options={{ title: 'Fronta' }}
+          />
+          <Tab.Screen
+            name="AdminReports"
+            component={ModerationReportsScreen}
+            options={{ title: 'Reporty' }}
+          />
+          <Tab.Screen name="AdminHub" component={ModerationScreen} options={{ title: 'Moderace' }} />
+          <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil' }} />
         </>
       ) : (
         <>

@@ -9,7 +9,9 @@ const {
   deleteAdminUser,
   getAdminSession,
   listAdminUsers,
+  grantAdminRoleToEmail,
   loginAdmin,
+  loginAdminWithGoogle,
   logoutAdmin,
   updateAdminUser,
   AdminAuthError,
@@ -20,6 +22,7 @@ const {
   UserAuthError,
   getUserSession,
   loginUser,
+  getAppUserById,
   loginWithGoogle,
   logoutUser,
   registerUser,
@@ -216,6 +219,7 @@ const RATE_LIMIT_BUCKETS = {
   'POST:/auth/login': { limit: 15, windowMs: RATE_LIMIT_WINDOW_MS },
   'POST:/auth/google': { limit: 15, windowMs: RATE_LIMIT_WINDOW_MS },
   'POST:/admin/api/auth/login': { limit: 20, windowMs: RATE_LIMIT_WINDOW_MS },
+  'POST:/admin/api/auth/google': { limit: 20, windowMs: RATE_LIMIT_WINDOW_MS },
 };
 const rateLimitState = new Map();
 
@@ -301,6 +305,9 @@ const server = http.createServer(async (request, response) => {
           password: true,
           google: isGoogleAuthConfigured(),
         },
+        // Client ID potřebuje i prohlížeč, aby mohl vykreslit Google tlačítko.
+        // Není to tajemství - je vidět v každém requestu, který appka pošle.
+        googleClientId: String(process.env.GOOGLE_WEB_CLIENT_ID || '').trim(),
       });
       return;
     }
@@ -343,6 +350,18 @@ const server = http.createServer(async (request, response) => {
       });
       sendJson(response, 200, {
         changed: true,
+      });
+      return;
+    }
+
+    // Přihlášení do adminu Google účtem.
+    //
+    // Nezakládá účty: Google jen prokáže vlastnictví e-mailu, o právech
+    // rozhoduje dál `admin_users`. Viz `loginAdminWithGoogle`.
+    if (request.method === 'POST' && requestUrl.pathname === '/admin/api/auth/google') {
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        session: await loginAdminWithGoogle({ idToken: body.idToken }),
       });
       return;
     }
@@ -1531,6 +1550,34 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 200, {
         account,
       });
+      return;
+    }
+
+    // Povýšení uživatele aplikace na admina nebo moderátora.
+    //
+    // Sedí u účtů, ne u admin uživatelů, protože se vychází z člověka, který
+    // už aplikaci používá - admin ho najde v seznamu a povýší, místo aby
+    // přepisoval e-mail do druhého formuláře a riskoval překlep. Překlep by
+    // tu byl drahý: role se páruje shodou e-mailu, takže by vznikl admin
+    // účet, ke kterému se nikdo nepřihlásí.
+    if (request.method === 'POST' && requestUrl.pathname.endsWith('/grant-admin') && requestUrl.pathname.startsWith('/admin/api/accounts/')) {
+      const auth = requireAdminAuth(adminSession);
+      assertAdminRole(auth, ['admin']);
+      const userId = decodeURIComponent(
+        requestUrl.pathname
+          .replace('/admin/api/accounts/', '')
+          .replace('/grant-admin', '')
+      );
+      const appUser = await getAppUserById(userId);
+      if (!appUser) {
+        throw new SyncRequestError(`Účet "${userId}" nebyl nalezen.`, 404);
+      }
+      const body = await readJsonBody(request);
+      sendJson(response, 200, await grantAdminRoleToEmail({
+        email: appUser.email,
+        name: appUser.username,
+        role: body.role,
+      }));
       return;
     }
 

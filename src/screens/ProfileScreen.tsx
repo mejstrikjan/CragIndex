@@ -41,7 +41,7 @@ export function ProfileScreen() {
   const [ascentCount, setAscentCount] = useState(0);
   const [sessionCount, setSessionCount] = useState(0);
   const [activeSessionName, setActiveSessionName] = useState<string | null>(null);
-  const { moderator } = useModerator();
+  const { moderator, adminMode, setAdminMode } = useModerator();
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [publishSummary, setPublishSummary] = useState({ published: 0, needsAttention: 0 });
   const [reputation, setReputation] = useState<PublisherReputation | null>(null);
@@ -180,12 +180,32 @@ export function ProfileScreen() {
         <>
           <SectionLabel>Moderace</SectionLabel>
           <ListGroup>
+            {/*
+              Přepínač režimu, ne odkaz na obrazovku. V admin režimu se změní
+              celá spodní lišta na moderační agendy; zpátky se jde tímhle
+              stejným řádkem, který v profilu zůstává i v admin režimu - jinak
+              by z něj nevedla cesta ven.
+            */}
             <ListRow
-              icon="lock"
-              title="Moderace"
-              subtitle="Návrhy, reporty, zpětná vazba a ověřování publisherů"
-              onPress={() => navigation.navigate('Moderation')}
+              icon={adminMode ? 'profile' : 'lock'}
+              title={adminMode ? 'Zpět do aplikace' : 'Přepnout do moderace'}
+              subtitle={
+                adminMode
+                  ? 'Vrátí oblasti, deník a mapu'
+                  : 'Lišta se přepne na frontu návrhů, reporty a moderaci'
+              }
+              onPress={() => {
+                void setAdminMode(!adminMode);
+              }}
             />
+            {adminMode ? null : (
+              <ListRow
+                icon="chevron"
+                title="Moderace jednorázově"
+                subtitle="Návrhy, reporty, zpětná vazba a ověřování publisherů"
+                onPress={() => navigation.navigate('Moderation')}
+              />
+            )}
           </ListGroup>
         </>
       ) : null}

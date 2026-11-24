@@ -26,6 +26,14 @@
           </label>
           <button id="login-button" class="button button-primary" type="submit">Přihlásit se</button>
         </form>
+        <!--
+          Google přihlášení se zobrazí jen když ho server umí a zná client ID.
+          Nezakládá účty - jen pustí dovnitř e-mail, který už v admin_users je.
+        -->
+        <div id="google-signin-block" hidden>
+          <p class="auth-divider">nebo</p>
+          <div id="google-signin-button"></div>
+        </div>
       </article>
     </section>
 
@@ -1040,6 +1048,25 @@
               <section class="form-section">
                 <h3>Souhrn dat</h3>
                 <div id="account-stat-grid" class="mini-stat-grid"></div>
+              </section>
+
+              <section class="form-section">
+                <h3>Oprávnění</h3>
+                <p id="account-admin-state" class="hint">Bez role v administraci.</p>
+                <div class="field-row">
+                  <label class="field">
+                    <span>Role</span>
+                    <select id="account-admin-role">
+                      <option value="moderator">moderator — fronta, reporty, zpětná vazba</option>
+                      <option value="admin">admin — navíc účty, role a provoz</option>
+                      <option value="editor">editor — jen katalog</option>
+                    </select>
+                  </label>
+                  <button id="account-grant-admin-button" class="button button-secondary" type="button">
+                    Udělit roli
+                  </button>
+                </div>
+                <p id="account-admin-password" class="hint" hidden></p>
               </section>
 
               <div class="form-actions">

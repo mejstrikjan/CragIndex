@@ -103,6 +103,42 @@ export function updateAccountPasswordUi(account) {
   elements.accountResetPasswordButton.textContent = buttonLabel;
   elements.accountResetPasswordButton.dataset.defaultLabel = buttonLabel;
   elements.accountPasswordHint.textContent = hint;
+
+  renderAccountAdminState(account);
+}
+
+/**
+ * Ukáže, jestli účet už nějakou roli v administraci má.
+ *
+ * Bere se z načteného seznamu admin uživatelů a páruje se e-mailem — stejně,
+ * jako to dělá server. Bez téhle informace by admin udělovat roli naslepo
+ * a nevěděl, že ji náhodou snižuje.
+ */
+function renderAccountAdminState(account) {
+  elements.accountAdminPassword.hidden = true;
+  elements.accountAdminPassword.textContent = '';
+
+  const email = String(account?.email || '').toLowerCase();
+  const match = email
+    ? (state.adminUsers || []).find((row) => String(row.email || '').toLowerCase() === email)
+    : null;
+
+  if (!account) {
+    elements.accountAdminState.textContent = 'Roli lze udělit až po uložení účtu.';
+    elements.accountGrantAdminButton.disabled = true;
+    return;
+  }
+
+  elements.accountGrantAdminButton.disabled = false;
+  if (match) {
+    elements.accountAdminState.textContent = match.active
+      ? `Už má roli "${match.role}". Udělením se role přepíše.`
+      : `Má roli "${match.role}", ale účet je deaktivovaný. Udělením se zase zapne.`;
+    elements.accountAdminRole.value = match.role;
+  } else {
+    elements.accountAdminState.textContent =
+      'Bez role v administraci. Udělením získá přístup do adminu i do moderace v mobilu.';
+  }
 }
 
 export function renderAccountStats(account) {
@@ -188,6 +224,52 @@ export async function handleAccountDelete() {
     showFlash('error', String(error), 'app');
   } finally {
     setButtonBusy(elements.accountDeleteButton, false, 'Smazat účet i data');
+  }
+}
+
+/**
+ * Udělí vybranému uživateli roli v administraci.
+ *
+ * Vychází se z účtu v aplikaci, ne z e-mailu psaného ručně: role se páruje
+ * shodou e-mailu, takže překlep by vyrobil admin účet, ke kterému se nikdo
+ * nepřihlásí. Takhle e-mail přijde z databáze.
+ */
+export async function handleAccountGrantAdmin() {
+  try {
+    const payload = buildAccountPayload();
+    const role = elements.accountAdminRole.value;
+
+    if (!window.confirm(
+      `Udělit účtu "${payload.userId}" roli "${role}"? Získá přístup do administrace i moderace v mobilu.`
+    )) {
+      return;
+    }
+
+    setButtonBusy(elements.accountGrantAdminButton, true, 'Uděluji…');
+    const result = await fetchJson(
+      `/admin/api/accounts/${encodeURIComponent(payload.userId)}/grant-admin`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+      }
+    );
+
+    if (result.generatedPassword) {
+      // Heslo se ukáže jednou a nikde se neukládá. Kdo má Google login,
+      // nepotřebuje ho vůbec - proto je to poznámka, ne varování.
+      elements.accountAdminPassword.hidden = false;
+      elements.accountAdminPassword.textContent =
+        `Vygenerované heslo do adminu: ${result.generatedPassword} — zobrazí se jen teď. ` +
+        'Kdo se přihlašuje Googlem, heslo nepotřebuje.';
+    }
+
+    showFlash('success', `Role "${role}" udělena.`, 'app');
+    await refreshAll();
+  } catch (error) {
+    showFlash('error', String(error), 'app');
+  } finally {
+    setButtonBusy(elements.accountGrantAdminButton, false, 'Udělit roli');
   }
 }
 

@@ -11,6 +11,7 @@ const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 const LOGIN_METHOD_KEY = 'login_method';
 const AREA_MODE_AREA_KEY = 'area_mode_area_id';
 const AREA_SESSION_PROMPT_KEY = 'area_mode_session_prompt_answered';
+const ADMIN_MODE_KEY = 'admin_mode_enabled';
 
 export async function getThemePreference(): Promise<ThemePreference> {
   const db = await getDatabase();
@@ -209,4 +210,30 @@ export async function saveAreaSessionPromptAnswered(areaId: string): Promise<voi
 export async function clearAreaSessionPromptAnswered(): Promise<void> {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM app_preferences WHERE key = ?', [AREA_SESSION_PROMPT_KEY]);
+}
+
+/**
+ * Je zapnutý admin režim?
+ *
+ * Drží se stejně jako režim oblasti, tedy přes restart: kdo zavřel aplikaci
+ * ve frontě návrhů, má ji po otevření zase před sebou. Sám o sobě nic
+ * neodemyká — pořád platí, co řekne server o roli. Tohle je jen „chci teď
+ * vidět moderaci místo svého deníku".
+ */
+export async function getAdminModeEnabled(): Promise<boolean> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM app_preferences WHERE key = ?',
+    [ADMIN_MODE_KEY]
+  );
+  return row?.value === 'true';
+}
+
+export async function saveAdminModeEnabled(enabled: boolean): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO app_preferences (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [ADMIN_MODE_KEY, enabled ? 'true' : 'false']
+  );
 }

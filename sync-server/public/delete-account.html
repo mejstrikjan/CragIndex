@@ -44,6 +44,21 @@
           </button>
           <p class="meta" id="status"></p>
         </form>
+
+        <!--
+          Účet založený přes Google žádné heslo nemá, takže formulář nahoře
+          by mu nikdy neprošel a o smazání by musel psát e-mailem. Tohle je
+          pro něj druhá cesta: Google prokáže vlastnictví účtu místo hesla,
+          potvrzení slovem SMAZAT platí pro obě stejně.
+        -->
+        <div id="google-block" hidden>
+          <p class="auth-divider">nebo</p>
+          <p class="muted">
+            Přihlásili jste se do aplikace přes Google a heslo nemáte?
+            Potvrďte smazání tímto tlačítkem — napište <strong>SMAZAT</strong> do pole výš.
+          </p>
+          <div id="google-button"></div>
+        </div>
  
         <h2>Alternativa</h2>
         <p class="muted">
@@ -70,6 +85,76 @@
         try { return JSON.parse(text); } catch (e) { return null; }
       }
  
+      // Google cesta: token z Google -> session ze serveru -> smazání účtu.
+      async function deleteWithToken(token) {
+        setStatus('Mažu účet…', 'info');
+        const deleteRes = await fetch('/auth/account', {
+          method: 'DELETE',
+          headers: { 'Authorization': 'Bearer ' + token },
+        });
+        const deletePayload = await readJson(deleteRes);
+        if (!deleteRes.ok) {
+          throw new Error((deletePayload && deletePayload.message) ? deletePayload.message : ('HTTP ' + deleteRes.status));
+        }
+        setStatus('Hotovo. Účet byl odstraněn.', 'success');
+        form.reset();
+      }
+
+      async function handleGoogleCredential(credential) {
+        const confirmValue = (document.getElementById('confirm').value || '').trim();
+        if (confirmValue !== 'SMAZAT') {
+          setStatus('Do pole potvrzení napište SMAZAT.', 'error');
+          return;
+        }
+        try {
+          setStatus('Ověřuji účet…', 'info');
+          const res = await fetch('/auth/google', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken: credential }),
+          });
+          const payload = await readJson(res);
+          if (!res.ok) {
+            throw new Error((payload && payload.message) ? payload.message : ('HTTP ' + res.status));
+          }
+          const token = payload && payload.session && payload.session.token;
+          if (!token) {
+            throw new Error('Server nevrátil platnou session.');
+          }
+          await deleteWithToken(token);
+        } catch (err) {
+          setStatus(String(err && err.message ? err.message : err), 'error');
+        }
+      }
+
+      (async function setupGoogle() {
+        try {
+          const res = await fetch('/auth/providers');
+          const config = await readJson(res);
+          if (!config || !config.providers || !config.providers.google || !config.googleClientId) {
+            return;
+          }
+          await new Promise(function (resolve, reject) {
+            const tag = document.createElement('script');
+            tag.src = 'https://accounts.google.com/gsi/client';
+            tag.async = true;
+            tag.onload = resolve;
+            tag.onerror = function () { reject(new Error('skript se nenacetl')); };
+            document.head.appendChild(tag);
+          });
+          window.google.accounts.id.initialize({
+            client_id: config.googleClientId,
+            callback: function (resp) { handleGoogleCredential(resp && resp.credential); },
+          });
+          window.google.accounts.id.renderButton(document.getElementById('google-button'), {
+            type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', locale: 'cs',
+          });
+          document.getElementById('google-block').hidden = false;
+        } catch (err) {
+          console.warn('[delete-account] Google přihlášení není dostupné', err);
+        }
+      })();
+
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         setStatus('', '');

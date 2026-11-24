@@ -18,6 +18,10 @@ const TAB_ICONS: Record<string, IconName> = {
   // Režim oblasti má vlastní, kratší lištu.
   AreaHub: 'pin',
   LeaveArea: 'close',
+  // Admin režim má taky vlastní lištu.
+  AdminQueue: 'upload',
+  AdminReports: 'warning',
+  AdminHub: 'check',
 };
 
 export function TabBarIcon({ name, focused, badge }: TabBarIconProps) {

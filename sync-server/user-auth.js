@@ -789,7 +789,30 @@ function toIsoString(value) {
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
 }
 
+/**
+ * Najde aplikační účet podle jeho ID.
+ *
+ * Používá se při udělování admin role: potřebujeme e-mail z `app_users`, a ne
+ * ze `sync_records`, kde profil nemusí být - ten vzniká až synchronizací.
+ * Uživatel, co si jen založil účet, by se tam nenašel.
+ */
+async function getAppUserById(userId) {
+  const normalized = typeof userId === 'string' ? userId.trim() : '';
+  if (!normalized) {
+    return null;
+  }
+  const result = await query(
+    `SELECT user_id, email, username, active FROM app_users WHERE LOWER(user_id) = LOWER($1)`,
+    [normalized]
+  );
+  const row = result.rows[0];
+  return row
+    ? { userId: row.user_id, email: row.email, username: row.username, active: row.active }
+    : null;
+}
+
 module.exports = {
+  getAppUserById,
   adminResetUserPassword,
   changeUserPassword,
   UserAuthError,

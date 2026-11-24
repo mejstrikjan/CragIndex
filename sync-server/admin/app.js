@@ -2,6 +2,7 @@ import { elements } from './js/elements.js';
 import {
   createNewAccount,
   handleAccountDelete,
+  handleAccountGrantAdmin,
   handleAccountPasswordReset,
   handleAccountSave,
   loadAccount,
@@ -112,6 +113,7 @@ document.addEventListener('DOMContentLoaded', () => {
   clearPendingSubmissionSelection();
   applyLocationState();
   hydrateSession();
+  void setupGoogleSignIn();
 
   // Tlačítko zpět v prohlížeči vrací o krok v administraci, ne pryč z ní.
   window.addEventListener('hashchange', () => {
@@ -126,7 +128,13 @@ function cacheElements() {
   elements.authFlashMessage = document.getElementById('auth-flash-message');
   elements.flashMessage = document.getElementById('flash-message');
   elements.loginForm = document.getElementById('login-form');
+  elements.accountAdminState = document.getElementById('account-admin-state');
+  elements.accountAdminRole = document.getElementById('account-admin-role');
+  elements.accountGrantAdminButton = document.getElementById('account-grant-admin-button');
+  elements.accountAdminPassword = document.getElementById('account-admin-password');
   elements.loginButton = document.getElementById('login-button');
+  elements.googleSignInBlock = document.getElementById('google-signin-block');
+  elements.googleSignInButton = document.getElementById('google-signin-button');
   elements.loginEmail = document.getElementById('login-email');
   elements.loginPassword = document.getElementById('login-password');
   elements.connectionBadge = document.getElementById('connection-badge');
@@ -355,6 +363,7 @@ function bindEvents() {
   elements.catalogDeleteButton.addEventListener('click', () => handleCatalogDelete());
   elements.accountDeleteButton.addEventListener('click', () => handleAccountDelete());
   elements.accountResetPasswordButton.addEventListener('click', () => handleAccountPasswordReset());
+  elements.accountGrantAdminButton.addEventListener('click', () => handleAccountGrantAdmin());
   elements.adminUserDeleteButton.addEventListener('click', () => handleAdminUserDelete());
   elements.pendingSubmissionApproveButton.addEventListener('click', () => handlePendingSubmissionApprove());
   elements.pendingSubmissionChangesRequestedButton.addEventListener('click', () => handlePendingSubmissionChangesRequested());
@@ -603,6 +612,96 @@ async function handleLogin() {
     showFlash('error', String(error), 'auth');
   } finally {
     setButtonBusy(elements.loginButton, false, 'Přihlásit se');
+  }
+}
+
+/**
+ * Přihlášení Googlem.
+ *
+ * Používá Google Identity Services: skript vykreslí vlastní tlačítko a po
+ * výběru účtu zavolá `callback` s ID tokenem. Ten se pošle na server, který
+ * ověří podpis a vydá admin session - stejnou, jakou dává heslo.
+ *
+ * Nenačítáme to natvrdo v HTML: dokud server Google neumí nebo nezná client
+ * ID, nemá smysl tahat cizí skript a mást prázdným tlačítkem.
+ */
+async function setupGoogleSignIn() {
+  let config;
+  try {
+    config = await fetchJson('/auth/providers', {}, { skipAuth: true });
+  } catch (error) {
+    console.warn('[admin] nepodařilo se zjistit způsoby přihlášení', error);
+    return;
+  }
+
+  const clientId = config?.googleClientId || '';
+  if (!config?.providers?.google || !clientId) {
+    return;
+  }
+
+  try {
+    await loadGoogleIdentityScript();
+  } catch (error) {
+    console.warn('[admin] Google Identity Services se nenačetly', error);
+    return;
+  }
+
+  window.google.accounts.id.initialize({
+    client_id: clientId,
+    callback: (credentialResponse) => {
+      void submitGoogleCredential(credentialResponse?.credential || '');
+    },
+  });
+  window.google.accounts.id.renderButton(elements.googleSignInButton, {
+    type: 'standard',
+    theme: 'outline',
+    size: 'large',
+    text: 'signin_with',
+    locale: 'cs',
+  });
+  elements.googleSignInBlock.hidden = false;
+}
+
+function loadGoogleIdentityScript() {
+  if (window.google?.accounts?.id) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const tag = document.createElement('script');
+    tag.src = 'https://accounts.google.com/gsi/client';
+    tag.async = true;
+    tag.onload = resolve;
+    tag.onerror = () => reject(new Error('Skript Google se nepodařilo načíst.'));
+    document.head.appendChild(tag);
+  });
+}
+
+async function submitGoogleCredential(idToken) {
+  if (!idToken) {
+    showFlash('error', 'Google nevrátil přihlašovací token.', 'auth');
+    return;
+  }
+
+  hideFlash('auth');
+  try {
+    const response = await fetchJson(
+      '/admin/api/auth/google',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      },
+      { skipAuth: true }
+    );
+
+    state.token = response.session?.token || '';
+    state.session = response.session || null;
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, state.token);
+    showLoggedInState();
+    await refreshAll();
+    showFlash('success', 'Přihlášení proběhlo.', 'app');
+  } catch (error) {
+    showFlash('error', String(error), 'auth');
   }
 }
 
