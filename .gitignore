@@ -47,3 +47,7 @@ sync-server/data/*.json
 
 # credentials (Google Play service account)
 /credentials/
+
+# zalohy databaze - obsahuji data uzivatelu vcetne hashu hesel
+sync-server/data/backups/
+*.dump

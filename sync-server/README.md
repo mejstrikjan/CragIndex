@@ -65,6 +65,53 @@ Then from the repository root:
 npm run sync:server
 ```
 
+## Tests
+
+```bash
+cd sync-server
+npm test
+```
+
+Uses the test runner built into Node (`node --test`, Node 18+), so the tests
+need no extra dependency and no database. Test files live in `tests/` and are
+named `*.test.js`; `npm test` discovers them on its own.
+
+Covered so far are the pure modules where a bug is most expensive and hardest
+to spot from the outside:
+
+| File | What it guards |
+| --- | --- |
+| `tests/app-version.test.js` | version comparison and the 426 for outdated clients; also the invariant that `latestVersion` is never below `minVersion` |
+| `tests/auth-crypto.test.js` | password hashing and verification, opaque tokens, session-token hashes |
+| `tests/catalog-model.test.js` | `normalizeCatalogEntry` (the gate every catalog write goes through) and duplicate scoring |
+| `tests/catalog-history.test.js` | the edit diff a moderator approves against |
+| `tests/backup-plan.test.js` | backup retention - which dumps are kept and which are deleted |
+| `tests/backup-s3.test.js` | AWS SigV4 request signing, checked against signatures produced independently by `botocore` |
+
+Modules that talk to the database are not covered yet - those need a running
+Postgres and belong to a separate integration suite.
+
+## Backups
+
+The database is backed up by a separate Railway service that runs
+`backup/backup.js` on a cron schedule: one `pg_dump`, verify, upload, prune,
+exit. It runs from the same image as the server, with a different start
+command, so `postgresql-client` is part of this `Dockerfile`.
+
+Setup, environment variables, the restore procedure and why a logical dump is
+kept alongside Railway's volume snapshots: **[backup/README.md](backup/README.md)**.
+
+Short version:
+
+```bash
+BACKUP_DATABASE_URL='postgres://climbapp:climbapp@127.0.0.1:5432/climbapp_sync' \
+BACKUP_DIR=./tmp-zalohy \
+node backup/backup.js
+```
+
+The catalog of routes and the contributors' pending submissions are the only
+data here that cannot be rebuilt from git, which is what the backup is for.
+
 ## Run In Docker
 
 From the repository root:

@@ -62,5 +62,25 @@ services:
       retries: 5
       start_period: 5s
 
+  # Zaloha databaze. Nebezi sama - spousti se rucne:
+  #   docker compose run --rm backup
+  # Na Railway tahle sluzba bezi ze stejne image jako server, jen s jinym
+  # startovacim prikazem a s nastavenym cronem. Viz sync-server/backup/README.md.
+  backup:
+    build:
+      context: ./sync-server
+    profiles: ["backup"]
+    command: ["node", "backup/backup.js"]
+    environment:
+      BACKUP_DATABASE_URL: "postgres://${SYNC_POSTGRES_USER:-climbapp}:${SYNC_POSTGRES_PASSWORD:-climbapp}@postgres:5432/${SYNC_POSTGRES_DB:-climbapp_sync}"
+      BACKUP_DIR: "/backups"
+      BACKUP_KEEP_DAYS: "${BACKUP_KEEP_DAYS:-14}"
+      BACKUP_KEEP_MIN: "${BACKUP_KEEP_MIN:-7}"
+    volumes:
+      - ./sync-server/data/backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   sync-server-postgres-data:
