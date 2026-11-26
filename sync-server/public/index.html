@@ -11,37 +11,55 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/">CragIndex</a>
+        <nav class="topnav" aria-label="Hlavní">
+          <a href="/katalog">Katalog cest</a>
+          <a href="/privacy">Soukromí</a>
+          <a href="/terms">Podmínky</a>
+        </nav>
+      </div>
+    </header>
+
     <div class="shell">
       <header class="header">
-        <div>
-          <p class="eyebrow">CragIndex</p>
-          <h1>Lezecký deník a otevřený katalog cest</h1>
-          <p class="lead">
-            Zapisujte si výstupy a sessiony i bez signálu pod skalami a prohlížejte
-            komunitní databázi lezeckých cest. Aplikace funguje offline, data se
-            synchronizují, jakmile je připojení.
-          </p>
+        <h1>Lezecký deník a otevřený katalog cest</h1>
+        <p class="lead">
+          Zapisujte si výstupy a sessiony i bez signálu pod skalami a prohlížejte
+          komunitní databázi lezeckých cest. Aplikace funguje offline, data se
+          synchronizují, jakmile je připojení.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="/katalog">Otevřít katalog cest</a>
+          <a class="btn btn-ghost" href="https://play.google.com/store/apps/details?id=app.cragindex.mobile">
+            Stáhnout aplikaci
+          </a>
         </div>
       </header>
 
-      <main class="card">
-        <h2>Co aplikace umí</h2>
-        <ul>
-          <li>Deník výstupů a sessionů, který funguje offline</li>
-          <li>Katalog oblastí, skal, sektorů a cest s filtry a hledáním</li>
-          <li>Offline balíčky oblastí včetně fotek pro místa bez signálu</li>
-          <li>Komunitní návrhy, úpravy a moderace veřejných záznamů</li>
-        </ul>
+      <main class="feature-grid">
+        <section class="feature">
+          <h2>Deník bez signálu</h2>
+          <p>Výstupy a sessiony se zapisují offline a synchronizují, až je připojení.</p>
+        </section>
+        <section class="feature">
+          <h2>Katalog cest</h2>
+          <p>Oblasti, skály, sektory a cesty s filtry a hledáním. Na webu i bez přihlášení.</p>
+        </section>
+        <section class="feature">
+          <h2>Offline balíčky</h2>
+          <p>Celá oblast včetně fotek stažená do telefonu pro místa bez signálu.</p>
+        </section>
+        <section class="feature">
+          <h2>Komunitní databáze</h2>
+          <p>Návrhy nových cest, opravy a moderace veřejných záznamů.</p>
+        </section>
+      </main>
 
-        <h2>Katalog cest</h2>
-        <p>
-          Otevřenou databázi cest si můžete prohlédnout rovnou v prohlížeči,
-          bez přihlášení a bez aplikace.
-        </p>
-        <p><a href="/katalog">Otevřít katalog cest</a></p>
-
+      <section class="card">
         <h2>Dokumenty</h2>
-        <ul>
+        <ul class="link-list">
           <li><a href="/terms">Podmínky používání</a></li>
           <li><a href="/privacy">Zásady ochrany osobních údajů</a></li>
           <li><a href="/delete-account">Odstranění účtu a dat</a></li>
@@ -53,9 +71,7 @@
           nebo žádosti ohledně dat pište na
           <a href="mailto:honzikmejstrik@gmail.com">honzikmejstrik@gmail.com</a>.
         </p>
-
-        <p class="meta">Poslední aktualizace: 2026-11-23</p>
-      </main>
+      </section>
     </div>
   </body>
 </html>

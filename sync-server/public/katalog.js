@@ -5,11 +5,16 @@
  * proto se v odpovědích nevrací nic osobního (`my_rating` a spol. jsou null).
  * Žádný build step, žádný framework: stejný přístup jako zbytek webu.
  *
- * Stav drží adresa (`?q=&area=&type=&page=`), takže hledání jde poslat
- * odkazem a zpětné tlačítko dělá, co má.
+ * Rozložení je pracovní plocha: tabulka cest v boxu s vlastním scrollem,
+ * vedle ní panel s detailem a mapou. Stránka jako celek se na širokém
+ * displeji neposouvá.
+ *
+ * Stav drží adresa (`?q=&area=&type=&page=&cesta=`), takže hledání jde
+ * poslat odkazem a zpětné tlačítko dělá, co má.
  */
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 100;
+const PLAY_URL = 'https://play.google.com/store/apps/details?id=app.cragindex.mobile';
 
 const state = {
   routes: [],
@@ -17,8 +22,7 @@ const state = {
   page: 0,
   areas: [],
   selectedId: null,
-  mapReady: false,
-  mapVisible: false,
+  tab: 'detail',
   mapyApiKey: '',
 };
 
@@ -27,8 +31,9 @@ const el = {};
 function cacheElements() {
   const ids = [
     'f-query', 'f-area', 'f-type', 'f-grade', 'f-described', 'f-reset',
-    'result-count', 'tree', 'detail', 'pager', 'pager-prev', 'pager-next',
-    'pager-info', 'map', 'map-card', 'map-toggle', 'map-note',
+    'result-count', 'rows', 'table-scroll', 'table-empty', 'detail', 'side',
+    'pager', 'pager-prev', 'pager-next', 'pager-info',
+    'tab-detail', 'tab-map', 'map-pane', 'map', 'map-note',
   ];
   for (const id of ids) {
     el[id] = document.getElementById(id);
@@ -100,11 +105,13 @@ async function loadAreas() {
   try {
     const data = await getJson('/catalog/areas');
     state.areas = data.items || [];
+    const current = el['f-area'].value;
     el['f-area'].innerHTML =
       '<option value="">Všechny</option>' +
       state.areas
         .map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${a.routeCount})</option>`)
         .join('');
+    el['f-area'].value = current;
   } catch (error) {
     console.warn('[katalog] oblasti se nepodařilo načíst', error);
   }
@@ -116,15 +123,17 @@ async function loadRoutes() {
     const data = await getJson(`/catalog/routes?${buildQuery()}`);
     state.routes = data.items || [];
     state.total = typeof data.total === 'number' ? data.total : state.routes.length;
-    renderTree();
+    renderRows();
     renderPager();
     fillFilterOptions();
     renderResultCount();
-    if (state.mapVisible) {
+    if (state.tab === 'map') {
       renderMap();
     }
   } catch (error) {
-    el['tree'].innerHTML = `<p class="muted">Katalog se nepodařilo načíst: ${escapeHtml(error.message)}</p>`;
+    el['rows'].innerHTML = '';
+    showTableMessage(`Katalog se nepodařilo načíst: ${error.message}`);
+    el['pager'].hidden = true;
     el['result-count'].textContent = '';
   }
 }
@@ -136,7 +145,7 @@ async function loadRoutes() {
 function fillFilterOptions() {
   const fill = (select, values, label) => {
     const current = select.value;
-    const options = [...new Set(values.filter(Boolean))].sort();
+    const options = [...new Set([...values, current].filter(Boolean))].sort();
     if (!options.length) return;
     select.innerHTML =
       `<option value="">${label}</option>` +
@@ -152,57 +161,60 @@ function renderResultCount() {
   const to = Math.min(state.total, (state.page + 1) * PAGE_SIZE);
   el['result-count'].textContent = state.total === 0
     ? 'Nic nenalezeno'
-    : `${from}–${to} z ${state.total} cest`;
+    : `${from}–${to} z ${state.total}`;
 }
 
-/* ---------- strom ---------- */
+/* ---------- tabulka ---------- */
 
-function groupRoutes(items) {
-  const areas = new Map();
-  for (const item of items) {
-    const areaName = item.area?.name || 'Bez oblasti';
-    if (!areas.has(areaName)) areas.set(areaName, new Map());
-    const groups = areas.get(areaName);
-    // Skála a sektor jsou nepovinné, takže se slévají do jednoho popisku.
-    const parts = [item.crag?.name, item.sector?.name].filter(Boolean);
-    const groupName = parts.length ? parts.join(' · ') : 'Bez sektoru';
-    if (!groups.has(groupName)) groups.set(groupName, []);
-    groups.get(groupName).push(item);
-  }
-  return areas;
+function showTableMessage(text) {
+  el['table-empty'].textContent = text;
+  el['table-empty'].hidden = !text;
 }
 
-function renderTree() {
+/**
+ * Server řadí podle oblasti, skály, sektoru a názvu, takže stačí vložit
+ * řádek s oblastí pokaždé, když se změní - bez dalšího seskupování.
+ */
+function renderRows() {
   if (!state.routes.length) {
-    el['tree'].innerHTML = '<p class="muted">Žádná cesta neodpovídá filtrům.</p>';
+    el['rows'].innerHTML = '';
+    showTableMessage('Žádná cesta neodpovídá filtrům.');
     return;
   }
 
-  const areas = groupRoutes(state.routes);
-  const openAll = areas.size <= 3;
+  showTableMessage('');
   let html = '';
-  for (const [areaName, groups] of areas) {
-    const areaCount = [...groups.values()].reduce((sum, list) => sum + list.length, 0);
-    html += `<details class="tree-area" ${openAll ? 'open' : ''}>`;
-    html += `<summary>${escapeHtml(areaName)}<span class="tree-count">${areaCount}</span></summary>`;
-    for (const [groupName, list] of groups) {
-      html += `<details class="tree-group" ${openAll ? 'open' : ''}>`;
-      html += `<summary>${escapeHtml(groupName)}<span class="tree-count">${list.length}</span></summary>`;
-      for (const item of list) {
-        const grade = item.route?.grade || '—';
-        const meta = [item.route?.type, item.route?.description ? 'popis' : null].filter(Boolean).join(' · ');
-        html += `<button class="route-row" type="button" data-id="${escapeHtml(item.id)}"`;
-        html += ` aria-current="${item.id === state.selectedId}">`;
-        html += `<span class="route-grade">${escapeHtml(grade)}</span>`;
-        html += `<span>${escapeHtml(item.route?.name || 'Bez názvu')}</span>`;
-        html += `<span class="route-meta">${escapeHtml(meta)}</span>`;
-        html += '</button>';
-      }
-      html += '</details>';
+  let lastArea = null;
+  for (const item of state.routes) {
+    const areaName = item.area?.name || 'Bez oblasti';
+    if (areaName !== lastArea) {
+      html += `<tr class="group-row"><th colspan="5" scope="colgroup">${escapeHtml(areaName)}</th></tr>`;
+      lastArea = areaName;
     }
-    html += '</details>';
+
+    const route = item.route || {};
+    // Skála a sektor jsou nepovinné, takže se slévají do jednoho sloupce.
+    const place = [item.crag?.name, item.sector?.name].filter(Boolean).join(' · ');
+    const name = route.name || 'Bez názvu';
+    html += `<tr class="route-row" data-id="${escapeHtml(item.id)}" aria-selected="${item.id === state.selectedId}">`;
+    html += `<td class="c-grade">${escapeHtml(route.grade || '—')}</td>`;
+    html += `<td><button class="row-btn" type="button" title="${escapeHtml(name)}">${escapeHtml(name)}</button></td>`;
+    html += `<td class="c-sector" title="${escapeHtml(place)}">${escapeHtml(place || '—')}</td>`;
+    html += `<td class="c-type">${escapeHtml(route.type || '—')}</td>`;
+    html += `<td class="c-desc">${route.description ? '<span title="Cesta má popis">✓</span>' : ''}</td>`;
+    html += '</tr>';
   }
-  el['tree'].innerHTML = html;
+  el['rows'].innerHTML = html;
+}
+
+function markSelectedRow({ reveal = false } = {}) {
+  for (const row of el['rows'].querySelectorAll('.route-row')) {
+    const selected = row.dataset.id === state.selectedId;
+    row.setAttribute('aria-selected', String(selected));
+    if (selected && reveal) {
+      row.scrollIntoView({ block: 'nearest' });
+    }
+  }
 }
 
 function renderPager() {
@@ -213,14 +225,46 @@ function renderPager() {
   el['pager-next'].disabled = state.page + 1 >= pages;
 }
 
-/* ---------- detail ---------- */
-
-async function selectRoute(id) {
-  state.selectedId = id;
-  for (const row of el['tree'].querySelectorAll('.route-row')) {
-    row.setAttribute('aria-current', String(row.dataset.id === id));
-  }
+function goToPage(page) {
+  state.page = page;
   writeUrlState();
+  loadRoutes();
+  el['table-scroll'].scrollTop = 0;
+}
+
+/* ---------- boční panel ---------- */
+
+function showTab(tab) {
+  state.tab = tab;
+  const isMap = tab === 'map';
+  el['tab-detail'].setAttribute('aria-selected', String(!isMap));
+  el['tab-map'].setAttribute('aria-selected', String(isMap));
+  el['detail'].hidden = isMap;
+  el['map-pane'].hidden = !isMap;
+  if (isMap) {
+    renderMap();
+  }
+}
+
+/**
+ * Pod sebou naskládané rozložení (úzký displej) má detail až pod tabulkou,
+ * takže by výběr cesty nebyl vidět. Na širokém je panel vedle a nic se
+ * posouvat nemusí.
+ */
+function revealSidePanel() {
+  if (window.matchMedia('(max-width: 899px)').matches) {
+    el['side'].scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+async function selectRoute(id, { push = true, switchTab = true, reveal = false } = {}) {
+  state.selectedId = id;
+  markSelectedRow({ reveal });
+  if (push) writeUrlState();
+  if (switchTab) {
+    showTab('detail');
+    revealSidePanel();
+  }
   el['detail'].innerHTML = '<p class="muted">Načítám…</p>';
 
   try {
@@ -228,10 +272,21 @@ async function selectRoute(id) {
       getJson(`/catalog/routes/${encodeURIComponent(id)}`),
       getJson(`/catalog/routes/${encodeURIComponent(id)}/photos`).catch(() => ({ items: [] })),
     ]);
+    // Mezitím mohl uživatel kliknout jinam; starší odpověď nesmí přepsat novější.
+    if (state.selectedId !== id) return;
     renderDetail(item, photos.items || []);
   } catch (error) {
+    if (state.selectedId !== id) return;
     el['detail'].innerHTML = `<p class="muted">Cestu se nepodařilo načíst: ${escapeHtml(error.message)}</p>`;
   }
+}
+
+function clearDetail() {
+  el['detail'].innerHTML = '<p class="muted">Vyberte cestu v seznamu.</p>';
+}
+
+function formatCoordinate(value) {
+  return typeof value === 'number' ? value.toFixed(5) : null;
 }
 
 function renderDetail(item, photos) {
@@ -244,50 +299,60 @@ function renderDetail(item, photos) {
   if (quality.publisher_verification_status === 'verified') badges.push('<span class="badge">Ověřený publisher</span>');
   if (signals.disputed) badges.push('<span class="badge warn">Potřebuje kontrolu</span>');
 
+  const lat = formatCoordinate(route.latitude);
+  const lon = formatCoordinate(route.longitude);
+  const rating = item.rating_summary || {};
+
   const facts = [
     ['Obtížnost', [route.grade, route.grade_system].filter(Boolean).join(' · ')],
     ['Typ', route.type],
-    ['Oblast', item.area?.name],
-    ['Skála', item.crag?.name],
-    ['Sektor', item.sector?.name],
     ['Skála / povrch', route.rock_type],
+    ['Souřadnice', lat && lon ? `${lat}, ${lon}` : null, 'mono'],
+    ['Hodnocení', rating.rating_count > 0
+      ? `${Number(rating.average_rating).toFixed(1)} z 5 (${rating.rating_count}×)`
+      : null],
     ['Přidal', route.uploaded_by_name || route.author_name],
   ].filter(([, value]) => value);
 
-  let html = '';
-  if (photos.length) {
-    html += '<div class="detail-photos">';
-    for (const photo of photos.slice(0, 8)) {
-      html += `<img src="/catalog/photos/${encodeURIComponent(photo.id)}/file?variant=full"`;
-      html += ` alt="${escapeHtml(photo.caption || route.name || 'Fotka cesty')}" loading="lazy" />`;
-    }
-    html += '</div>';
-  }
+  const crumbs = [item.area?.name, item.crag?.name, item.sector?.name].filter(Boolean);
 
-  html += `<h2>${escapeHtml(route.name || 'Bez názvu')}</h2>`;
+  let html = '<div class="detail-head">';
+  html += `<span class="grade-chip">${escapeHtml(route.grade || '—')}</span>`;
+  html += `<div><h2>${escapeHtml(route.name || 'Bez názvu')}</h2>`;
+  if (crumbs.length) {
+    html += `<p class="crumbs">${crumbs.map(escapeHtml).join(' › ')}</p>`;
+  }
+  html += '</div></div>';
+
   if (badges.length) html += `<div class="badge-row">${badges.join('')}</div>`;
 
   html += '<dl class="detail-facts">';
-  for (const [label, value] of facts) {
-    html += `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`;
+  for (const [label, value, className] of facts) {
+    html += `<dt>${escapeHtml(label)}</dt>`;
+    html += `<dd${className ? ` class="${className}"` : ''}>${escapeHtml(value)}</dd>`;
   }
   html += '</dl>';
 
   if (route.description) {
-    html += `<p>${escapeHtml(route.description)}</p>`;
+    html += `<p class="detail-text">${escapeHtml(route.description)}</p>`;
   }
 
-  const rating = item.rating_summary || {};
-  if (rating.rating_count > 0) {
-    html += `<p class="muted">Hodnocení ${Number(rating.average_rating).toFixed(1)} z 5`;
-    html += ` (${rating.rating_count}×)</p>`;
+  if (photos.length) {
+    html += '<div class="detail-photos">';
+    for (const photo of photos.slice(0, 8)) {
+      const base = `/catalog/photos/${encodeURIComponent(photo.id)}/file`;
+      html += `<a href="${base}?variant=full" target="_blank" rel="noopener">`;
+      html += `<img src="${base}?variant=thumb"`;
+      html += ` alt="${escapeHtml(photo.caption || route.name || 'Fotka cesty')}" loading="lazy" /></a>`;
+    }
+    html += '</div>';
   }
 
-  html += '<p class="muted">Zapsat výstup, uložit si cestu nebo navrhnout opravu jde v aplikaci.</p>';
-  html += '<a class="app-cta" href="https://play.google.com/store/apps/details?id=app.cragindex.mobile">';
-  html += 'Otevřít v aplikaci</a>';
+  html += '<p class="detail-note">Zapsat výstup, uložit si cestu nebo navrhnout opravu jde v aplikaci.</p>';
+  html += `<a class="btn btn-primary btn-sm" href="${PLAY_URL}">Otevřít v aplikaci</a>`;
 
   el['detail'].innerHTML = html;
+  el['detail'].scrollTop = 0;
 }
 
 /* ---------- mapa ---------- */
@@ -299,16 +364,9 @@ async function setupMap() {
   } catch {
     state.mapyApiKey = '';
   }
-
-  el['map-card'].hidden = false;
-  if (!state.mapyApiKey) {
-    // Bez klíče mapu nenabízíme vůbec, ať se neklepe na tlačítko, které
-    // skončí prázdným šedým obdélníkem.
-    el['map-toggle'].hidden = true;
-    el['map-note'].hidden = false;
-    el['map-note'].textContent =
-      'Mapa je dočasně nedostupná — serveru chybí klíč k mapovým podkladům.';
-  }
+  // Bez klíče mapu nenabízíme vůbec, ať se neklepe na záložku, která
+  // skončí prázdným šedým obdélníkem.
+  el['tab-map'].hidden = !state.mapyApiKey;
 }
 
 function loadScript(src) {
@@ -335,7 +393,13 @@ let markerLayer = null;
 
 async function renderMap() {
   if (!state.mapyApiKey) return;
-  await ensureLeaflet();
+  try {
+    await ensureLeaflet();
+  } catch (error) {
+    el['map-note'].hidden = false;
+    el['map-note'].textContent = `Mapu se nepodařilo načíst: ${error.message}`;
+    return;
+  }
 
   if (!mapInstance) {
     mapInstance = window.L.map(el['map']).setView([49.8, 15.5], 7);
@@ -346,6 +410,10 @@ async function renderMap() {
     markerLayer = window.L.layerGroup().addTo(mapInstance);
   }
 
+  // Mapa se do schovaného prvku kreslí špatně; velikost se musí přepočítat
+  // dřív, než se podle ní počítá výřez.
+  mapInstance.invalidateSize();
+
   markerLayer.clearLayers();
   const points = [];
   for (const item of state.routes) {
@@ -355,19 +423,21 @@ async function renderMap() {
     if (typeof lat !== 'number' || typeof lon !== 'number') continue;
     points.push([lat, lon]);
     window.L.marker([lat, lon])
-      .bindPopup(`<strong>${escapeHtml(item.route?.name || '')}</strong><br>${escapeHtml(item.route?.grade || '')}`)
-      .on('click', () => selectRoute(item.id))
+      .bindPopup(
+        `<strong>${escapeHtml(item.route?.name || '')}</strong> ${escapeHtml(item.route?.grade || '')}<br>` +
+        `<button class="popup-link" type="button" data-id="${escapeHtml(item.id)}">Zobrazit detail</button>`
+      )
+      // Klepnutí na špendlík cestu označí v tabulce, ale z mapy neodskočí.
+      .on('click', () => selectRoute(item.id, { switchTab: false, reveal: true }))
       .addTo(markerLayer);
   }
 
   el['map-note'].hidden = points.length > 0;
   if (!points.length) {
-    el['map-note'].textContent = 'Žádná z vyfiltrovaných cest nemá souřadnice.';
+    el['map-note'].textContent = 'Žádná z vypsaných cest nemá souřadnice.';
   } else {
     mapInstance.fitBounds(points, { padding: [30, 30], maxZoom: 14 });
   }
-  // Mapa se kreslí do schovaného prvku špatně, tohle ji po zobrazení srovná.
-  setTimeout(() => mapInstance.invalidateSize(), 0);
 }
 
 /* ---------- události ---------- */
@@ -380,6 +450,7 @@ function onFilterChange({ immediate = false } = {}) {
     state.page = 0;
     writeUrlState();
     loadRoutes();
+    el['table-scroll'].scrollTop = 0;
   };
   if (immediate) run();
   else searchTimer = window.setTimeout(run, 250);
@@ -400,50 +471,59 @@ function bindEvents() {
     onFilterChange({ immediate: true });
   });
 
-  el['tree'].addEventListener('click', (event) => {
+  el['rows'].addEventListener('click', (event) => {
     const row = event.target.closest('.route-row');
     if (row) selectRoute(row.dataset.id);
   });
 
+  // Šipky nahoru a dolů přecházejí mezi cestami jako v tabulkovém editoru.
+  el['rows'].addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const buttons = [...el['rows'].querySelectorAll('.row-btn')];
+    const index = buttons.indexOf(document.activeElement);
+    if (index === -1) return;
+    const next = buttons[index + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (next) {
+      event.preventDefault();
+      next.focus();
+    }
+  });
+
   el['pager-prev'].addEventListener('click', () => {
-    if (state.page === 0) return;
-    state.page -= 1;
-    writeUrlState();
-    loadRoutes();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (state.page > 0) goToPage(state.page - 1);
+  });
+  el['pager-next'].addEventListener('click', () => goToPage(state.page + 1));
+
+  el['tab-detail'].addEventListener('click', () => showTab('detail'));
+  el['tab-map'].addEventListener('click', () => showTab('map'));
+
+  el['map'].addEventListener('click', (event) => {
+    const link = event.target.closest('.popup-link');
+    if (link) selectRoute(link.dataset.id);
   });
 
-  el['pager-next'].addEventListener('click', () => {
-    state.page += 1;
-    writeUrlState();
-    loadRoutes();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  });
-
-  el['map-toggle'].addEventListener('click', async () => {
-    state.mapVisible = !state.mapVisible;
-    el['map'].hidden = !state.mapVisible;
-    el['map-toggle'].textContent = state.mapVisible ? 'Skrýt mapu' : 'Zobrazit mapu';
-    el['map-toggle'].setAttribute('aria-expanded', String(state.mapVisible));
-    if (state.mapVisible) await renderMap();
-  });
-
-  window.addEventListener('popstate', () => {
+  window.addEventListener('popstate', async () => {
     readUrlState();
-    loadRoutes().then(() => {
-      if (state.selectedId) selectRoute(state.selectedId);
-    });
+    await loadRoutes();
+    if (state.selectedId) {
+      selectRoute(state.selectedId, { push: false, switchTab: false, reveal: true });
+    } else {
+      clearDetail();
+    }
   });
 }
 
 async function start() {
   cacheElements();
   bindEvents();
-  readUrlState();
+  // Nabídka oblastí se plní ze serveru, takže hodnota z adresy do ní jde
+  // dosadit až potom - proto se adresa čte po načtení oblastí.
   await loadAreas();
-  await loadRoutes();
-  setupMap();
-  if (state.selectedId) await selectRoute(state.selectedId);
+  readUrlState();
+  await Promise.all([loadRoutes(), setupMap()]);
+  if (state.selectedId) {
+    await selectRoute(state.selectedId, { push: false, switchTab: false, reveal: true });
+  }
 }
 
 start();

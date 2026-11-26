@@ -11,79 +11,102 @@
     <link rel="stylesheet" href="/katalog/styles.css" />
     <link rel="stylesheet" href="/katalog/katalog.css" />
   </head>
-  <body>
-    <div class="shell shell-wide">
-      <header class="header">
-        <div>
-          <p class="eyebrow">CragIndex</p>
-          <h1>Katalog cest</h1>
-          <p class="lead">
-            Otevřená databáze lezeckých cest. Prohlížet může kdokoliv, bez přihlášení.
-            Zapisovat výstupy a přispívat novými cestami jde v aplikaci.
-          </p>
-        </div>
-        <a class="app-cta" href="https://play.google.com/store/apps/details?id=app.cragindex.mobile">
+  <body class="catalog-page">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/">CragIndex</a>
+        <nav class="topnav" aria-label="Hlavní">
+          <a href="/katalog" aria-current="page">Katalog cest</a>
+          <a href="/privacy">Soukromí</a>
+          <a href="/terms">Podmínky</a>
+        </nav>
+        <a class="btn btn-primary btn-sm" href="https://play.google.com/store/apps/details?id=app.cragindex.mobile">
           Stáhnout aplikaci
         </a>
-      </header>
+      </div>
+    </header>
 
-      <section class="card filters" aria-label="Filtry">
-        <div class="filter-row">
-          <label class="field field-grow">
-            <span>Hledat</span>
-            <input id="f-query" type="search" placeholder="název cesty, oblast, popis…" autocomplete="off" />
-          </label>
-          <label class="field">
-            <span>Oblast</span>
-            <select id="f-area"><option value="">Všechny</option></select>
-          </label>
-          <label class="field">
-            <span>Typ</span>
-            <select id="f-type"><option value="">Všechny</option></select>
-          </label>
-          <label class="field">
-            <span>Obtížnost</span>
-            <select id="f-grade"><option value="">Všechny systémy</option></select>
-          </label>
-        </div>
-        <div class="filter-row filter-row-end">
-          <label class="checkbox">
-            <input id="f-described" type="checkbox" />
-            <span>Jen cesty s popisem</span>
-          </label>
-          <button id="f-reset" class="btn btn-ghost" type="button">Zrušit filtry</button>
-          <p id="result-count" class="result-count" role="status" aria-live="polite">Načítám…</p>
-        </div>
+    <main class="catalog">
+      <h1 hidden>Katalog cest</h1>
+
+      <section class="toolbar" aria-label="Filtry">
+        <label class="field field-grow">
+          <span>Hledat</span>
+          <input id="f-query" type="search" placeholder="název cesty, oblast, popis…" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Oblast</span>
+          <select id="f-area"><option value="">Všechny</option></select>
+        </label>
+        <label class="field">
+          <span>Typ</span>
+          <select id="f-type"><option value="">Všechny</option></select>
+        </label>
+        <label class="field">
+          <span>Obtížnost</span>
+          <select id="f-grade"><option value="">Všechny systémy</option></select>
+        </label>
+        <label class="checkbox">
+          <input id="f-described" type="checkbox" />
+          <span>Jen s popisem</span>
+        </label>
+        <button id="f-reset" class="btn btn-ghost" type="button">Zrušit filtry</button>
       </section>
 
-      <div id="map-card" class="card map-card" hidden>
-        <div class="map-head">
-          <h2>Mapa</h2>
-          <button id="map-toggle" class="btn btn-ghost" type="button" aria-expanded="false">Zobrazit mapu</button>
-        </div>
-        <div id="map" class="map" hidden></div>
-        <p id="map-note" class="muted map-note" hidden></p>
-      </div>
-
       <div class="workspace">
-        <section class="card list-card" aria-label="Seznam cest">
-          <div id="tree" class="tree"><p class="muted">Načítám katalog…</p></div>
-          <div id="pager" class="pager" hidden>
-            <button id="pager-prev" class="btn btn-ghost" type="button">Předchozí</button>
+        <section class="panel" aria-label="Seznam cest">
+          <div class="panel-head">
+            <h2>Cesty</h2>
+            <p id="result-count" class="result-count" role="status" aria-live="polite">Načítám…</p>
+          </div>
+          <div id="table-scroll" class="table-scroll">
+            <table class="routes">
+              <colgroup>
+                <col class="col-grade" />
+                <col />
+                <col class="col-sector" />
+                <col class="col-type" />
+                <col class="col-desc" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Obt.</th>
+                  <th scope="col">Cesta</th>
+                  <th scope="col">Skála · sektor</th>
+                  <th scope="col" class="c-type">Typ</th>
+                  <th scope="col" class="c-desc">Popis</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+            <p id="table-empty" class="table-empty">Načítám katalog…</p>
+          </div>
+          <div id="pager" class="panel-foot" hidden>
+            <button id="pager-prev" class="btn btn-ghost btn-sm" type="button">‹ Předchozí</button>
             <span id="pager-info" class="muted"></span>
-            <button id="pager-next" class="btn btn-ghost" type="button">Další</button>
+            <button id="pager-next" class="btn btn-ghost btn-sm" type="button">Další ›</button>
           </div>
         </section>
 
-        <section id="detail" class="card detail-card" aria-label="Detail cesty" aria-live="polite">
-          <p class="muted">Vyberte cestu v seznamu.</p>
+        <section id="side" class="panel" aria-label="Detail cesty a mapa">
+          <div class="panel-head tabs" role="tablist">
+            <button id="tab-detail" class="tab" type="button" role="tab" aria-selected="true" aria-controls="detail">
+              Detail
+            </button>
+            <button id="tab-map" class="tab" type="button" role="tab" aria-selected="false" aria-controls="map-pane" hidden>
+              Mapa
+            </button>
+          </div>
+          <div id="detail" class="panel-body" role="tabpanel" aria-labelledby="tab-detail" aria-live="polite">
+            <p class="muted">Vyberte cestu v seznamu.</p>
+          </div>
+          <div id="map-pane" class="map-pane" role="tabpanel" aria-labelledby="tab-map" hidden>
+            <div id="map" class="map"></div>
+            <p id="map-note" class="map-note" hidden></p>
+          </div>
         </section>
       </div>
-
-      <footer class="page-footer">
-        <a href="/">Úvod</a> · <a href="/terms">Podmínky</a> · <a href="/privacy">Zásady ochrany údajů</a>
-      </footer>
-    </div>
+    </main>
 
     <script src="/katalog/katalog.js" type="module"></script>
   </body>
