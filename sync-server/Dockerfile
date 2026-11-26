@@ -7,7 +7,7 @@ FROM node:24-bookworm-slim
 # Verze klienta musi byt stejna nebo vyssi nez verze serveru, jinak pg_dump
 # odmitne dumpovat. Proto se bere z repozitare PGDG, ne z Debianu, ktery nabizi
 # jen starsi vetev. Zjisteni verze serveru: SELECT version();
-ARG POSTGRES_CLIENT_VERSION=17
+ARG POSTGRES_CLIENT_VERSION=18
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
   && install -d /usr/share/postgresql-common/pgdg \
