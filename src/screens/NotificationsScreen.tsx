@@ -16,6 +16,7 @@ import { SkeletonRowList } from '../components/Skeleton';
 import { useModerator } from '../context/ModeratorContext';
 import { UpdateAvailableBanner } from '../components/UpdateAvailableBanner';
 import { useToast } from '../ui/toast';
+import type { RootStackParamList } from '../navigation/AppNavigator';
 import {
   fetchNotificationHistory,
   fetchUnreadCount,
@@ -29,12 +30,6 @@ import {
   NOTIFICATION_TYPE_LABELS,
   type NotificationHistoryFilters,
 } from '../services/notificationService';
-
-type RootStackParamList = {
-  RouteCatalog: undefined;
-  RouteDetail: { routeId: string };
-  NotificationPreferences: undefined;
-};
 
 type StatusFilter = NonNullable<NotificationHistoryFilters['status']>;
 
@@ -175,8 +170,11 @@ export function NotificationsScreen() {
       }
 
       if (notification.payload?.catalogRouteId) {
+        // Notifikace nese katalogové ID, ne lokální. Dřív se posílalo jako
+        // `routeId`, takže se v telefonu nic nenašlo a detail zůstal prázdný.
+        // Sjednocený detail si podle katalogového ID dohledá obojí.
         navigation.navigate('RouteDetail', {
-          routeId: notification.payload.catalogRouteId,
+          catalogRouteId: notification.payload.catalogRouteId,
         });
       }
     },

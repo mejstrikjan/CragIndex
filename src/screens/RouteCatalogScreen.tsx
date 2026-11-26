@@ -58,8 +58,8 @@ interface CatalogSection {
  * Rework: zmizel šestiřádkový úvodní odstavec a pás metadat (server, účet,
  * režim, cache), filtry se přesunuly do bottom sheetu a karta cesty ukazuje
  * jen to, podle čeho se vybírá. Hodnocení, historie, komentáře a nahlášení
- * problému žijí v CatalogRouteDetailScreen, takže v seznamu nejsou desítky
- * rozbalovacích panelů.
+ * problému žijí v detailu cesty (`RouteDetailScreen`), takže v seznamu nejsou
+ * desítky rozbalovacích panelů.
  */
 export function RouteCatalogScreen() {
   const { colors } = useAppTheme();
@@ -272,12 +272,12 @@ export function RouteCatalogScreen() {
 
   const handleOpenRoute = useCallback(
     (bundle: PublicRouteBundle) => {
-      navigation.navigate('CatalogRouteDetail', {
-        bundle,
-        downloaded: localCatalogIds.has(bundle.id),
-      });
+      // Detail cesty je jeden pro vlastní i katalogovou cestu. Záznam se
+      // předává s sebou, aby se po otevření nečekalo na síť; obrazovka si
+      // pak dohledá, jestli ji uživatel nemá i u sebe.
+      navigation.navigate('RouteDetail', { catalogRouteId: bundle.id, bundle });
     },
-    [localCatalogIds, navigation]
+    [navigation]
   );
 
   return (

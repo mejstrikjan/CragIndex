@@ -342,8 +342,11 @@ export function RouteListScreen() {
                     title={item.route.name}
                     subtitle={buildPublicSubtitle(item, downloaded)}
                     value={item.route.grade || undefined}
+                    // Stejná obrazovka jako u vlastní cesty. Přepínač
+                    // Moje / Veřejné dřív vedl na dvě různě vypadající
+                    // místa, i když to byla tatáž cesta.
                     onPress={() =>
-                      navigation.navigate('CatalogRouteDetail', { bundle: item, downloaded })
+                      navigation.navigate('RouteDetail', { catalogRouteId: item.id, bundle: item })
                     }
                   />
                 </ListGroup>

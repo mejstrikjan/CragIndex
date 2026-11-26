@@ -25,7 +25,6 @@ import { ProfileScreen } from '../screens/ProfileScreen';
 import { LogbookScreen } from '../screens/LogbookScreen';
 import { AddAscentScreen } from '../screens/AddAscentScreen';
 import { AddAreaScreen } from '../screens/AddAreaScreen';
-import { CatalogRouteDetailScreen } from '../screens/CatalogRouteDetailScreen';
 import { CatalogAreasScreen } from '../screens/CatalogAreasScreen';
 import { CatalogAreaDetailScreen } from '../screens/CatalogAreaDetailScreen';
 import { AuthScreen } from '../screens/AuthScreen';
@@ -64,7 +63,25 @@ export type RootStackParamList = {
       }
     | undefined;
   AddArea: { areaId?: string } | undefined;
-  RouteDetail: { routeId: string };
+  /**
+   * Detail cesty — jeden pro cestu vlastní i pro tu z veřejného katalogu.
+   *
+   * Dřív byly obrazovky dvě (`RouteDetail` a `CatalogRouteDetail`) a stejné
+   * klepnutí v jednom seznamu vedlo na dvě různě vypadající místa. Teď je
+   * jedna a pozná si sama, co o cestě ví:
+   *
+   * - `routeId` — cesta, kterou má uživatel u sebe,
+   * - `catalogRouteId` — cesta z katalogu; lokální kopii si dohledá sama,
+   * - `bundle` — už načtený katalogový záznam, aby se po otevření ze seznamu
+   *   nečekalo na síť. Obrazovka si ho pak na pozadí ještě obnoví.
+   *
+   * Aspoň jedno z `routeId` / `catalogRouteId` / `bundle` musí přijít.
+   */
+  RouteDetail: {
+    routeId?: string;
+    catalogRouteId?: string;
+    bundle?: PublicRouteBundle;
+  };
   /**
    * Seznam cest v oblasti nebo sektoru.
    *
@@ -80,7 +97,6 @@ export type RootStackParamList = {
     cragId?: string | null;
   };
   AddAscent: { routeId: string; ascentId?: string };
-  CatalogRouteDetail: { bundle: PublicRouteBundle; downloaded: boolean };
   CatalogAreas: { areas: PublicCatalogAreaSummary[]; watchedAreaIds: string[] };
   CatalogAreaDetail: { area: PublicCatalogAreaSummary; watched: boolean };
   /**
@@ -164,7 +180,22 @@ function MainTabs() {
         včetně Deníku, Mapy i Profilu a nezmizí odchodem z oblasti.
       */}
       <GlobalSessionBar />
+      {/*
+        Klíč odpovídá tomu, "kde uživatel je": konkrétní oblast, admin režim,
+        nebo normální aplikace. Při přechodu mezi nimi se lišta přestaví,
+        a protože se tím mění i sada záložek, je potřeba přistát na té první
+        v nové sadě - tedy na rozcestníku oblasti.
+
+        Bez toho zůstal uživatel stát na záložce, která v nové sadě nemusí být
+        vůbec. Klepnutí na oblast na mapě tím mapu odstranilo zpod ruky:
+        přepnula se sada záložek, Mapa v ní nebyla a člověk, který se chtěl
+        jen podívat, se k mapě dostal zpátky jen přes "Opustit".
+
+        Klíč obsahuje `areaId`, ne jen "jsem v oblasti", takže přechod z jedné
+        oblasti do druhé taky přistane na jejím rozcestníku.
+      */}
       <Tab.Navigator
+        key={areaMode.areaId ?? (adminMode ? 'admin-mode' : 'default')}
         screenOptions={({ route }) => ({
         tabBarIcon: ({ focused }) => (
           <TabBarIcon
@@ -205,6 +236,12 @@ function MainTabs() {
             component={AreaHubScreen}
             options={{ title: areaMode.areaName ?? 'Oblast' }}
           />
+          {/*
+            Mapa zůstává i v režimu oblasti. Je to nejpřirozenější způsob, jak
+            se do oblasti dostat, takže je potřeba, aby po vstupu nezmizela -
+            jinak se uživatel nemůže podívat vedle, aniž by oblast opustil.
+          */}
+          <Tab.Screen name="Map" component={MapScreen} options={{ title: 'Mapa', headerShown: false }} />
           <Tab.Screen name="Logbook" component={LogbookScreen} options={{ title: 'Deník' }} />
           <Tab.Screen
             name="LeaveArea"
@@ -317,6 +354,10 @@ export function AppNavigator() {
                 title: route.params.sectorName ?? route.params.areaName,
               })}
             />
+            {/*
+              Jedna obrazovka pro vlastní i katalogovou cestu. Nadpis zůstává
+              obecný, protože než se cesta dohledá, ještě není co pojmenovat.
+            */}
             <Stack.Screen name="RouteDetail" component={RouteDetailScreen} options={{ title: 'Detail cesty' }} />
             <Stack.Screen
               name="AddAscent"
@@ -331,11 +372,6 @@ export function AppNavigator() {
               name="RouteCatalog"
               component={RouteCatalogScreen}
               options={{ title: 'Veřejný katalog' }}
-            />
-            <Stack.Screen
-              name="CatalogRouteDetail"
-              component={CatalogRouteDetailScreen}
-              options={{ title: 'Veřejná cesta' }}
             />
             <Stack.Screen
               name="CatalogAreaDetail"

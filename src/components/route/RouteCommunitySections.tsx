@@ -1,46 +1,34 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
-  buildCatalogPhotoUri,
   createPublicRouteComment,
   createPublicRouteReport,
-  fetchCatalogPhotos,
-  downloadPublicRoute,
   fetchPublicRouteComments,
   fetchPublicRouteHistory,
   PublicRouteVersion,
   ratePublicRoute,
   submitPublicRouteValidation,
   withdrawPublicRouteValidation,
-} from '../services/syncService';
-import { getSyncAccount, refreshSyncSession } from '../database/syncRepository';
-import { getRouteByCatalogRouteId } from '../database/routeRepository';
-import type { RootStackParamList } from '../navigation/AppNavigator';
+} from '../../services/syncService';
 import {
   PublicRouteBundle,
   PublicRouteComment,
   PublicRouteReportReasonCode,
   PublicRouteValidationSignal,
   PublicRouteValidationVerdict,
-} from '../types';
-import { AppColors, useAppTheme, useThemedStyles } from '../theme';
-import { radius, spacing, typography } from '../theme/tokens';
-import { Screen, SectionHint, SectionLabel } from '../components/Screen';
-import { BottomSheet } from '../components/BottomSheet';
-import { Button } from '../components/Button';
-import { Chip, ChipRow } from '../components/Chip';
-import { ListGroup, ListRow } from '../components/ListRow';
-import { StarRating } from '../components/StarRating';
-import { PhotoGallery } from '../components/PhotoGallery';
-import { RouteHeader } from '../components/RouteHeader';
-import { useToast } from '../ui/toast';
+} from '../../types';
+import { AppColors, useAppTheme, useThemedStyles } from '../../theme';
+import { radius, spacing, typography } from '../../theme/tokens';
+import { SectionHint, SectionLabel } from '../Screen';
+import { BottomSheet } from '../BottomSheet';
+import { Button } from '../Button';
+import { Chip, ChipRow } from '../Chip';
+import { ListGroup, ListRow } from '../ListRow';
+import { StarRating } from '../StarRating';
+import { PhotoGallery } from '../PhotoGallery';
+import { useToast } from '../../ui/toast';
 import {
   buildCatalogVersionActorLabel,
-  buildRouteQualityBadges,
-  buildRouteQualitySummary,
-  buildSectionLocationLabel,
   COMMUNITY_SIGNAL_LABELS,
   COMMUNITY_SIGNAL_ORDER,
   formatCatalogTimestamp,
@@ -48,7 +36,21 @@ import {
   formatCommunityRatingMeta,
   formatCommunitySignalMeta,
   getCommunitySignals,
-} from '../utils/catalog';
+} from '../../utils/catalog';
+
+/**
+ * Veřejná část cesty: hodnocení, potvrzení od komunity, zdroj, historie,
+ * fotky, komentáře a nahlášení problému.
+ *
+ * Žije v komponentě, ne v obrazovce, protože detail cesty je jeden pro cestu
+ * vlastní i katalogovou. Tyhle sekce se ukážou jen tehdy, když cesta má svůj
+ * záznam v otevřené databázi — u čistě vlastní cesty není co hodnotit ani
+ * komentovat.
+ *
+ * Stav si drží sama a o změnách záznamu dává vědět přes `onBundleChange`:
+ * hodnocení i potvrzení vrací ze serveru celý aktualizovaný záznam, takže
+ * obrazovka nad tím nemusí nic přepočítávat.
+ */
 
 const REPORT_REASON_OPTIONS: Array<{ value: PublicRouteReportReasonCode; label: string }> = [
   { value: 'incorrect', label: 'Chybné údaje' },
@@ -58,28 +60,22 @@ const REPORT_REASON_OPTIONS: Array<{ value: PublicRouteReportReasonCode; label: 
   { value: 'other', label: 'Jiný problém' },
 ];
 
-/**
- * Detail veřejné cesty z katalogu.
- *
- * Všechno, co se dřív rozbalovalo přímo v kartě seznamu — hodnocení,
- * historie verzí, komentáře a formulář nahlášení — je tady. Seznam katalogu
- * tak zůstává projížděcí a tahle obrazovka má na detaily místo.
- */
-export function CatalogRouteDetailScreen() {
+interface RouteCommunitySectionsProps {
+  bundle: PublicRouteBundle;
+  /** Je po ruce přihlášený sync účet? Bez něj jsou hlasování a komentáře zamčené. */
+  accountConfigured: boolean;
+  onBundleChange: (bundle: PublicRouteBundle) => void;
+}
+
+export function RouteCommunitySections({
+  bundle,
+  accountConfigured,
+  onBundleChange,
+}: RouteCommunitySectionsProps) {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { params } = useRoute<RouteProp<RootStackParamList, 'CatalogRouteDetail'>>();
   const toast = useToast();
 
-  const [bundle, setBundle] = useState<PublicRouteBundle>(params.bundle);
-  const [downloaded, setDownloaded] = useState(params.downloaded);
-  const [accountConfigured, setAccountConfigured] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  // Úvodní fotka, aby katalogová cesta vypadala stejně jako ta vlastní.
-  // Zpětná vazba si všimla, že se otevírají dva pohledy na tutéž cestu
-  // a obrázek je jen v jednom z nich.
-  const [heroPhotoUri, setHeroPhotoUri] = useState<string | null>(null);
   const [rating, setRating] = useState(false);
   const [validatingSignal, setValidatingSignal] = useState<PublicRouteValidationSignal | null>(null);
 
@@ -98,26 +94,16 @@ export function CatalogRouteDetailScreen() {
   const [reportDraft, setReportDraft] = useState('');
   const [reportSubmitting, setReportSubmitting] = useState(false);
 
-  const retired = bundle.route.route_status === 'retired';
   const communitySignals = getCommunitySignals(bundle);
-  const qualityBadges = buildRouteQualityBadges(bundle.quality);
-  const qualitySummary = buildRouteQualitySummary(bundle.quality);
-
-  // Název cesty patří do hlavičky navigace, ne do další karty v obsahu.
-  useEffect(() => {
-    navigation.setOptions({ title: bundle.route.name });
-  }, [bundle.route.name, navigation]);
-
-  useEffect(() => {
-    refreshSyncSession()
-      .then((account) => setAccountConfigured(account.isAuthenticated))
-      .catch(() => setAccountConfigured(false));
-  }, []);
 
   // Historie a komentáře se načtou hned při otevření detailu. V seznamu to
   // dřív znamenalo request na každé rozbalení karty.
   useEffect(() => {
     let cancelled = false;
+    setHistoryLoading(true);
+    setCommentsLoading(true);
+    setHistoryError('');
+    setCommentsError('');
 
     fetchPublicRouteHistory(bundle.id, 8)
       .then((items) => {
@@ -158,130 +144,6 @@ export function CatalogRouteDetailScreen() {
     };
   }, [bundle.id]);
 
-  const handleDownload = useCallback(async () => {
-    setDownloading(true);
-    try {
-      const result = await downloadPublicRoute(bundle, accountConfigured);
-      if (result.alreadyPresent) {
-        setDownloaded(true);
-        toast.show({ title: 'Už staženo', message: 'Tato cesta už je v lokální databázi.', variant: 'info' });
-        return;
-      }
-
-      setDownloaded(true);
-
-      if (result.syncSummary) {
-        toast.show({
-          title: result.linkedExisting ? 'Cesta propojena a synchronizována' : 'Cesta stažena a synchronizována',
-          message: result.linkedExisting
-            ? `Našli jsme stejnou lokální cestu a propojili ji s katalogem. Odesláno: ${result.syncSummary.pushed}, staženo zpět: ${result.syncSummary.upserted}.`
-            : `Odesláno: ${result.syncSummary.pushed}, staženo zpět: ${result.syncSummary.upserted}.`,
-          variant: 'success',
-          durationMs: 5200,
-        });
-      } else if (result.linkedExisting) {
-        toast.show({
-          title: 'Cesta propojena s katalogem',
-          message:
-            'Našli jsme stejnou lokální cestu a místo duplikátu jsme ji rovnou napojili na otevřenou databázi.',
-          variant: 'success',
-          durationMs: 4200,
-        });
-      } else if (accountConfigured) {
-        toast.show({
-          title: 'Cesta stažena',
-          message: 'Cesta byla uložená lokálně. Synchronizaci můžete spustit i později z nastavení.',
-          variant: 'success',
-        });
-      } else {
-        toast.show({
-          title: 'Cesta stažena',
-          message:
-            'Cesta byla uložená lokálně. Pro sync mezi zařízeními si nejdřív nastavte sync účet v profilu.',
-          variant: 'info',
-          durationMs: 4200,
-        });
-      }
-    } catch (error) {
-      toast.show({ title: 'Stahování selhalo', message: String(error), variant: 'error', durationMs: 5200 });
-    } finally {
-      setDownloading(false);
-    }
-  }, [accountConfigured, bundle, toast]);
-
-  /**
-   * Otevře staženou cestu tam, kde ji uživatel má - v jeho vlastním detailu.
-   *
-   * Na tohle se ptala zpětná vazba: „kde najdu cesty, které budu chtít lézt,
-   * nebo přidat, že jsem je vylezla? To musím vždycky vyhledávat podle jména?"
-   */
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const [photos, account] = await Promise.all([
-          fetchCatalogPhotos('route', bundle.id),
-          getSyncAccount(),
-        ]);
-        if (cancelled || photos.length === 0) {
-          return;
-        }
-        setHeroPhotoUri(buildCatalogPhotoUri(account.config.server_url, photos[0].id, 'full'));
-      } catch {
-        // Bez signálu se fotka neukáže. Není kvůli čemu hlásit chybu.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [bundle.id]);
-
-  const handleOpenLocalRoute = useCallback(async () => {
-    setDownloading(true);
-    try {
-      const local = await getRouteByCatalogRouteId(bundle.id);
-      const routeId = local?.id ?? (await downloadPublicRoute(bundle, false)).localRouteId;
-      if (!routeId) {
-        throw new Error('Cestu se nepodařilo najít mezi vašimi cestami.');
-      }
-      navigation.navigate('RouteDetail', { routeId });
-    } catch (error) {
-      toast.show({
-        title: 'Cestu se nepodařilo otevřít',
-        message: String(error),
-        variant: 'error',
-        durationMs: 5200,
-      });
-    } finally {
-      setDownloading(false);
-    }
-  }, [bundle, navigation, toast]);
-
-  const handleOpenWorkingCopy = useCallback(async () => {
-    setDownloading(true);
-    try {
-      const result = await downloadPublicRoute(bundle, false);
-      if (!result.localRouteId) {
-        throw new Error('Nepodařilo se najít nebo založit lokální pracovní kopii této cesty.');
-      }
-
-      setDownloaded(true);
-      navigation.navigate('AddRoute', {
-        routeId: result.localRouteId,
-        returnToRouteDetail: true,
-      });
-    } catch (error) {
-      toast.show({
-        title: 'Pracovní kopie není dostupná',
-        message: String(error),
-        variant: 'error',
-        durationMs: 5200,
-      });
-    } finally {
-      setDownloading(false);
-    }
-  }, [bundle, navigation, toast]);
-
   const handleRate = useCallback(
     async (nextRating: number) => {
       if (!accountConfigured) {
@@ -297,7 +159,7 @@ export function CatalogRouteDetailScreen() {
       setRating(true);
       try {
         const updated = await ratePublicRoute(bundle.id, nextRating);
-        setBundle(updated);
+        onBundleChange(updated);
         toast.show({
           title: 'Hodnocení uložené',
           message: `Vaše hodnocení cesty "${updated.route.name}" je ${nextRating}/5.`,
@@ -314,7 +176,7 @@ export function CatalogRouteDetailScreen() {
         setRating(false);
       }
     },
-    [accountConfigured, bundle.id, toast]
+    [accountConfigured, bundle.id, onBundleChange, toast]
   );
 
   /**
@@ -341,7 +203,7 @@ export function CatalogRouteDetailScreen() {
         const updated = withdrawing
           ? await withdrawPublicRouteValidation(bundle.id, signal)
           : await submitPublicRouteValidation(bundle.id, signal, verdict);
-        setBundle(updated);
+        onBundleChange(updated);
         toast.show({
           title: withdrawing ? 'Hlas odebraný' : 'Děkujeme za zpětnou vazbu',
           message: withdrawing
@@ -362,7 +224,7 @@ export function CatalogRouteDetailScreen() {
         setValidatingSignal(null);
       }
     },
-    [accountConfigured, bundle, toast]
+    [accountConfigured, bundle, onBundleChange, toast]
   );
 
   const handleSubmitComment = useCallback(async () => {
@@ -442,89 +304,8 @@ export function CatalogRouteDetailScreen() {
   }, [accountConfigured, bundle.id, bundle.route.name, reportDraft, reportReason, toast]);
 
   return (
-    <Screen>
-      <View style={styles.hero}>
-        {/*
-          Stejná hlavička jako u vlastní cesty. Dřív tu název cesty vůbec
-          nebyl - jen lokace a typ - takže dva pohledy na tutéž cestu
-          vypadaly jako dvě různé věci.
-        */}
-        <RouteHeader
-          photoUri={heroPhotoUri}
-          name={bundle.route.name}
-          grade={bundle.route.grade}
-          gradeSystem={bundle.route.grade_system}
-          typeLabel={bundle.route.type}
-          rating={bundle.rating_summary?.average_rating ?? null}
-          locationLabel={buildSectionLocationLabel(bundle)}
-        />
-
-        <ChipRow style={styles.heroTags}>
-          <Chip label={downloaded ? 'Už v appce' : 'Nové pro vás'} active={!downloaded} />
-          {retired ? <Chip label="Retired" /> : null}
-          {qualityBadges.map((badge) => (
-            <Chip key={badge.label} label={badge.label} active={badge.tone === 'success'} />
-          ))}
-        </ChipRow>
-
-        {qualitySummary ? <Text style={styles.qualitySummary}>{qualitySummary}</Text> : null}
-
-        {retired ? (
-          <Text style={styles.retiredNotice}>
-            Tato veřejná cesta je označená jako retired. Může jít o linku, která už na stěně není,
-            je zavřená nebo se už nemá lézt.
-          </Text>
-        ) : null}
-
-        {bundle.route.description ? (
-          <Text style={styles.description}>{bundle.route.description}</Text>
-        ) : null}
-      </View>
-
-      {/*
-        Dřív tu byla dvě tlačítka, která obě stahovala - „Stáhnout znovu" a
-        „Otevřít pracovní kopii" - a z popisků nešlo poznat, v čem se liší.
-        Zpětná vazba to trefila přesně: „k čemu je tam to tlačítko stáhnout
-        znovu?". Teď má každý stav jednu hlavní akci a je vidět, kam cesta
-        po stažení zmizela.
-      */}
-      <View style={styles.actions}>
-        {downloaded ? (
-          <>
-            <Button
-              title="Otevřít u mých cest"
-              onPress={handleOpenLocalRoute}
-              loading={downloading}
-              disabled={downloading}
-              fullWidth
-            />
-            <Button
-              title="Upravit moji kopii"
-              onPress={handleOpenWorkingCopy}
-              variant="secondary"
-              disabled={downloading}
-              fullWidth
-            />
-            <Button
-              title="Aktualizovat z katalogu"
-              onPress={handleDownload}
-              variant="ghost"
-              disabled={downloading}
-              fullWidth
-            />
-          </>
-        ) : (
-          <Button
-            title="Přidat do mých cest"
-            onPress={handleDownload}
-            loading={downloading}
-            disabled={downloading}
-            fullWidth
-          />
-        )}
-      </View>
-
-      <SectionLabel>Hodnocení cesty</SectionLabel>
+    <>
+      <SectionLabel>Hodnocení v katalogu</SectionLabel>
       <View style={styles.card}>
         <View style={styles.ratingHeader}>
           <Text style={styles.cardTitle}>
@@ -604,7 +385,7 @@ export function CatalogRouteDetailScreen() {
         <ListRow title="Zdroj" value={bundle.source} hideChevron />
       </ListGroup>
 
-      <SectionLabel>Historie změn</SectionLabel>
+      <SectionLabel>Historie změn v katalogu</SectionLabel>
       {historyLoading ? (
         <SectionHint>Načítám historii…</SectionHint>
       ) : historyError ? (
@@ -631,7 +412,7 @@ export function CatalogRouteDetailScreen() {
         </View>
       )}
 
-      <PhotoGallery targetKind="route" targetId={bundle.id} label="Fotky cesty" />
+      <PhotoGallery targetKind="route" targetId={bundle.id} label="Fotky z katalogu" />
 
       <SectionLabel>Komentáře</SectionLabel>
       {commentsLoading ? (
@@ -742,42 +523,12 @@ export function CatalogRouteDetailScreen() {
           />
         </View>
       </BottomSheet>
-    </Screen>
+    </>
   );
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    hero: {
-      backgroundColor: colors.surface,
-      borderRadius: radius.card,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: spacing.lg,
-    },
-    heroTags: {
-      marginTop: spacing.md,
-    },
-    qualitySummary: {
-      ...typography.caption,
-      color: colors.textMuted,
-      marginTop: spacing.md,
-    },
-    retiredNotice: {
-      ...typography.caption,
-      color: colors.warning,
-      lineHeight: 19,
-      marginTop: spacing.md,
-    },
-    description: {
-      ...typography.body,
-      color: colors.text,
-      lineHeight: 21,
-      marginTop: spacing.md,
-    },
-    actions: {
-      gap: spacing.md,
-    },
     card: {
       backgroundColor: colors.surface,
       borderRadius: radius.card,

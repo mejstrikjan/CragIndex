@@ -12,18 +12,13 @@ import { Screen, SectionLabel } from '../components/Screen';
 import { SkeletonRowList } from '../components/Skeleton';
 import { SegmentedControl } from '../components/Chip';
 import { useToast } from '../ui/toast';
-import { getRouteByCatalogRouteId } from '../database/routeRepository';
+import type { RootStackParamList } from '../navigation/AppNavigator';
 import {
   fetchWatchlistItems,
   fetchWatchlistFeed,
   removeFromWatchlist,
   formatNotificationTime,
 } from '../services/notificationService';
-
-type RootStackParamList = {
-  RouteDetail: { routeId: string };
-  RouteCatalog: undefined;
-};
 
 const ENTITY_TYPE_LABELS: Record<WatchlistEntityType, string> = {
   area: 'Oblast',
@@ -106,27 +101,16 @@ export function WatchlistScreen() {
   /**
    * Otevření novinky ze sledovaných.
    *
-   * Feed nese katalogové ID, ne lokální, takže se nejdřív musí dohledat
-   * stažená kopie. Dřív se katalogové ID posílalo přímo do detailu vlastní
-   * cesty, kde se nenašlo nic a obrazovka zůstala prázdná.
+   * Feed nese katalogové ID, ne lokální. Dřív se tady musela nejdřív dohledat
+   * stažená kopie, a když žádná nebyla, uživatel skončil s hláškou v seznamu
+   * katalogu a cestu si musel najít znovu sám. Sjednocený detail si podle
+   * katalogového ID dohledá obojí, takže se dá otevřít rovnou.
    */
   const handleFeedItemPress = useCallback(
     (feedItem: WatchlistFeedItem) => {
-      void (async () => {
-        const local = await getRouteByCatalogRouteId(feedItem.catalogRouteId);
-        if (local) {
-          navigation.navigate('RouteDetail', { routeId: local.id });
-          return;
-        }
-
-        toast.show({
-          title: 'Cestu nemáte u sebe',
-          message: 'Najdete ji ve veřejném katalogu a odtud se dá stáhnout.',
-        });
-        navigation.navigate('RouteCatalog');
-      })();
+      navigation.navigate('RouteDetail', { catalogRouteId: feedItem.catalogRouteId });
     },
-    [navigation, toast]
+    [navigation]
   );
 
   const groupedItems = items.reduce<Record<WatchlistEntityType, WatchlistItem[]>>(

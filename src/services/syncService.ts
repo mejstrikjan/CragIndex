@@ -360,6 +360,37 @@ export async function fetchPublicRouteCatalogWithMeta(
   };
 }
 
+/**
+ * Jeden záznam z veřejného katalogu podle jeho ID.
+ *
+ * Detail cesty dřív musel katalogový záznam dostat předaný v parametrech
+ * navigace, takže se dal otevřít jen ze seznamu katalogu. Díky tomuhle umí
+ * detail dohledat veřejnou stránku i u cesty, kterou má uživatel u sebe —
+ * a ukázat u ní hodnocení a komentáře vedle vlastního deníku výstupů.
+ *
+ * Posílá i token, když je po ruce: bez něj server nevrátí `my_rating`
+ * a vlastní hlasy v potvrzeních od komunity.
+ */
+export async function fetchPublicRoute(catalogRouteId: string): Promise<PublicRouteBundle> {
+  const account = await getSyncAccount();
+  const serverUrl = normalizeServerUrl(account.config.server_url);
+  const headers: HeadersInit = {};
+  if (account.isAuthenticated && account.config.auth_token) {
+    headers.Authorization = `Bearer ${account.config.auth_token}`;
+  }
+
+  const response = await fetchJson<{ item?: PublicRouteBundle }>(
+    `${serverUrl}/catalog/routes/${encodeURIComponent(catalogRouteId)}`,
+    Object.keys(headers).length > 0 ? { headers } : undefined
+  );
+
+  if (!response.item) {
+    throw new Error(`Cesta "${catalogRouteId}" ve veřejném katalogu není.`);
+  }
+
+  return response.item;
+}
+
 export async function fetchPublicCatalogAreas(): Promise<PublicCatalogAreaSummary[]> {
   const account = await getSyncAccount();
   const serverUrl = normalizeServerUrl(account.config.server_url);
