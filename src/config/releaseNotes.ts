@@ -42,6 +42,48 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2.9.1',
+    date: '2026-11-26',
+    title: 'Oprava přihlášení u starších účtů',
+    highlights: [
+      {
+        text: 'Kdo se přihlásil před přejmenováním na CragIndex, tomu aplikace přestala komunikovat se serverem a tvářila se napůl odhlášená. Teď se připojí sama, bez nového přihlášení.',
+        icon: 'cloud',
+      },
+      {
+        text: 'Odhlásit se jde vždy, i když se přihlášení nepodaří ověřit na serveru.',
+        icon: 'check',
+      },
+      {
+        text: 'Když přihlášení přestane platit, aplikace vás rovnou pošle na přihlašovací obrazovku.',
+        icon: 'warning',
+      },
+    ],
+  },
+  {
+    version: '2.9.0',
+    date: '2026-11-26',
+    title: 'Jeden detail cesty a mapa i v režimu oblasti',
+    highlights: [
+      {
+        text: 'Detail cesty je jen jeden. U cesty stažené z katalogu je deník výstupů pohromadě s hodnocením a komentáři.',
+        icon: 'routes',
+      },
+      {
+        text: 'Mapa po vstupu do oblasti nezmizí ze spodní lišty.',
+        icon: 'eye',
+      },
+      {
+        text: 'Klepnutí na oznámení o cestě z katalogu otevře její detail. Dřív zůstala obrazovka prázdná.',
+        icon: 'bell',
+      },
+      {
+        text: 'Novinka ve sledované oblasti otevře cestu rovnou, i když ji nemáte staženou.',
+        icon: 'check',
+      },
+    ],
+  },
+  {
     version: '2.8.0',
     date: '2026-11-24',
     title: 'Fotky u zveřejněných cest a katalog na webu',

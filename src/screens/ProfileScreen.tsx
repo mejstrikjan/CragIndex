@@ -7,7 +7,8 @@ import { useModerator } from '../context/ModeratorContext';
 import { getAllRoutes } from '../database/routeRepository';
 import { getAllAscents } from '../database/ascentRepository';
 import { getSessionCount, getActiveSessionSummary } from '../database/sessionRepository';
-import { refreshSyncSession } from '../database/syncRepository';
+import { useSyncAuth } from '../auth/SyncAuthContext';
+import { getSyncAccount, refreshSyncSession } from '../database/syncRepository';
 import { fetchMyPublisherReputation } from '../services/reputationService';
 import type { PublisherReputation } from '../types';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -42,6 +43,7 @@ export function ProfileScreen() {
   const [sessionCount, setSessionCount] = useState(0);
   const [activeSessionName, setActiveSessionName] = useState<string | null>(null);
   const { moderator, adminMode, setAdminMode } = useModerator();
+  const { reloadAuthState, isAuthenticated: appAuthenticated } = useSyncAuth();
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [publishSummary, setPublishSummary] = useState({ published: 0, needsAttention: 0 });
   const [reputation, setReputation] = useState<PublisherReputation | null>(null);
@@ -52,7 +54,9 @@ export function ProfileScreen() {
       getAllAscents(),
       getSessionCount(),
       getActiveSessionSummary(),
-      refreshSyncSession(),
+      // Nepovedené ověření na serveru nesmí shodit celý profil: ukáže se
+      // účet uložený v telefonu.
+      refreshSyncSession().catch(() => getSyncAccount()),
       countUnreadModerationNotifications(),
     ]);
 
@@ -64,6 +68,13 @@ export function ProfileScreen() {
     setAuthenticated(account.isAuthenticated);
     setVerified(account.profile?.verification_status === 'verified');
     setUnreadNotifications(unread);
+
+    // Server přihlášení odmítl a uložená session se smazala. Bez tohohle by
+    // aplikace dál ukazovala přihlášené rozhraní a k přihlášení nepustila.
+    if (!account.isAuthenticated && appAuthenticated) {
+      await reloadAuthState();
+      return;
+    }
 
     // Reputace je doplňková informace ze serveru: offline nebo nepřihlášený
     // profil se kvůli ní nesmí rozbít, jen ji nezobrazí.
@@ -88,7 +99,7 @@ export function ProfileScreen() {
           routeNeedsPublishRefresh(route)
       ).length,
     });
-  }, []);
+  }, [appAuthenticated, reloadAuthState]);
 
   useFocusEffect(
     useCallback(() => {

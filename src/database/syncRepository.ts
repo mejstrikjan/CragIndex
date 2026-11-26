@@ -1,4 +1,4 @@
-import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../config/sync';
+import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl, resolveStoredServerUrl } from '../config/sync';
 import { clearLoginMethod, saveLoginMethod } from './preferencesRepository';
 import { signOutFromGoogle } from '../services/googleAuth';
 import { appVersionHeaders } from '../config/appVersion';
@@ -693,7 +693,10 @@ export function buildSyncUserId(email: string): string {
 
 function mapSyncConfig(row: any): SyncConfig {
   return {
-    server_url: normalizeServerUrl(row?.server_url ?? DEFAULT_SYNC_SERVER_URL),
+    // Vyřazená adresa se nahradí současnou už při čtení. Databáze je stejná,
+    // takže uložené přihlášení platí dál a nová adresa se zapíše s prvním
+    // dalším uložením konfigurace.
+    server_url: resolveStoredServerUrl(row?.server_url),
     current_user_id: row?.current_user_id ?? null,
     last_cursor: typeof row?.last_cursor === 'number' ? row.last_cursor : 0,
     last_synced_at: row?.last_synced_at ?? null,

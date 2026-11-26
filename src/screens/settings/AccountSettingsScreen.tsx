@@ -3,7 +3,12 @@ import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSyncAuth } from '../../auth/SyncAuthContext';
 import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../../config/sync';
-import { changeSyncPassword, logoutSyncAccount, refreshSyncSession } from '../../database/syncRepository';
+import {
+  changeSyncPassword,
+  getSyncAccount,
+  logoutSyncAccount,
+  refreshSyncSession,
+} from '../../database/syncRepository';
 import { getLoginMethod, LoginMethod } from '../../database/preferencesRepository';
 import { AppColors, useAppTheme, useThemedStyles } from '../../theme';
 import { radius, spacing, typography } from '../../theme/tokens';
@@ -22,7 +27,7 @@ import { formatTimestamp } from '../../utils/activity';
  */
 export function AccountSettingsScreen() {
   const { colors } = useAppTheme();
-  const { reloadAuthState } = useSyncAuth();
+  const { reloadAuthState, isAuthenticated: appAuthenticated } = useSyncAuth();
   const styles = useThemedStyles(createStyles);
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
@@ -43,7 +48,14 @@ export function AccountSettingsScreen() {
 
   const loadAccount = useCallback(async () => {
     try {
-      const account = await refreshSyncSession();
+      // Když se přihlášení nepodaří ověřit na serveru (výpadek, chyba serveru),
+      // ukáže se to, co je uložené v telefonu. Dřív obrazovka v tom případě
+      // zůstala prázdná a s ní i zašedlé odhlášení, takže se z rozbitého
+      // přihlášení nedalo dostat ven.
+      const account = await refreshSyncSession().catch(async (error) => {
+        toast.show({ title: 'Přihlášení se nepodařilo ověřit', message: String(error), variant: 'error' });
+        return getSyncAccount();
+      });
       setUsername(account.profile?.username ?? '');
       setEmail(account.profile?.email ?? '');
       setAuthenticated(account.isAuthenticated);
@@ -51,10 +63,17 @@ export function AccountSettingsScreen() {
       setSessionExpiresAt(account.config.auth_expires_at);
       setServerUrl(account.config.server_url || DEFAULT_SYNC_SERVER_URL);
       setLoginMethod(await getLoginMethod());
+
+      // Server přihlášení odmítl a uložená session se smazala. Zbytek aplikace
+      // o tom neví, dokud se mu to neřekne - jinak by dál ukazoval přihlášené
+      // rozhraní bez možnosti se přihlásit znovu.
+      if (!account.isAuthenticated && appAuthenticated) {
+        await reloadAuthState();
+      }
     } catch (error) {
       toast.show({ title: 'Chyba', message: String(error), variant: 'error' });
     }
-  }, [toast]);
+  }, [appAuthenticated, reloadAuthState, toast]);
 
   useFocusEffect(
     useCallback(() => {
@@ -181,7 +200,9 @@ export function AccountSettingsScreen() {
           icon="profile"
           title={loggingOut ? 'Odhlašuji...' : 'Odhlásit se'}
           onPress={handleLogout}
-          disabled={!authenticated || loggingOut}
+          // Odhlášení je místní akce a musí jít vždy, když aplikace někoho
+          // drží přihlášeného - i když to server zrovna nepotvrdil.
+          disabled={!(authenticated || appAuthenticated) || loggingOut}
           hideChevron
         />
       </ListGroup>
