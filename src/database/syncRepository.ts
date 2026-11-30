@@ -327,6 +327,45 @@ export async function changeSyncPassword(currentPassword: string, nextPassword: 
   await clearStoredSession(account);
 }
 
+export const USERNAME_MIN_LENGTH = 2;
+export const USERNAME_MAX_LENGTH = 40;
+
+/**
+ * Změní uživatelské jméno na serveru a uloží odpověď do telefonu.
+ *
+ * Bez připojení to nejde schválně: jméno je vidět u cest a komentářů
+ * ostatním, takže platí až ve chvíli, kdy ho server přijal.
+ */
+export async function changeSyncUsername(nextUsername: string): Promise<SyncAccount> {
+  const account = await getSyncAccount();
+  if (!account.profile || !account.config.auth_token) {
+    throw new Error('Nejdřív se přihlaste ke svému sync účtu.');
+  }
+
+  const username = nextUsername.replace(/\s+/g, ' ').trim();
+  const length = Array.from(username).length;
+  if (length < USERNAME_MIN_LENGTH) {
+    throw new Error(`Uživatelské jméno musí mít alespoň ${USERNAME_MIN_LENGTH} znaky.`);
+  }
+  if (length > USERNAME_MAX_LENGTH) {
+    throw new Error(`Uživatelské jméno může mít nejvýše ${USERNAME_MAX_LENGTH} znaků.`);
+  }
+
+  const response = await fetchRemoteJson<RemoteAuthSessionResponse>(
+    `${normalizeServerUrl(account.config.server_url)}/auth/change-username`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${account.config.auth_token}`,
+      },
+      body: JSON.stringify({ username }),
+    }
+  );
+
+  return persistAuthenticatedAccountState(account, response);
+}
+
 async function authenticateSyncAccount(
   endpoint: '/auth/register' | '/auth/login',
   input: {

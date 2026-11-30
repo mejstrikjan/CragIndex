@@ -114,6 +114,13 @@ function isVersionCheckExempt(method, pathname) {
   if (method === 'DELETE' && pathname === '/auth/account') {
     return true;
   }
+  // Veřejná stránka /account: přihlášení v prohlížeči a změna jména.
+  if (pathname === '/account' || pathname.startsWith('/account/')) {
+    return true;
+  }
+  if (method === 'POST' && (pathname === '/auth/change-username' || pathname === '/auth/logout')) {
+    return true;
+  }
   if (method === 'POST' && pathname === '/feedback') {
     return true;
   }

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Můj účet · CragIndex</title>
+    <link rel="stylesheet" href="/account/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/">CragIndex</a>
+        <nav class="topnav" aria-label="Hlavní">
+          <a href="/katalog">Katalog cest</a>
+          <a href="/privacy">Soukromí</a>
+          <a href="/terms">Podmínky</a>
+        </nav>
+      </div>
+    </header>
+
+    <div class="shell">
+      <header class="header">
+        <div>
+          <p class="eyebrow">CragIndex</p>
+          <h1>Můj účet</h1>
+          <p class="lead">
+            Změna uživatelského jména. Jméno se zobrazuje u cest, které jste přidali, a u vašich komentářů a fotek.
+          </p>
+        </div>
+      </header>
+      <main class="card">
+        <!-- Krok 1: přihlášení. Token se drží jen v paměti stránky. -->
+        <section id="login-section">
+          <h2>Přihlášení</h2>
+          <p class="muted">Přihlaste se stejným účtem jako v aplikaci.</p>
+
+          <form id="login-form" class="form">
+            <label class="field">
+              <span>E‑mail</span>
+              <input id="email" type="email" autocomplete="email" required />
+            </label>
+            <label class="field">
+              <span>Heslo</span>
+              <input id="password" type="password" autocomplete="current-password" required />
+            </label>
+            <button id="login-submit" class="btn btn-primary" type="submit">Přihlásit se</button>
+          </form>
+
+          <div id="google-block" hidden>
+            <p class="auth-divider">nebo</p>
+            <div id="google-button"></div>
+          </div>
+        </section>
+
+        <!-- Krok 2: změna jména. -->
+        <section id="account-section" hidden>
+          <h2>Uživatelské jméno</h2>
+          <p class="muted">Přihlášen jako <strong id="account-email"></strong>.</p>
+
+          <form id="username-form" class="form">
+            <label class="field">
+              <span>Jméno</span>
+              <input id="username" type="text" autocomplete="nickname" required minlength="2" maxlength="40" />
+            </label>
+            <button id="username-submit" class="btn btn-primary" type="submit">Uložit jméno</button>
+            <button id="logout" class="btn btn-ghost" type="button">Odhlásit se</button>
+          </form>
+          <p class="muted">V aplikaci se nové jméno ukáže po otevření obrazovky Účet nebo po další synchronizaci.</p>
+        </section>
+
+        <p class="meta" id="status"></p>
+      </main>
+    </div>
+
+    <script>
+      const statusEl = document.getElementById('status');
+      const loginSection = document.getElementById('login-section');
+      const accountSection = document.getElementById('account-section');
+      const loginForm = document.getElementById('login-form');
+      const loginSubmit = document.getElementById('login-submit');
+      const usernameForm = document.getElementById('username-form');
+      const usernameInput = document.getElementById('username');
+      const usernameSubmit = document.getElementById('username-submit');
+      let token = null;
+
+      function setStatus(text, kind) {
+        statusEl.textContent = text || '';
+        statusEl.className = 'meta' + (kind ? ' status-' + kind : '');
+      }
+
+      async function readJson(response) {
+        const text = await response.text();
+        if (!text) return null;
+        try { return JSON.parse(text); } catch (e) { return null; }
+      }
+
+      async function postJson(path, body, bearer) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (bearer) headers.Authorization = 'Bearer ' + bearer;
+        const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body || {}) });
+        const payload = await readJson(res);
+        if (!res.ok) {
+          throw new Error((payload && payload.message) ? payload.message : ('HTTP ' + res.status));
+        }
+        return payload;
+      }
+
+      function showAccount(session) {
+        token = session.token;
+        document.getElementById('account-email').textContent = session.user.email;
+        usernameInput.value = session.user.username || '';
+        loginSection.hidden = true;
+        accountSection.hidden = false;
+        setStatus('', '');
+        usernameInput.focus();
+      }
+
+      function showLogin() {
+        token = null;
+        loginForm.reset();
+        accountSection.hidden = true;
+        loginSection.hidden = false;
+      }
+
+      function acceptSession(payload) {
+        const session = payload && payload.session;
+        if (!session || !session.token || !session.user) {
+          throw new Error('Server nevrátil platnou session.');
+        }
+        showAccount(session);
+      }
+
+      loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        loginSubmit.disabled = true;
+        try {
+          setStatus('Přihlašuji…', 'info');
+          acceptSession(await postJson('/auth/login', {
+            email: (document.getElementById('email').value || '').trim(),
+            password: (document.getElementById('password').value || '').trim(),
+          }));
+        } catch (err) {
+          setStatus(String(err && err.message ? err.message : err), 'error');
+        } finally {
+          loginSubmit.disabled = false;
+        }
+      });
+
+      usernameForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        usernameSubmit.disabled = true;
+        try {
+          setStatus('Ukládám…', 'info');
+          const payload = await postJson('/auth/change-username', { username: usernameInput.value }, token);
+          const saved = payload && payload.session && payload.session.user && payload.session.user.username;
+          if (saved) usernameInput.value = saved;
+          setStatus('Hotovo. Jméno je změněné.', 'success');
+        } catch (err) {
+          setStatus(String(err && err.message ? err.message : err), 'error');
+        } finally {
+          usernameSubmit.disabled = false;
+        }
+      });
+
+      // Stránka si session založila jen kvůli změně jména, tak ji po sobě
+      // zruší. Aplikace v telefonu má vlastní a zůstane přihlášená.
+      document.getElementById('logout').addEventListener('click', async () => {
+        const current = token;
+        showLogin();
+        setStatus('Odhlášeno.', 'info');
+        try { await postJson('/auth/logout', {}, current); } catch (err) { /* session vyprší sama */ }
+      });
+
+      (async function setupGoogle() {
+        try {
+          const res = await fetch('/auth/providers');
+          const config = await readJson(res);
+          if (!config || !config.providers || !config.providers.google || !config.googleClientId) {
+            return;
+          }
+          await new Promise(function (resolve, reject) {
+            const tag = document.createElement('script');
+            tag.src = 'https://accounts.google.com/gsi/client';
+            tag.async = true;
+            tag.onload = resolve;
+            tag.onerror = function () { reject(new Error('skript se nenacetl')); };
+            document.head.appendChild(tag);
+          });
+          window.google.accounts.id.initialize({
+            client_id: config.googleClientId,
+            callback: async function (resp) {
+              try {
+                setStatus('Ověřuji účet…', 'info');
+                acceptSession(await postJson('/auth/google', { idToken: resp && resp.credential }));
+              } catch (err) {
+                setStatus(String(err && err.message ? err.message : err), 'error');
+              }
+            },
+          });
+          window.google.accounts.id.renderButton(document.getElementById('google-button'), {
+            type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', locale: 'cs',
+          });
+          document.getElementById('google-block').hidden = false;
+        } catch (err) {
+          console.warn('[account] Google přihlášení není dostupné', err);
+        }
+      })();
+    </script>
+  </body>
+</html>

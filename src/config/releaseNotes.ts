@@ -42,6 +42,21 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2.10.0',
+    date: '2026-11-30',
+    title: 'Změna uživatelského jména',
+    highlights: [
+      {
+        text: 'Uživatelské jméno si teď změníte v Nastavení → Účet. Nové jméno se propíše i k cestám, které jste přidali, a ke komentářům.',
+        icon: 'check',
+      },
+      {
+        text: 'Jméno jde změnit i na webu na stránce Můj účet.',
+        icon: 'cloud',
+      },
+    ],
+  },
+  {
     version: '2.9.1',
     date: '2026-11-26',
     title: 'Oprava přihlášení u starších účtů',

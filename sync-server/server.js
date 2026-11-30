@@ -27,6 +27,7 @@ const {
   logoutUser,
   registerUser,
   setUserVerificationStatus,
+  changeUsername,
 } = require('./user-auth');
 const { isGoogleAuthConfigured } = require('./google-auth');
 const {
@@ -209,6 +210,9 @@ const ADMIN_FILES = {
   '/privacy': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
   '/privacy/': { filePath: path.join(PUBLIC_DIR, 'privacy.html'), contentType: 'text/html; charset=utf-8' },
   '/privacy/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
+  '/account': { filePath: path.join(PUBLIC_DIR, 'account.html'), contentType: 'text/html; charset=utf-8' },
+  '/account/': { filePath: path.join(PUBLIC_DIR, 'account.html'), contentType: 'text/html; charset=utf-8' },
+  '/account/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
   '/delete-account': { filePath: path.join(PUBLIC_DIR, 'delete-account.html'), contentType: 'text/html; charset=utf-8' },
   '/delete-account/': { filePath: path.join(PUBLIC_DIR, 'delete-account.html'), contentType: 'text/html; charset=utf-8' },
   '/delete-account/styles.css': { filePath: path.join(PUBLIC_DIR, 'styles.css'), contentType: 'text/css; charset=utf-8' },
@@ -350,6 +354,24 @@ const server = http.createServer(async (request, response) => {
       });
       sendJson(response, 200, {
         changed: true,
+      });
+      return;
+    }
+
+    // Změna uživatelského jména. Volá ji aplikace i veřejná stránka /account.
+    if (request.method === 'POST' && requestUrl.pathname === '/auth/change-username') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      const user = await changeUsername({
+        userId: auth.user.userId,
+        username: body.username,
+      });
+      if (!user) {
+        throw new UserAuthError('Účet nebyl nalezen.', 404);
+      }
+      // Stejný tvar jako /auth/me, aby si klient uložil profil stejnou cestou.
+      sendJson(response, 200, {
+        session: { ...auth, user },
       });
       return;
     }
@@ -1539,6 +1561,15 @@ const server = http.createServer(async (request, response) => {
         username: body.username,
         email: body.email,
       });
+      // `upsertAccount` píše jen synchronizovaný profil. Jméno, které vidí
+      // ostatní (komentáře, katalog) a které dostává aplikace při přihlášení,
+      // je v `app_users`, takže se bez tohohle úprava v adminu neprojevila.
+      if (typeof body.username === 'string' && body.username.trim()) {
+        const currentUser = await getAppUserById(userId);
+        if (currentUser && currentUser.username !== body.username.trim()) {
+          await changeUsername({ userId: currentUser.userId, username: body.username });
+        }
+      }
       if (typeof body.verificationStatus === 'string' && body.verificationStatus.trim()) {
         await setUserVerificationStatus({
           userId,
@@ -2283,7 +2314,7 @@ function requireModeratorAppUserId(moderatorUserId) {
 }
 
 function requiresUserAuth(method, pathname) {
-  if (pathname === '/auth/me' || pathname === '/auth/logout' || pathname === '/auth/change-password' || pathname === '/auth/account') {
+  if (pathname === '/auth/me' || pathname === '/auth/logout' || pathname === '/auth/change-password' || pathname === '/auth/change-username' || pathname === '/auth/account') {
     return true;
   }
 

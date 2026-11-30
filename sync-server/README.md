@@ -605,7 +605,8 @@ as zero (`2.2` == `2.2.0`).
 | path | why |
 | --- | --- |
 | `GET /health`, `GET /app-version` | an old client must be able to ask |
-| `/admin…`, `/privacy…`, `/delete-account…` | browser pages, no header |
+| `/admin…`, `/privacy…`, `/delete-account…`, `/account…` | browser pages, no header |
+| `POST /auth/change-username` | the public account page uses it to rename the account |
 | `POST /auth/login`, `DELETE /auth/account` | the public account-deletion page uses these; deleting an account must work from an old app |
 | `GET /catalog/photos/:id/file` | `<Image>` loads the bytes and cannot send custom headers |
 

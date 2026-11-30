@@ -370,6 +370,84 @@ async function changeUserPassword({ userId, currentPassword, nextPassword }) {
   });
 }
 
+/**
+ * Změna uživatelského jména.
+ *
+ * Zdrojem pravdy je `app_users` - odtud jméno čte session, komentáře, fotky
+ * i hlášení. Zbylá dvě místa jsou kopie a přepisují se zároveň, aby se
+ * nerozešla: synchronizovaný profil (ten si stahuje aplikace) a jméno u cest
+ * v katalogu, které se ukládá přímo k cestě.
+ *
+ * Jména nejsou unikátní, účet se pozná podle e-mailu, takže se kolize neřeší.
+ */
+async function changeUsername({ userId, username }) {
+  const normalizedUserId = requireUserId(userId);
+  const nextUsername = requireNewUsername(username);
+
+  return withTransaction((client) => applyUsernameChange(client, normalizedUserId, nextUsername));
+}
+
+/**
+ * Totéž uvnitř cizí transakce - volá se i z adminu při úpravě účtu.
+ * Vrací `null`, když účet nemá přihlašovací identitu (jen sync profil).
+ */
+async function applyUsernameChange(client, userId, username) {
+  const result = await client.query(
+    `
+      UPDATE app_users
+      SET username = $2,
+          updated_at = NOW()
+      WHERE user_id = $1
+      RETURNING ${USER_COLUMNS}
+    `,
+    [userId, username]
+  );
+
+  const user = result.rows[0];
+  if (!user) {
+    return null;
+  }
+
+  await upsertUserProfileSyncRecord(client, user);
+  await client.query(
+    `
+      UPDATE catalog_routes
+      SET uploaded_by_name = $2
+      WHERE owner_user_id = $1
+        AND uploaded_by_name IS DISTINCT FROM $2
+    `,
+    [userId, username]
+  );
+
+  return sanitizeUserRow(user);
+}
+
+const USERNAME_MIN_LENGTH = 2;
+const USERNAME_MAX_LENGTH = 40;
+
+/**
+ * Přísnější než `requireUsername`: ta jen hlídá neprázdnost a používá se i na
+ * jména, která už v databázi jsou. Nové jméno, které si člověk volí sám, má
+ * mít rozumnou délku a žádné řídicí znaky ani zdvojené mezery.
+ */
+function requireNewUsername(username) {
+  if (typeof username !== 'string') {
+    throw new UserAuthError('Uživatelské jméno je povinné.', 400);
+  }
+  const normalized = username
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const length = Array.from(normalized).length;
+  if (length < USERNAME_MIN_LENGTH) {
+    throw new UserAuthError(`Uživatelské jméno musí mít alespoň ${USERNAME_MIN_LENGTH} znaky.`, 400);
+  }
+  if (length > USERNAME_MAX_LENGTH) {
+    throw new UserAuthError(`Uživatelské jméno může mít nejvýše ${USERNAME_MAX_LENGTH} znaků.`, 400);
+  }
+  return normalized;
+}
+
 async function adminResetUserPassword({ userId, nextPassword }) {
   const normalizedUserId = requireUserId(userId);
   const normalizedNextPassword = requirePassword(nextPassword);
@@ -813,6 +891,9 @@ async function getAppUserById(userId) {
 
 module.exports = {
   getAppUserById,
+  applyUsernameChange,
+  changeUsername,
+  requireNewUsername,
   adminResetUserPassword,
   changeUserPassword,
   UserAuthError,

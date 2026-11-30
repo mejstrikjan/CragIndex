@@ -5,9 +5,11 @@ import { useSyncAuth } from '../../auth/SyncAuthContext';
 import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../../config/sync';
 import {
   changeSyncPassword,
+  changeSyncUsername,
   getSyncAccount,
   logoutSyncAccount,
   refreshSyncSession,
+  USERNAME_MAX_LENGTH,
 } from '../../database/syncRepository';
 import { getLoginMethod, LoginMethod } from '../../database/preferencesRepository';
 import { AppColors, useAppTheme, useThemedStyles } from '../../theme';
@@ -42,6 +44,9 @@ export function AccountSettingsScreen() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  const [usernameSheetVisible, setUsernameSheetVisible] = useState(false);
+  const [usernameDraft, setUsernameDraft] = useState('');
+  const [changingUsername, setChangingUsername] = useState(false);
   const [loginMethod, setLoginMethod] = useState<LoginMethod>('password');
   // Google účet se zakládá bez hesla, takže není co měnit.
   const isGoogleAccount = loginMethod === 'google';
@@ -135,6 +140,30 @@ export function AccountSettingsScreen() {
     }
   }, [currentPassword, newPassword, reloadAuthState, toast]);
 
+  const handleOpenUsernameSheet = useCallback(() => {
+    setUsernameDraft(username);
+    setUsernameSheetVisible(true);
+  }, [username]);
+
+  const handleChangeUsername = useCallback(async () => {
+    setChangingUsername(true);
+    try {
+      const account = await changeSyncUsername(usernameDraft);
+      setUsername(account.profile?.username ?? '');
+      setUsernameSheetVisible(false);
+      toast.show({ title: 'Jméno změněné', variant: 'success' });
+    } catch (error) {
+      toast.show({
+        title: 'Změna jména selhala',
+        message: String(error),
+        variant: 'error',
+        durationMs: 5200,
+      });
+    } finally {
+      setChangingUsername(false);
+    }
+  }, [toast, usernameDraft]);
+
   const handleOpenDeleteAccountPage = useCallback(async () => {
     try {
       const baseUrl = normalizeServerUrl(serverUrl || DEFAULT_SYNC_SERVER_URL);
@@ -179,6 +208,13 @@ export function AccountSettingsScreen() {
 
       <SectionLabel>Přihlášení</SectionLabel>
       <ListGroup>
+        <ListRow
+          icon="profile"
+          title="Změnit jméno"
+          subtitle="Zobrazuje se u vašich cest a komentářů"
+          onPress={handleOpenUsernameSheet}
+          disabled={!authenticated}
+        />
         {isGoogleAccount ? (
           <ListRow
             icon="lock"
@@ -220,6 +256,44 @@ export function AccountSettingsScreen() {
       <SectionHint>
         Odstranění je nevratné a smaže i serverová data. Lokální databáze v telefonu zůstane.
       </SectionHint>
+
+      <BottomSheet
+        visible={usernameSheetVisible}
+        title="Změna jména"
+        subtitle="Jméno uvidí ostatní u cest, které jste přidali, a u komentářů."
+        onClose={() => setUsernameSheetVisible(false)}
+        footer={
+          <>
+            <Button
+              title="Zrušit"
+              onPress={() => setUsernameSheetVisible(false)}
+              variant="secondary"
+              style={styles.footerButton}
+            />
+            <Button
+              title={changingUsername ? 'Ukládám...' : 'Uložit'}
+              onPress={handleChangeUsername}
+              loading={changingUsername}
+              disabled={!usernameDraft.trim() || usernameDraft.trim() === username}
+              style={styles.footerButton}
+            />
+          </>
+        }
+      >
+        <View>
+          <Text style={styles.inputLabel}>Uživatelské jméno</Text>
+          <TextInput
+            style={styles.input}
+            value={usernameDraft}
+            onChangeText={setUsernameDraft}
+            placeholder="Zadejte jméno"
+            placeholderTextColor={colors.textMuted}
+            maxLength={USERNAME_MAX_LENGTH}
+            autoCapitalize="words"
+            autoCorrect={false}
+          />
+        </View>
+      </BottomSheet>
 
       <BottomSheet
         visible={passwordSheetVisible}
