@@ -13,6 +13,8 @@ interface ChipProps {
   count?: number;
   /** Glyf za textem, např. směr řazení. */
   icon?: IconName;
+  /** Glyf před textem, např. ikona stavu cesty. */
+  leadingIcon?: IconName;
   /** Rotace glyfu, aby šel chevron použít jako šipka nahoru i dolů. */
   iconStyle?: ViewStyle;
   /**
@@ -30,6 +32,7 @@ export function Chip({
   disabled = false,
   count,
   icon,
+  leadingIcon,
   iconStyle,
   onRemove,
 }: ChipProps) {
@@ -39,6 +42,9 @@ export function Chip({
 
   const content = (
     <>
+      {leadingIcon ? (
+        <Icon name={leadingIcon} size={12} color={active ? colors.textOnDark : colors.textMuted} />
+      ) : null}
       <Text style={[styles.text, active && styles.textActive]}>{text}</Text>
       {icon ? (
         <Icon
@@ -135,7 +141,7 @@ function createStyles(colors: AppColors) {
       gap: spacing.xs,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
-      borderRadius: radius.pill,
+      borderRadius: radius.chip,
       borderWidth: 1,
       borderColor: colors.border,
       backgroundColor: colors.surfaceMuted,

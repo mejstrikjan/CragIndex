@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { Alert } from 'react-native';
 import * as Location from 'expo-location';
-import { AppColors, useAppTheme, useThemedStyles } from '../theme';
-import { Icon } from './Icon';
+import { FormField } from './Form';
+import { ListGroup, ListRow } from './ListRow';
 
 interface Props {
   latitude: number | null;
@@ -13,8 +13,6 @@ interface Props {
 
 export function LocationPicker({ latitude, longitude, onLocationChange, onLocationClear }: Props) {
   const [loading, setLoading] = useState(false);
-  const { colors } = useAppTheme();
-  const styles = useThemedStyles(createStyles);
 
   const getCurrentLocation = async () => {
     setLoading(true);
@@ -34,56 +32,27 @@ export function LocationPicker({ latitude, longitude, onLocationChange, onLocati
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.label}>Lokace</Text>
+    <FormField label="Lokace">
       {latitude !== null && longitude !== null ? (
-        <View style={styles.locationInfo}>
-          <View style={styles.coordsBox}>
-            <Text style={styles.coordsText}>
-              {latitude.toFixed(6)}, {longitude.toFixed(6)}
-            </Text>
-          </View>
-          <TouchableOpacity style={styles.clearButton} onPress={onLocationClear}>
-            <Text style={styles.clearButtonText}>Odebrat</Text>
-          </TouchableOpacity>
-        </View>
+        <ListGroup>
+          <ListRow
+            icon="pin"
+            title={`${latitude.toFixed(6)}, ${longitude.toFixed(6)}`}
+            subtitle="Přesná poloha cesty"
+          />
+          <ListRow icon="trash" title="Odebrat" onPress={onLocationClear} destructive hideChevron />
+        </ListGroup>
       ) : (
-        <TouchableOpacity
-          style={styles.button}
-          onPress={getCurrentLocation}
-          disabled={loading}
-        >
-          <Icon name="pin" size={18} color={colors.primary} />
-          <Text style={styles.buttonText}>
-            {loading ? 'Získávám polohu...' : 'Použít aktuální polohu'}
-          </Text>
-        </TouchableOpacity>
+        <ListGroup>
+          <ListRow
+            icon="pin"
+            title={loading ? 'Získávám polohu...' : 'Použít aktuální polohu'}
+            onPress={getCurrentLocation}
+            disabled={loading}
+            hideChevron
+          />
+        </ListGroup>
       )}
-    </View>
+    </FormField>
   );
-}
-
-function createStyles(colors: AppColors) {
-  return StyleSheet.create({
-  container: { marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
-  button: {
-    paddingVertical: 16, borderRadius: 12,
-    borderWidth: 2, borderColor: colors.border, borderStyle: 'dashed',
-    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface,
-  },
-  buttonIcon: { fontSize: 24, marginBottom: 4 },
-  buttonText: { fontSize: 14, color: colors.textMuted },
-  locationInfo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  coordsBox: {
-    flex: 1, padding: 12, backgroundColor: colors.primarySoft,
-    borderRadius: 8,
-  },
-  coordsText: { fontSize: 14, color: colors.primaryDark, fontFamily: 'monospace' },
-  clearButton: {
-    paddingVertical: 8, paddingHorizontal: 12,
-    backgroundColor: colors.danger, borderRadius: 8,
-  },
-  clearButtonText: { color: colors.textOnDark, fontWeight: '600', fontSize: 12 },
-  });
 }

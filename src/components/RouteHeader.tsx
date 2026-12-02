@@ -4,6 +4,8 @@ import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { Icon, IconName } from './Icon';
 import { StarRating } from './StarRating';
+import { HoldTile } from './HoldTile';
+import { IndoorColor, RouteType } from '../types';
 
 interface RouteHeaderProps {
   /** Úvodní fotka. U vlastní cesty lokální soubor, u veřejné adresa z katalogu. */
@@ -19,6 +21,9 @@ interface RouteHeaderProps {
   locationLabel?: string | null;
   /** Když je vyplněné, je místo odkaz na cesty v té lokalitě. */
   onPressLocation?: () => void;
+  /** Pro dlaždici chytu vedle názvu. */
+  routeType?: RouteType | null;
+  indoorColor?: IndoorColor | null;
 }
 
 /**
@@ -42,6 +47,8 @@ export function RouteHeader({
   rating,
   locationLabel,
   onPressLocation,
+  routeType,
+  indoorColor,
 }: RouteHeaderProps) {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
@@ -63,15 +70,19 @@ export function RouteHeader({
     <View style={styles.wrap}>
       {photoUri ? <Image source={{ uri: photoUri }} style={styles.photo} /> : null}
 
+      {/* Dlaždice chytu, název a obtížnost jako výrazné číslo - stejný
+          jazyk jako řádek cesty v seznamu, jen ve větším. */}
       <View style={styles.titleRow}>
-        <Text style={styles.name} numberOfLines={3}>
-          {name}
-        </Text>
-        <View style={styles.gradeBadge}>
-          <Text style={styles.gradeText}>
-            {gradeText}
-            {gradeSuffix}
+        <HoldTile routeType={routeType} indoorColor={indoorColor} size={52} />
+        <View style={styles.titleCopy}>
+          <Text style={styles.name} numberOfLines={3}>
+            {name}
           </Text>
+          {indoorColor ? <Text style={styles.colorLabel}>{indoorColor}</Text> : null}
+        </View>
+        <View style={styles.gradeBlock}>
+          <Text style={styles.gradeText}>{gradeText}</Text>
+          {gradeSuffix ? <Text style={styles.gradeSystem}>{gradeSystem?.trim()}</Text> : null}
         </View>
       </View>
 
@@ -122,27 +133,36 @@ function createStyles(colors: AppColors) {
     },
     titleRow: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
-      justifyContent: 'space-between',
+      alignItems: 'center',
       gap: spacing.md,
+    },
+    titleCopy: {
+      flex: 1,
+      gap: 2,
     },
     name: {
       ...typography.screenTitle,
+      fontSize: 22,
+      lineHeight: 27,
       color: colors.text,
-      flex: 1,
     },
-    gradeBadge: {
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-      borderRadius: radius.pill,
-      backgroundColor: colors.primarySoft,
-      borderWidth: 1,
-      borderColor: colors.primary,
+    colorLabel: {
+      ...typography.caption,
+      color: colors.textMuted,
+    },
+    gradeBlock: {
+      alignItems: 'flex-end',
     },
     gradeText: {
-      ...typography.caption,
+      fontSize: 30,
+      lineHeight: 34,
       fontWeight: '800',
-      color: colors.primaryDark,
+      color: colors.text,
+    },
+    gradeSystem: {
+      ...typography.caption,
+      fontSize: 11,
+      color: colors.textMuted,
     },
     metaRow: {
       flexDirection: 'row',

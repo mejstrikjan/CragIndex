@@ -5,9 +5,6 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -18,13 +15,15 @@ import { RouteTypePicker } from '../components/RouteTypePicker';
 import { SkeletonForm } from '../components/Skeleton';
 import { deleteArea, getAreaById, insertArea, updateArea } from '../database/areaRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
-import { AppColors, useAppTheme, useThemedStyles } from '../theme';
-import { Icon } from '../components/Icon';
+import { AppColors, useThemedStyles } from '../theme';
+import { Button } from '../components/Button';
+import { FormField, SwitchRow, TextField } from '../components/Form';
+import { ListGroup, ListRow } from '../components/ListRow';
+import { spacing } from '../theme/tokens';
 import type { RouteType } from '../types';
 import { useDirtyTracker, useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 
 export function AddAreaScreen() {
-  const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const navigation = useNavigation();
   const route = useRoute<RouteProp<RootStackParamList, 'AddArea'>>();
@@ -172,37 +171,34 @@ export function AddAreaScreen() {
         keyboardDismissMode="on-drag"
         nestedScrollEnabled
       >
-        <Text style={styles.sectionTitle}>Základní údaje</Text>
-        <Text style={styles.label}>Název oblasti *</Text>
-        <TextInput
-          style={styles.input}
-          value={name}
-          onChangeText={setName}
-          placeholder="např. Roviště"
-          placeholderTextColor={colors.textMuted}
-        />
+        <FormField label="Název oblasti *">
+          <TextField
+            value={name}
+            onChangeText={setName}
+            placeholder="např. Roviště"
+          />
+        </FormField>
 
         <RouteTypePicker value={type} onChange={setType} label="Typ oblasti" />
 
-        <TouchableOpacity
-          style={[styles.favoriteToggle, favorite && styles.favoriteToggleActive]}
-          onPress={() => setFavorite((current) => !current)}
-        >
-          <Icon name="star" size={14} color={favorite ? colors.textOnDark : colors.textMuted} />
-          <Text style={[styles.favoriteToggleText, favorite && styles.favoriteToggleTextActive]}>
-            {favorite ? 'Oblíbená oblast' : 'Přidat mezi oblíbené'}
-          </Text>
-        </TouchableOpacity>
+        <ListGroup>
+          <SwitchRow
+            icon="star"
+            title="Oblíbená oblast"
+            subtitle="Oblíbené oblasti se řadí nahoru."
+            value={favorite}
+            onValueChange={setFavorite}
+          />
+        </ListGroup>
 
-        <Text style={styles.sectionTitle}>Preview ikona oblasti</Text>
         <PhotoPicker
+          label="Náhled oblasti"
           photoUri={previewUri}
           onPhotoSelected={setPreviewUri}
           onPhotoRemoved={() => setPreviewUri(null)}
           output="dataUri"
         />
 
-        <Text style={styles.sectionTitle}>Mapa</Text>
         <MapLocationPicker
           latitude={latitude}
           longitude={longitude}
@@ -217,20 +213,23 @@ export function AddAreaScreen() {
           }}
         />
 
-        <TouchableOpacity
-          style={[styles.saveButton, saving && styles.saveButtonDisabled]}
+        <Button
+          title={saving ? 'Ukládám...' : isEditing ? 'Uložit oblast' : 'Vytvořit oblast'}
           onPress={handleSave}
           disabled={saving}
-        >
-          <Text style={styles.saveButtonText}>
-            {saving ? 'Ukládám...' : isEditing ? 'Uložit oblast' : 'Vytvořit oblast'}
-          </Text>
-        </TouchableOpacity>
+          fullWidth
+        />
 
         {isEditing ? (
-          <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
-            <Text style={styles.deleteButtonText}>Smazat oblast</Text>
-          </TouchableOpacity>
+          <ListGroup>
+            <ListRow
+              icon="trash"
+              title="Smazat oblast"
+              onPress={handleDelete}
+              destructive
+              hideChevron
+            />
+          </ListGroup>
         ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -239,77 +238,8 @@ export function AddAreaScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { flex: 1 },
-  scrollContent: { padding: 18, paddingBottom: 48 },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: colors.text,
-    marginTop: 20,
-    marginBottom: 12,
-    letterSpacing: 0.3,
-  },
-  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 8, letterSpacing: 0.1 },
-  input: {
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 16,
-    color: colors.text,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    marginBottom: 14,
-  },
-  favoriteToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    marginBottom: 6,
-  },
-  favoriteToggleActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  favoriteToggleText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.textMuted,
-    letterSpacing: 0.1,
-  },
-  favoriteToggleTextActive: {
-    color: colors.textOnDark,
-  },
-  saveButton: {
-    backgroundColor: colors.primary,
-    paddingVertical: 17,
-    borderRadius: 14,
-    alignItems: 'center',
-    marginTop: 24,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  saveButtonDisabled: { opacity: 0.55 },
-  saveButtonText: { color: colors.textOnDark, fontSize: 17, fontWeight: '800', letterSpacing: 0.3 },
-  deleteButton: {
-    backgroundColor: colors.danger,
-    paddingVertical: 17,
-    borderRadius: 14,
-    alignItems: 'center',
-    marginTop: 14,
-  },
-  deleteButtonText: { color: colors.textOnDark, fontSize: 17, fontWeight: '700', letterSpacing: 0.2 },
+    container: { flex: 1, backgroundColor: colors.background },
+    scroll: { flex: 1 },
+    scrollContent: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
   });
 }

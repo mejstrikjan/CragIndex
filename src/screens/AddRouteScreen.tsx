@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, StyleSheet, TouchableOpacity, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -26,7 +26,12 @@ import { SkeletonForm } from '../components/Skeleton';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { Icon } from '../components/Icon';
-import { getIndoorColorAppearance } from '../utils/indoorColor';
+import { Button } from '../components/Button';
+import { Chip, ChipRow } from '../components/Chip';
+import { FormField, TextField } from '../components/Form';
+import { HoldTile } from '../components/HoldTile';
+import { ListGroup, ListRow } from '../components/ListRow';
+import { radius, spacing, typography } from '../theme/tokens';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatDateForDisplay, getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
 import { useDirtyTracker, useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
@@ -326,7 +331,10 @@ export function AddRouteScreen() {
       >
         {catalogEditorTitle && catalogEditorText ? (
           <View style={styles.catalogNotice}>
-            <Text style={styles.catalogNoticeEyebrow}>Otevřená databáze</Text>
+            <View style={styles.catalogNoticeHeader}>
+              <Icon name="catalog" size={16} color={colors.primaryDark} />
+              <Text style={styles.catalogNoticeEyebrow}>Otevřená databáze</Text>
+            </View>
             <Text style={styles.catalogNoticeTitle}>{catalogEditorTitle}</Text>
             <Text style={styles.catalogNoticeText}>{catalogEditorText}</Text>
             {catalogEditorMeta ? (
@@ -337,32 +345,17 @@ export function AddRouteScreen() {
 
         <Text style={styles.sectionTitle}>Základní údaje</Text>
 
-        <Text style={styles.label}>Název cesty *</Text>
-        <TextInput
-          style={styles.input}
-          value={name}
-          onChangeText={setName}
-          placeholder="např. Stěna smrti"
-          placeholderTextColor={colors.textMuted}
-        />
+        <FormField label="Název cesty *">
+          <TextField value={name} onChangeText={setName} placeholder="např. Stěna smrti" />
+        </FormField>
 
-        <Text style={styles.label}>Autor cesty</Text>
-        <TextInput
-          style={styles.input}
-          value={authorName}
-          onChangeText={setAuthorName}
-          placeholder="např. Adam Ondra"
-          placeholderTextColor={colors.textMuted}
-        />
+        <FormField label="Autor cesty">
+          <TextField value={authorName} onChangeText={setAuthorName} placeholder="např. Adam Ondra" />
+        </FormField>
 
-        <Text style={styles.label}>Do systému přidal</Text>
-        <TextInput
-          style={styles.input}
-          value={uploadedByName}
-          onChangeText={setUploadedByName}
-          placeholder="např. honza"
-          placeholderTextColor={colors.textMuted}
-        />
+        <FormField label="Do systému přidal">
+          <TextField value={uploadedByName} onChangeText={setUploadedByName} placeholder="např. honza" />
+        </FormField>
 
         <RouteTypePicker value={type} onChange={setType} />
 
@@ -376,153 +369,120 @@ export function AddRouteScreen() {
           onGradeChange={setGrade}
         />
 
-        <Text style={styles.label}>Datum vytvoření cesty</Text>
-        <TouchableOpacity
-          style={styles.dateButton}
-          onPress={openRouteDatePicker}
-          accessibilityRole="button"
-          accessibilityLabel={`Datum vytvoření cesty: ${formatDateForDisplay(selectedRouteDate)}`}
-          accessibilityHint="Otevře výběr data"
-        >
-          <Text style={styles.dateButtonLabel}>Vybrané datum</Text>
-          <Text style={styles.dateButtonValue}>{formatDateForDisplay(selectedRouteDate)}</Text>
-        </TouchableOpacity>
-        {Platform.OS === 'ios' && showIosDatePicker ? (
-          <View style={styles.iosDatePickerWrap}>
-            <DateTimePicker
-              value={selectedRouteDate}
-              mode="date"
-              display="inline"
-              onChange={handleRouteDateChange}
-            />
-          </View>
-        ) : null}
+        <FormField label="Datum vytvoření cesty">
+          {/* Celý řádek je jedno tlačítko, aby si čtečka nesla popisek
+              i nápovědu; ListRow sám je jen vzhled. */}
+          <TouchableOpacity
+            onPress={openRouteDatePicker}
+            activeOpacity={0.6}
+            accessibilityRole="button"
+            accessibilityLabel={`Datum vytvoření cesty: ${formatDateForDisplay(selectedRouteDate)}`}
+            accessibilityHint="Otevře výběr data"
+          >
+            <ListGroup>
+              <ListRow
+                icon="calendar"
+                title={formatDateForDisplay(selectedRouteDate)}
+                subtitle="Vybrané datum"
+                value="Změnit"
+              />
+            </ListGroup>
+          </TouchableOpacity>
+          {Platform.OS === 'ios' && showIosDatePicker ? (
+            <View style={styles.iosDatePickerWrap}>
+              <DateTimePicker
+                value={selectedRouteDate}
+                mode="date"
+                display="inline"
+                onChange={handleRouteDateChange}
+              />
+            </View>
+          ) : null}
+        </FormField>
 
         {type === 'indoor' ? (
-          <>
-            <Text style={styles.label}>Barva cesty / stěny</Text>
-            <View style={styles.contextRow}>
-              <TouchableOpacity
-                style={[
-                  styles.contextChip,
-                  styles.neutralColorChip,
-                  indoorColor === '' && styles.neutralColorChipActive,
-                ]}
-                onPress={() => setIndoorColor('')}
-              >
-                <Text style={[styles.neutralColorChipText, indoorColor === '' && styles.neutralColorChipTextActive]}>
-                  Bez určení
-                </Text>
-              </TouchableOpacity>
-              {INDOOR_COLOR_OPTIONS.map((colorName) => {
+          <FormField label="Barva cesty / stěny">
+            {/* Barva jako dlaždice chytu, stejně jako v seznamu cest: uživatel
+                vybírá tvar, který pak v seznamu hledá. */}
+            <View style={styles.swatchGrid}>
+              {(['', ...INDOOR_COLOR_OPTIONS] as IndoorColor[]).map((colorName) => {
                 const active = indoorColor === colorName;
-                const appearance = getIndoorColorAppearance(colorName);
+                const label = colorName || 'Bez určení';
                 return (
                   <TouchableOpacity
-                    key={colorName}
-                    style={[
-                      styles.contextChip,
-                      styles.colorChip,
-                      appearance ? {
-                        backgroundColor: appearance.fill,
-                        borderColor: active ? colors.text : appearance.fill,
-                      } : null,
-                      active && styles.colorChipActive,
-                    ]}
+                    key={colorName || 'unset-color'}
+                    style={[styles.swatch, active && styles.swatchActive]}
                     onPress={() => setIndoorColor(colorName)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Barva: ${label}`}
+                    accessibilityState={{ selected: active }}
                   >
-                    <View
-                      style={[
-                        styles.colorChipDot,
-                        appearance ? {
-                          backgroundColor: appearance.text,
-                          borderColor: appearance.text,
-                        } : null,
-                      ]}
-                    />
-                    {active ? (
-                      <Icon
-                        name="check"
-                        size={12}
-                        color={appearance ? appearance.text : colors.textOnDark}
-                      />
-                    ) : null}
+                    <View>
+                      <HoldTile routeType="indoor" indoorColor={colorName || null} size={36} />
+                      {active ? (
+                        <View style={styles.swatchCheck}>
+                          <Icon name="check" size={10} color={colors.textOnDark} />
+                        </View>
+                      ) : null}
+                    </View>
                     <Text
-                      style={[
-                        styles.colorChipText,
-                        appearance ? { color: appearance.text } : null,
-                        active && styles.colorChipTextActive,
-                      ]}
+                      style={[styles.swatchLabel, active && styles.swatchLabelActive]}
+                      numberOfLines={1}
                     >
-                      {colorName}
+                      {label}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
-          </>
+          </FormField>
         ) : (
-          <>
-            <Text style={styles.label}>Druh skály</Text>
-            <View style={styles.contextRow}>
-              {ROCK_TYPE_OPTIONS.map((option) => {
-                const active = rockType === option.value;
-                return (
-                  <TouchableOpacity
-                    key={option.value || 'unset-rock'}
-                    style={[styles.contextChip, active && styles.contextChipActive]}
-                    onPress={() => setRockType(option.value)}
-                  >
-                    <Text style={[styles.contextChipText, active && styles.contextChipTextActive]}>{option.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </>
+          <FormField label="Druh skály">
+            <ChipRow>
+              {ROCK_TYPE_OPTIONS.map((option) => (
+                <Chip
+                  key={option.value || 'unset-rock'}
+                  label={option.label}
+                  active={rockType === option.value}
+                  onPress={() => setRockType(option.value)}
+                />
+              ))}
+            </ChipRow>
+          </FormField>
         )}
 
         <Text style={styles.sectionTitle}>Hodnocení</Text>
-        <View style={styles.ratingRow}>
-          <Text style={styles.label}>Kvalita cesty</Text>
+
+        <FormField label="Kvalita cesty">
           <StarRating rating={rating} onRate={setRating} size={32} label="Kvalita cesty" />
-        </View>
+        </FormField>
 
-        <Text style={styles.label}>Stav cesty</Text>
-        <View style={styles.contextRow}>
-          {ROUTE_STATUS_OPTIONS.map((option) => {
-            const active = routeStatus === option.value;
-            return (
-              <TouchableOpacity
+        <FormField label="Stav cesty">
+          <ChipRow>
+            {ROUTE_STATUS_OPTIONS.map((option) => (
+              <Chip
                 key={option.value || 'unset-status'}
-                style={[styles.contextChip, active && styles.contextChipActive]}
+                label={option.label}
+                // Ikona jde přes <Icon> uvnitř Chipu; jméno glyfu nesmí
+                // skončit v textu popisku.
+                leadingIcon={option.icon ?? undefined}
+                active={routeStatus === option.value}
                 onPress={() => setRouteStatus(option.value)}
-              >
-                {option.icon ? (
-                  <Icon
-                    name={option.icon}
-                    size={13}
-                    color={active ? colors.textOnDark : colors.textMuted}
-                  />
-                ) : null}
-                <Text style={[styles.contextChipText, active && styles.contextChipTextActive]}>
-                  {option.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+              />
+            ))}
+          </ChipRow>
+        </FormField>
 
-        <Text style={styles.sectionTitle}>Popis</Text>
-        <TextInput
-          style={[styles.input, styles.textArea]}
-          value={description}
-          onChangeText={setDescription}
-          placeholder="Popište cestu — charakter, klíčová místa, tipy..."
-          placeholderTextColor={colors.textMuted}
-          multiline
-          numberOfLines={4}
-          textAlignVertical="top"
-        />
+        <FormField label="Popis">
+          <TextField
+            value={description}
+            onChangeText={setDescription}
+            placeholder="Popište cestu — charakter, klíčová místa, tipy..."
+            multiline
+            numberOfLines={4}
+          />
+        </FormField>
 
         <Text style={styles.sectionTitle}>Lokace</Text>
         <HierarchyPicker
@@ -541,54 +501,70 @@ export function AddRouteScreen() {
         />
 
         {type === 'indoor' ? (
-          <View style={styles.locationHint}>
-            <Text style={styles.locationHintTitle}>Indoor cesta nepotřebuje vlastní GPS</Text>
-            <Text style={styles.locationHintText}>
-              Pro indoor dává smysl spíš hala a sektor. Přesný bod mapy tu proto schovávám.
-            </Text>
-          </View>
+          <ListGroup>
+            <View style={styles.hintRow}>
+              <View style={styles.hintTile}>
+                <Icon name="info" size={20} color={colors.primary} />
+              </View>
+              <View style={styles.hintCopy}>
+                <Text style={styles.hintTitle}>Indoor cesta nepotřebuje vlastní GPS</Text>
+                <Text style={styles.hintText}>
+                  Pro indoor dává smysl spíš hala a sektor. Přesný bod mapy tu proto schovávám.
+                </Text>
+              </View>
+            </View>
+          </ListGroup>
         ) : showLocationPicker ? (
           <>
-            {hasHierarchyLocation ? (
-              <TouchableOpacity
-                style={styles.locationToggle}
-                onPress={() => {
-                  setShowPreciseLocation(false);
-                  setLatitude(null);
-                  setLongitude(null);
-                }}
-              >
-                <Text style={styles.locationToggleText}>Skrýt přesnou GPS cesty</Text>
-              </TouchableOpacity>
-            ) : null}
             <LocationPicker
               latitude={latitude}
               longitude={longitude}
               onLocationChange={(lat, lng) => { setLatitude(lat); setLongitude(lng); }}
               onLocationClear={() => { setLatitude(null); setLongitude(null); }}
             />
+            {hasHierarchyLocation ? (
+              <ListGroup>
+                <ListRow
+                  icon="close"
+                  title="Skrýt přesnou GPS cesty"
+                  onPress={() => {
+                    setShowPreciseLocation(false);
+                    setLatitude(null);
+                    setLongitude(null);
+                  }}
+                  hideChevron
+                />
+              </ListGroup>
+            ) : null}
           </>
         ) : (
-          <View style={styles.locationHint}>
-            <Text style={styles.locationHintTitle}>Vybrané místo už stačí</Text>
-            <Text style={styles.locationHintText}>
-              Oblast, skála nebo sektor už máte vyplněné. Přesnou GPS cesty doplňte jen pokud ji opravdu chcete mít zvlášť.
-            </Text>
-            <TouchableOpacity style={styles.locationToggle} onPress={() => setShowPreciseLocation(true)}>
-              <Text style={styles.locationToggleText}>Přidat přesnou GPS cesty</Text>
-            </TouchableOpacity>
-          </View>
+          <ListGroup>
+            <View style={styles.hintRow}>
+              <View style={styles.hintTile}>
+                <Icon name="info" size={20} color={colors.primary} />
+              </View>
+              <View style={styles.hintCopy}>
+                <Text style={styles.hintTitle}>Vybrané místo už stačí</Text>
+                <Text style={styles.hintText}>
+                  Oblast, skála nebo sektor už máte vyplněné. Přesnou GPS cesty doplňte jen pokud ji opravdu chcete mít zvlášť.
+                </Text>
+              </View>
+            </View>
+            <ListRow
+              icon="pin"
+              title="Přidat přesnou GPS cesty"
+              onPress={() => setShowPreciseLocation(true)}
+            />
+          </ListGroup>
         )}
 
-        <TouchableOpacity
-          style={[styles.saveButton, saving && styles.saveButtonDisabled]}
+        <Button
+          title={isEditing ? 'Uložit změny' : 'Uložit cestu'}
           onPress={handleSave}
+          loading={saving}
           disabled={saving}
-        >
-          <Text style={styles.saveButtonText}>
-            {saving ? 'Ukládám...' : isEditing ? 'Uložit změny' : 'Uložit cestu'}
-          </Text>
-        </TouchableOpacity>
+          fullWidth
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -596,188 +572,117 @@ export function AddRouteScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { flex: 1 },
-  scrollContent: { padding: 16, paddingBottom: 40 },
-  catalogNotice: {
-    backgroundColor: colors.primarySoft,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    marginBottom: 6,
-  },
-  catalogNoticeEyebrow: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.primaryDark,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  catalogNoticeTitle: {
-    marginTop: 6,
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  catalogNoticeText: {
-    marginTop: 6,
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.text,
-  },
-  catalogNoticeMeta: {
-    marginTop: 8,
-    fontSize: 12,
-    color: colors.primaryDark,
-  },
-  sectionTitle: {
-    fontSize: 18, fontWeight: '700', color: colors.text,
-    marginTop: 16, marginBottom: 10,
-  },
-  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
-  input: {
-    backgroundColor: colors.surface, borderRadius: 10, paddingHorizontal: 14,
-    paddingVertical: 12, fontSize: 16, borderWidth: 1, borderColor: colors.border,
-    marginBottom: 12, color: colors.text,
-  },
-  dateButton: {
-    backgroundColor: colors.surface,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: 12,
-  },
-  dateButtonLabel: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginBottom: 4,
-  },
-  dateButtonValue: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  iosDatePickerWrap: {
-    backgroundColor: colors.surface,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
-    marginBottom: 12,
-  },
-  contextRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 12,
-  },
-  contextChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  contextChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primaryDark,
-  },
-  contextChipText: {
-    fontSize: 12,
-    color: colors.textMuted,
-    fontWeight: '700',
-  },
-  contextChipTextActive: {
-    color: colors.textOnDark,
-  },
-  neutralColorChip: {
-    backgroundColor: colors.surfaceMuted,
-  },
-  neutralColorChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primaryDark,
-  },
-  neutralColorChipText: {
-    fontSize: 12,
-    color: colors.textMuted,
-    fontWeight: '700',
-  },
-  neutralColorChipTextActive: {
-    color: colors.textOnDark,
-  },
-  colorChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  colorChipActive: {
-    borderWidth: 2,
-    shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.16,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  colorChipDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  colorChipText: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  colorChipTextActive: {
-    textDecorationLine: 'underline',
-  },
-  textArea: { minHeight: 100 },
-  ratingRow: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'center', marginBottom: 12,
-  },
-  saveButton: {
-    backgroundColor: colors.primary, paddingVertical: 16, borderRadius: 12,
-    alignItems: 'center', marginTop: 20,
-  },
-  saveButtonDisabled: { opacity: 0.6 },
-  saveButtonText: { color: colors.textOnDark, fontSize: 17, fontWeight: '700' },
-  locationHint: {
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  locationHintTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  locationHintText: {
-    fontSize: 13,
-    color: colors.textMuted,
-    marginTop: 4,
-  },
-  locationToggle: {
-    marginTop: 10,
-    alignSelf: 'flex-start',
-    backgroundColor: colors.primarySoft,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  locationToggleText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.primaryDark,
-  },
+    container: { flex: 1, backgroundColor: colors.background },
+    scroll: { flex: 1 },
+    scrollContent: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
+    catalogNotice: {
+      backgroundColor: colors.primarySoft,
+      borderRadius: radius.card,
+      padding: spacing.lg,
+      borderWidth: 1,
+      borderColor: colors.primary,
+      gap: spacing.xs,
+    },
+    catalogNoticeHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    catalogNoticeEyebrow: {
+      ...typography.overline,
+      color: colors.primaryDark,
+      textTransform: 'uppercase',
+    },
+    catalogNoticeTitle: {
+      ...typography.cardTitle,
+      color: colors.text,
+      marginTop: spacing.xs,
+    },
+    catalogNoticeText: {
+      ...typography.caption,
+      lineHeight: 19,
+      color: colors.text,
+    },
+    catalogNoticeMeta: {
+      ...typography.caption,
+      color: colors.primaryDark,
+      marginTop: spacing.xs,
+    },
+    // Nadpis sekce je větší než verzálkové popisky polí, aby dlouhý formulář
+    // měl čitelné členění a dva popisky se nepletly.
+    sectionTitle: {
+      ...typography.cardTitle,
+      color: colors.text,
+      marginTop: spacing.sm,
+      marginBottom: -spacing.xs,
+    },
+    iosDatePickerWrap: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    swatchGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm,
+    },
+    swatch: {
+      // Čtyři do řady; procento místo pevné šířky, ať se mřížka vejde
+      // i na úzký displej.
+      flexBasis: '22%',
+      flexGrow: 0,
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.xs,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    swatchActive: {
+      borderColor: colors.primary,
+      backgroundColor: colors.primarySoft,
+    },
+    swatchCheck: {
+      position: 'absolute',
+      top: -spacing.xs,
+      right: -spacing.xs,
+      width: 18,
+      height: 18,
+      borderRadius: radius.pill,
+      backgroundColor: colors.primary,
+      borderWidth: 2,
+      borderColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    swatchLabel: {
+      ...typography.caption,
+      color: colors.textMuted,
+    },
+    swatchLabelActive: {
+      color: colors.text,
+      fontWeight: '700',
+    },
+    hintRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.md,
+      padding: spacing.lg,
+    },
+    hintTile: {
+      width: 36,
+      height: 36,
+      borderRadius: radius.control,
+      backgroundColor: colors.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    hintCopy: { flex: 1, gap: 2 },
+    hintTitle: { ...typography.rowTitle, color: colors.text },
+    hintText: { ...typography.caption, color: colors.textMuted, lineHeight: 18 },
   });
 }

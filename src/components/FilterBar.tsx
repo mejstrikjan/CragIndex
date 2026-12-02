@@ -270,7 +270,7 @@ function createStyles(colors: AppColors) {
       gap: spacing.xs,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
-      borderRadius: radius.pill,
+      borderRadius: radius.chip,
       borderWidth: 1,
       borderColor: colors.border,
       backgroundColor: colors.surface,

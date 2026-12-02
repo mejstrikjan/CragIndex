@@ -42,6 +42,29 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '3.0.0',
+    date: '2026-12-02',
+    title: 'Nový vzhled celé aplikace',
+    highlights: [
+      {
+        text: 'Celá aplikace má jednotný vzhled: deník, seznamy cest, detail cesty i formuláře.',
+        icon: 'star',
+      },
+      {
+        text: 'Barvu chytu ukazuje barevná dlaždice u každé cesty, obtížnost je výrazné číslo vpravo.',
+        icon: 'routes',
+      },
+      {
+        text: 'Deník řadí výstupy po dnech a styl výstupu poznáte podle barevné ikony.',
+        icon: 'history',
+      },
+      {
+        text: 'Nové ikony v celé aplikaci a opravené přepínání stavu cesty v detailu.',
+        icon: 'check',
+      },
+    ],
+  },
+  {
     version: '2.11.0',
     date: '2026-12-02',
     title: 'Opravy z testování a nové styly',

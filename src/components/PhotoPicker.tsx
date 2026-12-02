@@ -1,14 +1,16 @@
 import React from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { Image, StyleSheet, Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { AppColors, useAppTheme, useThemedStyles } from '../theme';
-import { Icon } from './Icon';
+import { FormField } from './Form';
+import { ListGroup, ListRow } from './ListRow';
 
 interface Props {
   photoUri: string | null;
   onPhotoSelected: (uri: string) => void;
   onPhotoRemoved: () => void;
   output?: 'uri' | 'dataUri';
+  /** Popisek pole. */
+  label?: string;
 }
 
 function resolveSelectedPhoto(
@@ -28,10 +30,8 @@ export function PhotoPicker({
   onPhotoSelected,
   onPhotoRemoved,
   output = 'uri',
+  label = 'Fotografie',
 }: Props) {
-  const { colors } = useAppTheme();
-  const styles = useThemedStyles(createStyles);
-
   const pickFromGallery = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
@@ -51,42 +51,22 @@ export function PhotoPicker({
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.label}>Fotografie</Text>
+    <FormField label={label}>
       {photoUri ? (
-        <View style={styles.previewContainer}>
+        // Náhled a akce v jedné kartě, aby bylo jasné, k čemu „Odebrat“ patří.
+        <ListGroup>
           <Image source={{ uri: photoUri }} style={styles.preview} />
-          <TouchableOpacity style={styles.removeButton} onPress={onPhotoRemoved}>
-            <Text style={styles.removeButtonText}>Odebrat</Text>
-          </TouchableOpacity>
-        </View>
+          <ListRow icon="trash" title="Odebrat" onPress={onPhotoRemoved} destructive hideChevron />
+        </ListGroup>
       ) : (
-        <TouchableOpacity style={styles.button} onPress={pickFromGallery}>
-          <Icon name="image" size={18} color={colors.primary} />
-          <Text style={styles.buttonText}>Vybrat z galerie</Text>
-        </TouchableOpacity>
+        <ListGroup>
+          <ListRow icon="image" title="Vybrat z galerie" onPress={pickFromGallery} hideChevron />
+        </ListGroup>
       )}
-    </View>
+    </FormField>
   );
 }
 
-function createStyles(colors: AppColors) {
-  return StyleSheet.create({
-  container: { marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
-  button: {
-    paddingVertical: 24, borderRadius: 12,
-    borderWidth: 2, borderColor: colors.border, borderStyle: 'dashed',
-    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface,
-  },
-  buttonIcon: { fontSize: 28, marginBottom: 4 },
-  buttonText: { fontSize: 14, color: colors.textMuted },
-  previewContainer: { alignItems: 'center' },
-  preview: { width: '100%', height: 200, borderRadius: 12 },
-  removeButton: {
-    marginTop: 8, paddingVertical: 8, paddingHorizontal: 16,
-    backgroundColor: colors.danger, borderRadius: 8,
-  },
-  removeButtonText: { color: colors.textOnDark, fontWeight: '600' },
-  });
-}
+const styles = StyleSheet.create({
+  preview: { width: '100%', height: 200 },
+});

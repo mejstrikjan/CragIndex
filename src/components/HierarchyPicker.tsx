@@ -1,13 +1,16 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, TextInput, StyleSheet, Modal, ScrollView, Alert } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAndroidKeyboardHeight } from '../hooks/useAndroidKeyboardHeight';
+import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { Area, Crag, ROUTE_TYPE_OPTIONS, RouteType, Sector } from '../types';
 import { getAllAreas, insertArea } from '../database/areaRepository';
 import { getCragsByArea, getAllCrags, insertCrag } from '../database/cragRepository';
 import { getSectorsByCrag, getSectorsByArea, getAllSectors, insertSector } from '../database/sectorRepository';
 import { RouteTypePicker } from './RouteTypePicker';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { hitSlop, radius, spacing, typography } from '../theme/tokens';
+import { BottomSheet } from './BottomSheet';
+import { FormField, TextField } from './Form';
+import { Icon, IconName } from './Icon';
+import { ListGroup, ListRow } from './ListRow';
 
 interface Props {
   areaId: string | null;
@@ -23,15 +26,10 @@ type PickerEntity = Area | Crag | Sector;
 export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport', onChange }: Props) {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
   const [areas, setAreas] = useState<Area[]>([]);
   const [crags, setCrags] = useState<Crag[]>([]);
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [modalLevel, setModalLevel] = useState<PickerLevel | null>(null);
-  const keyboardHeight = useAndroidKeyboardHeight(modalLevel !== null);
-  // S otevřenou klávesnicí překrývá navigační lištu, takže její inset už není
-  // co odsazovat - jinak by nad klávesnicí zbyla prázdná mezera.
-  const modalBottomPadding = keyboardHeight > 0 ? keyboardHeight : Math.max(insets.bottom, 20);
   const [newName, setNewName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [newAreaType, setNewAreaType] = useState<Area['type']>('sport');
@@ -183,176 +181,210 @@ export function HierarchyPicker({ areaId, cragId, sectorId, routeType = 'sport',
     else selectSector(item as Sector);
   };
 
+  const sectorPlaceholder = routeType === 'indoor' ? 'Vybrat...' : 'Přeskočit / Vybrat...';
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.label}>Místo</Text>
+    <FormField label="Místo">
+      <ListGroup>
+        <LevelRow
+          icon={routeType === 'indoor' ? 'building' : 'map'}
+          label={routeType === 'indoor' ? 'Hala / oblast' : 'Oblast'}
+          value={selectedArea?.name ?? null}
+          placeholder="Vybrat..."
+          onPress={() => openPicker('area')}
+          onClear={() => selectArea(null)}
+        />
+        {selectedArea && routeType !== 'indoor' ? (
+          <LevelRow
+            icon="routes"
+            label="Skála"
+            value={selectedCrag?.name ?? null}
+            placeholder="Přeskočit / Vybrat..."
+            onPress={() => openPicker('crag')}
+            onClear={() => selectCrag(null)}
+          />
+        ) : null}
+        {(routeType === 'indoor' ? selectedArea : selectedArea || selectedCrag) ? (
+          <LevelRow
+            icon="pin"
+            label="Sektor"
+            value={selectedSector?.name ?? null}
+            placeholder={sectorPlaceholder}
+            onPress={() => openPicker('sector')}
+            onClear={() => selectSector(null)}
+          />
+        ) : null}
+      </ListGroup>
 
-      <View style={styles.row}>
-        <TouchableOpacity style={[styles.levelButton, selectedArea && styles.levelButtonActive]} onPress={() => openPicker('area')}>
-          <Text style={styles.levelLabel}>{routeType === 'indoor' ? 'Hala / oblast' : 'Oblast'}</Text>
-          <Text style={[styles.levelValue, !selectedArea && styles.levelPlaceholder]} numberOfLines={1}>
-            {selectedArea?.name ?? 'Vybrat...'}
-          </Text>
-        </TouchableOpacity>
-        {selectedArea && (
-          <TouchableOpacity style={styles.clearSmall} onPress={() => selectArea(null)}>
-            <Text style={styles.clearText}>x</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {selectedArea && routeType !== 'indoor' && (
-        <View style={styles.row}>
-          <TouchableOpacity style={[styles.levelButton, selectedCrag && styles.levelButtonActive]} onPress={() => openPicker('crag')}>
-            <Text style={styles.levelLabel}>Skála</Text>
-            <Text style={[styles.levelValue, !selectedCrag && styles.levelPlaceholder]} numberOfLines={1}>
-              {selectedCrag?.name ?? 'Přeskočit / Vybrat...'}
-            </Text>
-          </TouchableOpacity>
-          {selectedCrag && (
-            <TouchableOpacity style={styles.clearSmall} onPress={() => selectCrag(null)}>
-              <Text style={styles.clearText}>x</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
-      {(routeType === 'indoor' ? selectedArea : selectedArea || selectedCrag) && (
-        <View style={styles.row}>
-          <TouchableOpacity style={[styles.levelButton, selectedSector && styles.levelButtonActive]} onPress={() => openPicker('sector')}>
-            <Text style={styles.levelLabel}>Sektor</Text>
-            <Text style={[styles.levelValue, !selectedSector && styles.levelPlaceholder]} numberOfLines={1}>
-              {selectedSector?.name ?? (routeType === 'indoor' ? 'Vybrat...' : 'Přeskočit / Vybrat...')}
-            </Text>
-          </TouchableOpacity>
-          {selectedSector && (
-            <TouchableOpacity style={styles.clearSmall} onPress={() => selectSector(null)}>
-              <Text style={styles.clearText}>x</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
-      <Modal visible={modalLevel !== null} transparent animationType="slide" statusBarTranslucent>
-        <View style={styles.modalOverlay}>
-          {/*
-            Panel si odsazuje spodek sám: pod ním je navigační lišta Androidu
-            (edge-to-edge) a při psaní klávesnice, která v modálu okno
-            nezmenší - viz useAndroidKeyboardHeight.
-          */}
-          <View style={[styles.modalContent, { paddingBottom: modalBottomPadding }]}>
-            <Text style={styles.modalTitle}>{getTitle()}</Text>
-            <TextInput
-              style={styles.searchInput}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder={`${getTitle()} hledat...`}
-              placeholderTextColor={colors.textMuted}
-            />
-            <ScrollView style={styles.itemList} keyboardShouldPersistTaps="handled">
-              {filteredItems.map((item) => (
-                <TouchableOpacity key={item.id} style={styles.item} onPress={() => handleSelect(item)}>
-                  <Text style={styles.itemText}>{item.name}</Text>
-                  {getItemMeta(item) ? (
-                    <Text style={styles.itemMeta}>
-                      {getItemMeta(item)}
-                    </Text>
-                  ) : null}
-                </TouchableOpacity>
-              ))}
-              {filteredItems.length === 0 && (
-                <Text style={styles.emptyText}>
-                  {getItems().length === 0 && modalLevel === 'sector' && routeType === 'indoor'
-                    ? 'Nejdřív vyberte halu nebo oblast.'
-                    : searchQuery.trim()
-                      ? 'Nic neodpovídá hledání.'
-                      : 'Zatím žádné položky'}
-                </Text>
-              )}
-            </ScrollView>
+      {/* Odsazení spodku od navigační lišty a klávesnice řeší BottomSheet. */}
+      <BottomSheet
+        visible={modalLevel !== null}
+        title={getTitle()}
+        onClose={() => setModalLevel(null)}
+        footer={
+          // Založení nové položky zůstává pod seznamem vidět, i když se roluje.
+          <View style={styles.footer}>
             {modalLevel === 'area' && (
               <RouteTypePicker value={newAreaType} onChange={setNewAreaType} label="Typ oblasti" />
             )}
             <View style={styles.newRow}>
-              <TextInput
+              <TextField
                 style={styles.newInput}
                 value={newName}
                 onChangeText={setNewName}
                 placeholder={`Nová ${getTitle().toLowerCase()}...`}
-                placeholderTextColor={colors.textMuted}
               />
-              <TouchableOpacity style={styles.newButton} onPress={createNew}>
-                <Text style={styles.newButtonText}>+</Text>
+              <TouchableOpacity
+                style={styles.newButton}
+                onPress={createNew}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={`Přidat: ${getTitle().toLowerCase()}`}
+              >
+                <Icon name="plus" size={20} color={colors.textOnDark} />
               </TouchableOpacity>
             </View>
-            <TouchableOpacity style={styles.closeButton} onPress={() => setModalLevel(null)}>
-              <Text style={styles.closeButtonText}>Zavřít</Text>
-            </TouchableOpacity>
           </View>
+        }
+      >
+        <TextField
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder={`${getTitle()} hledat...`}
+        />
+        {filteredItems.length > 0 ? (
+          <ListGroup>
+            {filteredItems.map((item) => (
+              <ListRow
+                key={item.id}
+                title={item.name}
+                subtitle={getItemMeta(item) ?? undefined}
+                onPress={() => handleSelect(item)}
+                hideChevron
+              />
+            ))}
+          </ListGroup>
+        ) : (
+          <Text style={styles.emptyText}>
+            {getItems().length === 0 && modalLevel === 'sector' && routeType === 'indoor'
+              ? 'Nejdřív vyberte halu nebo oblast.'
+              : searchQuery.trim()
+                ? 'Nic neodpovídá hledání.'
+                : 'Zatím žádné položky'}
+          </Text>
+        )}
+      </BottomSheet>
+    </FormField>
+  );
+}
+
+interface LevelRowProps {
+  icon: IconName;
+  label: string;
+  value: string | null;
+  placeholder: string;
+  onPress: () => void;
+  onClear: () => void;
+}
+
+/**
+ * Řádek jedné úrovně místa. Vypadá jako `ListRow`, jen má vpravo místo
+ * šipky křížek pro zrušení výběru, když je úroveň vyplněná.
+ */
+function LevelRow({ icon, label, value, placeholder, onPress, onClear }: LevelRowProps) {
+  const { colors } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
+
+  return (
+    <View style={styles.levelRow}>
+      <TouchableOpacity
+        style={styles.levelMain}
+        onPress={onPress}
+        activeOpacity={0.6}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${value ?? placeholder}`}
+      >
+        <View style={styles.iconTile}>
+          <Icon name={icon} size={20} color={colors.primary} />
         </View>
-      </Modal>
+        <View style={styles.levelCopy}>
+          <Text style={styles.levelLabel}>{label}</Text>
+          <Text style={[styles.levelValue, !value && styles.levelPlaceholder]} numberOfLines={1}>
+            {value ?? placeholder}
+          </Text>
+        </View>
+        {!value ? <Icon name="chevron" size={16} color={colors.textMuted} /> : null}
+      </TouchableOpacity>
+      {value ? (
+        <TouchableOpacity
+          style={styles.clearButton}
+          onPress={onClear}
+          hitSlop={hitSlop}
+          activeOpacity={0.6}
+          accessibilityRole="button"
+          accessibilityLabel={`Zrušit výběr: ${label}`}
+        >
+          <Icon name="close" size={14} color={colors.textMuted} />
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-  container: { marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
-  levelButton: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    borderWidth: 1, borderColor: colors.border, borderRadius: 8,
-    padding: 10, backgroundColor: colors.surface,
-  },
-  levelButtonActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
-  levelLabel: { fontSize: 12, color: colors.textMuted, marginRight: 8 },
-  levelValue: { fontSize: 14, color: colors.text, flex: 1, textAlign: 'right' },
-  levelPlaceholder: { color: colors.textMuted },
-  clearSmall: {
-    marginLeft: 6, width: 28, height: 28, borderRadius: 14,
-    backgroundColor: colors.danger, justifyContent: 'center', alignItems: 'center',
-  },
-  clearText: { color: colors.textOnDark, fontWeight: '700', fontSize: 14 },
-  modalOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
-  modalContent: {
-    backgroundColor: colors.surface, borderTopLeftRadius: 16, borderTopRightRadius: 16,
-    padding: 20, maxHeight: '60%',
-  },
-  modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 12, textAlign: 'center', color: colors.text },
-  searchInput: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: colors.surfaceMuted,
-    color: colors.text,
-    marginBottom: 12,
-  },
-  itemList: { marginBottom: 12 },
-  item: {
-    paddingVertical: 12, paddingHorizontal: 16,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  itemText: { fontSize: 16, color: colors.text },
-  itemMeta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
-  emptyText: { fontSize: 14, color: colors.textMuted, textAlign: 'center', paddingVertical: 20 },
-  newRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  newInput: {
-    flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 8,
-    padding: 10, fontSize: 15, backgroundColor: colors.surfaceMuted, color: colors.text,
-  },
-  newButton: {
-    width: 44, height: 44, borderRadius: 8, backgroundColor: colors.primary,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  newButtonText: { color: colors.textOnDark, fontSize: 22, fontWeight: '600' },
-  closeButton: {
-    paddingVertical: 14, backgroundColor: colors.surfaceMuted,
-    borderRadius: 8, alignItems: 'center',
-  },
-  closeButtonText: { fontSize: 16, fontWeight: '600', color: colors.textMuted },
+    levelRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingRight: spacing.lg,
+    },
+    levelMain: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingLeft: spacing.lg,
+      paddingVertical: spacing.md,
+      minHeight: 56,
+    },
+    iconTile: {
+      width: 36,
+      height: 36,
+      borderRadius: radius.control,
+      backgroundColor: colors.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    levelCopy: { flex: 1 },
+    levelLabel: { ...typography.caption, color: colors.textMuted },
+    levelValue: { ...typography.rowTitle, color: colors.text, marginTop: 2 },
+    levelPlaceholder: { color: colors.textMuted, fontWeight: '400' },
+    clearButton: {
+      width: 28,
+      height: 28,
+      marginLeft: spacing.sm,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    emptyText: {
+      ...typography.body,
+      color: colors.textMuted,
+      textAlign: 'center',
+      paddingVertical: spacing.lg,
+    },
+    footer: { flex: 1, gap: spacing.md },
+    newRow: { flexDirection: 'row', gap: spacing.sm },
+    newInput: { flex: 1 },
+    newButton: {
+      width: 48,
+      height: 48,
+      borderRadius: radius.control,
+      backgroundColor: colors.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
   });
 }
 

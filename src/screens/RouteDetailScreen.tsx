@@ -11,6 +11,7 @@ import {
   ROUTE_STATUS_OPTIONS,
   ROUTE_TYPE_OPTIONS,
   RouteStatus,
+  RouteType,
 } from '../types';
 import { deleteRoute, getRouteByCatalogRouteId, getRouteById, updateRoute } from '../database/routeRepository';
 import { deleteAscent, getAscentsByRoute } from '../database/ascentRepository';
@@ -24,7 +25,7 @@ import {
   fetchCatalogPhotos,
   fetchPublicRoute,
 } from '../services/syncService';
-import { AscentCard } from '../components/AscentCard';
+import { AscentRow } from '../components/AscentRow';
 import { Button } from '../components/Button';
 import { Chip, ChipRow } from '../components/Chip';
 import { Icon } from '../components/Icon';
@@ -472,6 +473,8 @@ export function RouteDetailScreen() {
     <Screen>
       <RouteHeader
         photoUri={photoUri}
+        routeType={(localRoute?.type ?? bundle?.route.type ?? null) as RouteType | null}
+        indoorColor={localRoute?.indoor_color ?? bundle?.route.indoor_color ?? null}
         name={name}
         grade={grade}
         gradeSystem={gradeSystem}
@@ -510,23 +513,7 @@ export function RouteDetailScreen() {
         </ChipRow>
       ) : null}
 
-      {indoorColorAppearance ? (
-        <View
-          style={[
-            styles.indoorColorBar,
-            {
-              backgroundColor: indoorColorAppearance.fill,
-              borderColor:
-                indoorColorAppearance.fill === '#F8FAFC' ? colors.border : indoorColorAppearance.fill,
-            },
-          ]}
-        >
-          <Text style={[styles.indoorColorText, { color: indoorColorAppearance.text }]}>
-            {typeContextLabel ?? 'Barva cesty'}
-          </Text>
-        </View>
-      ) : null}
-
+      {/* Barva chytu je v dlaždici hlavičky, samostatný barevný pruh už není potřeba. */}
       {qualitySummary ? <SectionHint>{qualitySummary}</SectionHint> : null}
 
       {retired ? (
@@ -560,51 +547,45 @@ export function RouteDetailScreen() {
 
       {localRoute ? (
         <>
-          <View style={styles.card}>
-            <TouchableOpacity
-              style={[styles.favoriteChip, localRoute.favorite && styles.favoriteChipActive]}
+          <ListGroup>
+            <ListRow
+              icon="star"
+              title={localRoute.favorite ? 'V oblíbených' : 'Přidat do oblíbených'}
+              subtitle="Oblíbené cesty má deník po ruce v rychlém přidání."
               onPress={handleFavoriteToggle}
-            >
-              <Icon
-                name="star"
-                size={14}
-                color={localRoute.favorite ? colors.textOnDark : colors.textMuted}
-              />
-              <Text
-                style={[styles.favoriteChipText, localRoute.favorite && styles.favoriteChipTextActive]}
-              >
-                {localRoute.favorite ? 'V oblíbených' : 'Přidat do oblíbených'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+              hideChevron
+            />
+          </ListGroup>
 
+          {/* Segmentový přepínač s ikonami. Dřív tu byly pilulky, do kterých
+              se omylem vypisoval název ikony jako text („star Wishlist“). */}
           <SectionLabel>Stav cesty</SectionLabel>
-          <View style={styles.card}>
-            <View style={styles.statusRow}>
-              {ROUTE_STATUS_OPTIONS.map((option) => {
-                const active = localRoute.route_status === option.value;
-                return (
-                  <TouchableOpacity
-                    key={option.value || 'unset-status'}
-                    style={[
-                      styles.statusChip,
-                      active && styles.statusChipActive,
-                      active && option.value
-                        ? {
-                            backgroundColor: routeStatusAccents[option.value] ?? colors.primaryDark,
-                            borderColor: routeStatusAccents[option.value] ?? colors.primaryDark,
-                          }
-                        : null,
-                    ]}
-                    onPress={() => handleRouteStatusChange(option.value)}
+          <View style={styles.segment}>
+            {ROUTE_STATUS_OPTIONS.map((option) => {
+              const active = localRoute.route_status === option.value;
+              const accent = option.value
+                ? routeStatusAccents[option.value] ?? colors.primaryDark
+                : colors.text;
+              return (
+                <TouchableOpacity
+                  key={option.value || 'unset-status'}
+                  style={[styles.segmentItem, active && styles.segmentItemActive]}
+                  onPress={() => handleRouteStatusChange(option.value)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`Stav cesty: ${option.label}`}
+                >
+                  <Icon name={option.icon ?? 'close'} size={14} color={active ? accent : colors.textMuted} />
+                  <Text
+                    style={[styles.segmentText, active && { color: colors.text, fontWeight: '700' }]}
+                    numberOfLines={1}
                   >
-                    <Text style={[styles.statusChipText, active && styles.statusChipTextActive]}>
-                      {option.icon} {option.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+                    {option.value ? option.label : 'Žádný'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </>
       ) : null}
@@ -646,23 +627,18 @@ export function RouteDetailScreen() {
 
       {localRoute ? (
         <>
-          <SectionLabel>{`Deník výstupů (${ascents.length})`}</SectionLabel>
-          <View style={styles.card}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.cardTitle}>
-                {ascents.length === 0 ? 'Zatím žádné výstupy' : 'Moje výstupy'}
-              </Text>
-              <TouchableOpacity
-                style={styles.addAscentBtn}
-                onPress={() => navigation.navigate('AddAscent', { routeId: localRoute.id })}
-              >
-                <Text style={styles.addAscentBtnText}>+ Zaznamenat</Text>
-              </TouchableOpacity>
-            </View>
+          <SectionLabel>{`Moje výstupy · ${ascents.length}`}</SectionLabel>
+          <ListGroup>
             {ascents.map((ascent) => (
-              <AscentCard key={ascent.id} ascent={ascent} onDelete={() => handleDeleteAscent(ascent.id)} />
+              <AscentRow key={ascent.id} ascent={ascent} onDelete={() => handleDeleteAscent(ascent.id)} />
             ))}
-          </View>
+            <ListRow
+              icon="plus"
+              title="Zaznamenat výstup"
+              subtitle={ascents.length === 0 ? 'Na téhle cestě zatím nemáte žádný výstup.' : undefined}
+              onPress={() => navigation.navigate('AddAscent', { routeId: localRoute.id })}
+            />
+          </ListGroup>
 
           <RoutePublishSection route={localRoute} onRouteChanged={resolveRoute} />
         </>
@@ -725,6 +701,32 @@ export function RouteDetailScreen() {
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
+    segment: {
+      flexDirection: 'row',
+      gap: 2,
+      padding: spacing.xs,
+      borderRadius: radius.control,
+      backgroundColor: colors.surfaceMuted,
+    },
+    segmentItem: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: 2,
+      borderRadius: radius.control - 3,
+    },
+    segmentItemActive: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    segmentText: {
+      ...typography.caption,
+      fontSize: 11,
+      color: colors.textMuted,
+    },
     loading: {
       flex: 1,
       backgroundColor: colors.background,
@@ -740,13 +742,6 @@ function createStyles(colors: AppColors) {
       ...typography.cardTitle,
       color: colors.text,
     },
-    sectionHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      gap: spacing.sm,
-      marginBottom: spacing.md,
-    },
     description: {
       ...typography.body,
       color: colors.text,
@@ -757,17 +752,6 @@ function createStyles(colors: AppColors) {
       ...typography.caption,
       color: colors.warning,
       lineHeight: 19,
-    },
-    indoorColorBar: {
-      borderRadius: radius.control,
-      borderWidth: 1,
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.md,
-      alignItems: 'center',
-    },
-    indoorColorText: {
-      ...typography.caption,
-      fontWeight: '800',
     },
     coords: {
       ...typography.caption,
@@ -788,66 +772,6 @@ function createStyles(colors: AppColors) {
       alignItems: 'center',
       gap: 6,
       marginTop: spacing.xs,
-    },
-    favoriteChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.md,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceMuted,
-    },
-    favoriteChipActive: {
-      backgroundColor: colors.star,
-      borderColor: colors.star,
-    },
-    favoriteChipText: {
-      ...typography.caption,
-      fontWeight: '700',
-      color: colors.textMuted,
-    },
-    favoriteChipTextActive: {
-      color: colors.textOnDark,
-    },
-    statusRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: spacing.sm,
-    },
-    statusChip: {
-      paddingVertical: 8,
-      paddingHorizontal: spacing.md,
-      borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceMuted,
-    },
-    statusChipActive: {
-      backgroundColor: colors.primaryDark,
-      borderColor: colors.primaryDark,
-    },
-    statusChipText: {
-      ...typography.caption,
-      fontWeight: '700',
-      color: colors.textMuted,
-    },
-    statusChipTextActive: {
-      color: colors.textOnDark,
-    },
-    addAscentBtn: {
-      paddingVertical: 8,
-      paddingHorizontal: spacing.md,
-      borderRadius: radius.pill,
-      backgroundColor: colors.primarySoft,
-    },
-    addAscentBtnText: {
-      ...typography.caption,
-      fontWeight: '800',
-      color: colors.primary,
     },
   });
 }

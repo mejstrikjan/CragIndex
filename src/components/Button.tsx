@@ -1,6 +1,7 @@
 import React from 'react';
 import { TouchableOpacity, Text, StyleSheet, ActivityIndicator, ViewStyle, TextStyle } from 'react-native';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { elevation, radius, spacing, typography } from '../theme/tokens';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent';
 type ButtonSize = 'small' | 'medium' | 'large';
@@ -74,7 +75,7 @@ function createStyles(colors: AppColors) {
     base: {
       alignItems: 'center',
       justifyContent: 'center',
-      borderRadius: 14,
+      borderRadius: radius.control,
     },
     baseText: {
       fontWeight: '700',
@@ -91,11 +92,7 @@ function createStyles(colors: AppColors) {
 
     primaryButton: {
       backgroundColor: colors.primary,
-      shadowColor: colors.primary,
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.25,
-      shadowRadius: 6,
-      elevation: 3,
+      ...elevation(colors.primary, 'floating'),
     },
     primaryText: {
       color: colors.textOnDark,
@@ -119,11 +116,7 @@ function createStyles(colors: AppColors) {
 
     dangerButton: {
       backgroundColor: colors.danger,
-      shadowColor: colors.danger,
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.25,
-      shadowRadius: 6,
-      elevation: 3,
+      ...elevation(colors.danger, 'floating'),
     },
     dangerText: {
       color: colors.textOnDark,
@@ -131,41 +124,42 @@ function createStyles(colors: AppColors) {
 
     accentButton: {
       backgroundColor: colors.primary,
-      shadowColor: colors.primary,
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.25,
-      shadowRadius: 6,
-      elevation: 3,
+      ...elevation(colors.primary, 'floating'),
     },
     accentText: {
       color: colors.textOnDark,
     },
 
+    // Výšku drží minHeight, ne padding: tokeny odsazení jdou po čtyřech
+    // pixelech a dřívější 14/18 px by se jinak nedalo trefit. Střední
+    // tlačítko je tak vysoké jako TextField, takže spolu ve formuláři lícují.
     smallSize: {
-      paddingVertical: 8,
-      paddingHorizontal: 12,
-      borderRadius: 10,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.chip,
     },
     smallText: {
-      fontSize: 12,
+      fontSize: typography.overline.fontSize,
     },
 
     mediumSize: {
-      paddingVertical: 14,
-      paddingHorizontal: 20,
-      borderRadius: 14,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.xl,
+      minHeight: 48,
+      borderRadius: radius.control,
     },
     mediumText: {
-      fontSize: 14,
+      fontSize: typography.body.fontSize,
     },
 
     largeSize: {
-      paddingVertical: 18,
-      paddingHorizontal: 28,
-      borderRadius: 16,
+      paddingVertical: spacing.lg,
+      paddingHorizontal: spacing.xl,
+      minHeight: 56,
+      borderRadius: radius.card,
     },
     largeText: {
-      fontSize: 16,
+      fontSize: typography.cardTitle.fontSize,
     },
   });
 }

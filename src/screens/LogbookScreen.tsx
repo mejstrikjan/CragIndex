@@ -1,23 +1,29 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Share } from 'react-native';
+import { Alert, View, Text, SectionList, StyleSheet, TouchableOpacity, Modal, Keyboard, ScrollView, RefreshControl, Share } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
-import { Ascent, ClimbingRoute, getAscentStyleLabel } from '../types';
+import { Ascent, ClimbingRoute, IndoorColor, RouteType } from '../types';
 import { getAllAscents } from '../database/ascentRepository';
 import { getAllRoutes } from '../database/routeRepository';
 import { endActiveSession, getActiveSessionSummary, getSessionAnalytics, getSuggestedSessionName, SessionAnalytics, SessionSummary, startSession, updateSession } from '../database/sessionRepository';
-import { AscentCard } from '../components/AscentCard';
+import { AscentRow } from '../components/AscentRow';
+import { AscentStyleMark } from '../components/AscentStyleMark';
+import { FormField, TextField } from '../components/Form';
+import { StatGrid } from '../components/StatGrid';
+import { HoldTile } from '../components/HoldTile';
+import { GroupedItem, ListGroup } from '../components/ListRow';
+import { SectionLabel } from '../components/Screen';
+import { formatAscentCount } from '../utils/plural';
 import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
-import { radius, spacing, typography } from '../theme/tokens';
+import { elevation, hitSlop, radius, spacing, typography } from '../theme/tokens';
 import { formatStoredDate } from '../utils/date';
-import { describeRouteType } from '../utils/routeType';
 import { syncSessionIdleReminder } from '../services/sessionGuardService';
 import { useAreaMode } from '../context/AreaModeContext';
 import {
@@ -31,6 +37,8 @@ import { Chip, ChipRow } from '../components/Chip';
 interface AscentWithRoute extends Ascent {
   routeName: string;
   routeGrade: string;
+  routeType: RouteType | null;
+  routeIndoorColor: IndoorColor | null;
 }
 
 interface LogbookSection {
@@ -123,6 +131,8 @@ export function LogbookScreen() {
           ...ascent,
           routeName: route?.name ?? 'Smazaná cesta',
           routeGrade: route?.grade ?? '',
+          routeType: route?.type ?? null,
+          routeIndoorColor: route?.indoor_color ?? null,
         };
       })
     );
@@ -332,101 +342,119 @@ export function LogbookScreen() {
       <SectionList
         ListHeaderComponent={
           <View>
-            {/* Stav session. Kompaktní pás místo dřívější karty, která
-                roztahovala hlavičku na třetinu obrazovky. */}
-            <View style={styles.sessionPanel}>
-              <View style={styles.sessionPanelContent}>
-                <Text style={styles.sessionPanelTitle} numberOfLines={1}>
-                  {activeSession ? activeSession.name : 'Žádná aktivní session'}
-                </Text>
-                <Text style={styles.sessionPanelText} numberOfLines={1}>
-                  {activeSession
-                    ? `${activeSession.ascentCount} záznamů · ${sessionDuration}`
-                    : 'Spusťte session a výstupy se do ní budou řadit samy.'}
-                </Text>
-              </View>
-              {activeSession ? (
-                <TouchableOpacity
-                  style={styles.sessionIconButton}
-                  onPress={openEditSessionModal}
-                  activeOpacity={0.75}
-                  accessibilityRole="button"
-                  accessibilityLabel="Upravit session"
-                >
-                  <Icon name="pencil" size={18} color={colors.text} />
-                </TouchableOpacity>
-              ) : null}
-              <TouchableOpacity
-                style={[styles.sessionButton, activeSession && styles.sessionButtonEnd]}
-                onPress={handleSessionAction}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.sessionButtonText}>{activeSession ? 'Ukončit' : 'Spustit'}</Text>
-              </TouchableOpacity>
-            </View>
-
-            {activeSession?.notes ? (
-              <Text style={styles.sessionNote} numberOfLines={2}>
-                {activeSession.notes}
-              </Text>
-            ) : null}
-
-            {quickAddRoutes.length > 0 ? (
-              <View style={styles.quickAddPanel}>
-                <Text style={styles.quickAddTitle}>
-                  {activeSession ? 'Rychlé přidání do session' : 'Rychlé přidání výstupu'}
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.quickAddList}
-                >
-                  {quickAddRoutes.map((route) => (
+            {/* Stav session jako řádek ve skupině, stejně jako rozcestník
+                oblasti. Pás nad aplikací ukazuje jen, že něco běží; tady se
+                session spouští, upravuje a ukončuje. */}
+            <View style={styles.headerBlock}>
+              <ListGroup>
+                <View>
+                <View style={styles.sessionRow}>
+                  <View style={[styles.sessionTile, activeSession && styles.sessionTileActive]}>
+                    <Icon
+                      name="history"
+                      size={20}
+                      color={activeSession ? colors.textOnDark : colors.primary}
+                    />
+                  </View>
+                  <View style={styles.sessionCopy}>
+                    <Text style={styles.sessionTitle} numberOfLines={1}>
+                      {activeSession ? activeSession.name : 'Žádná aktivní session'}
+                    </Text>
+                    <Text style={styles.sessionText} numberOfLines={2}>
+                      {activeSession
+                        ? `${activeSession.ascentCount} záznamů · ${sessionDuration}`
+                        : 'Spusťte session a výstupy se do ní budou řadit samy.'}
+                    </Text>
+                  </View>
+                  {activeSession ? (
                     <TouchableOpacity
-                      key={route.id}
-                      style={styles.quickAddCard}
-                      onPress={() => navigation.navigate('AddAscent', { routeId: route.id })}
-                      activeOpacity={0.75}
+                      style={styles.sessionIconButton}
+                      onPress={openEditSessionModal}
+                      activeOpacity={0.6}
+                      accessibilityRole="button"
+                      accessibilityLabel="Upravit session"
                     >
-                      <View style={styles.quickAddCardHeader}>
-                        {route.favorite ? (
-                          <Icon name="star" size={12} color={colors.star} />
-                        ) : null}
-                        <Text style={styles.quickAddCardName} numberOfLines={1}>
+                      <Icon name="pencil" size={16} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  ) : null}
+                  <TouchableOpacity
+                    style={[styles.sessionButton, activeSession && styles.sessionButtonEnd]}
+                    onPress={handleSessionAction}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.sessionButtonText, activeSession && styles.sessionButtonEndText]}>
+                      {activeSession ? 'Ukončit' : 'Spustit'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                {activeSession?.notes ? (
+                  <Text style={styles.sessionNote} numberOfLines={2}>
+                    {activeSession.notes}
+                  </Text>
+                ) : null}
+                </View>
+              </ListGroup>
+
+              {quickAddRoutes.length > 0 ? (
+                <>
+                  <SectionLabel>
+                    {activeSession ? 'Rychlé přidání do session' : 'Rychlé přidání výstupu'}
+                  </SectionLabel>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.quickAddScroller}
+                    contentContainerStyle={styles.quickAddList}
+                  >
+                    {quickAddRoutes.map((route) => (
+                      <TouchableOpacity
+                        key={route.id}
+                        style={styles.quickAddCard}
+                        onPress={() => navigation.navigate('AddAscent', { routeId: route.id })}
+                        activeOpacity={0.7}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Zaznamenat výstup na cestě ${route.name}`}
+                      >
+                        <View style={styles.quickAddTop}>
+                          <HoldTile routeType={route.type} indoorColor={route.indoor_color} size={32} />
+                          <Text style={styles.quickAddGrade}>{route.grade || '?'}</Text>
+                        </View>
+                        <Text style={styles.quickAddName} numberOfLines={1}>
                           {route.name}
                         </Text>
-                      </View>
-                      <Text style={styles.quickAddCardGrade}>
-                        {route.grade || '?'} · {describeRouteType(route.type)}
-                      </Text>
-                      <Text style={styles.quickAddCardMeta} numberOfLines={1}>
-                        {route.last_ascent_date
-                          ? formatStoredDate(route.last_ascent_date)
-                          : 'První výstup'}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            ) : null}
+                        <Text style={styles.quickAddMeta} numberOfLines={1}>
+                          {route.last_ascent_date
+                            ? formatStoredDate(route.last_ascent_date)
+                            : 'První výstup'}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </>
+              ) : null}
+            </View>
           </View>
         }
         sections={sections}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <AscentCard
-            ascent={item}
-            routeName={item.routeName}
-            routeGrade={item.routeGrade}
-            onPress={() => navigation.navigate('RouteDetail', { routeId: item.route_id })}
-          />
+        renderItem={({ item, index, section }) => (
+          <GroupedItem index={index} count={section.data.length}>
+            <AscentRow
+              ascent={item}
+              route={{
+                name: item.routeName,
+                grade: item.routeGrade,
+                type: item.routeType,
+                indoorColor: item.routeIndoorColor,
+              }}
+              onPress={() => navigation.navigate('RouteDetail', { routeId: item.route_id })}
+            />
+          </GroupedItem>
         )}
         renderSectionHeader={({ section }) => (
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>{section.title}</Text>
-            <Text style={styles.sectionMeta}>
-              {section.data.length} {section.data.length === 1 ? 'záznam' : section.data.length < 5 ? 'záznamy' : 'záznamů'}
-            </Text>
+            <Text style={styles.sectionMeta}>{formatAscentCount(section.data.length)}</Text>
           </View>
         )}
         ListEmptyComponent={
@@ -468,31 +496,36 @@ export function LogbookScreen() {
           </>
         }
       >
-        <View>
-          <Text style={styles.inputLabel}>Název</Text>
-          <TextInput
-            style={styles.modalInput}
+        <FormField label="Název">
+          <TextField
             value={newSessionName}
             onChangeText={setNewSessionName}
             placeholder="Název session"
-            placeholderTextColor={colors.textMuted}
           />
-        </View>
-        <View>
-          <View style={styles.areaHeader}>
-            <Text style={styles.inputLabel}>Oblast</Text>
+        </FormField>
+        <FormField
+          label="Oblast"
+          hint={
+            areaOptions.length > 0
+              ? 'Podle oblasti se pak sám omezí seznam cest, dokud session běží.'
+              : null
+          }
+          accessory={
             <TouchableOpacity
+              style={styles.locateAction}
               onPress={handleLocateAreas}
               disabled={locating}
+              hitSlop={hitSlop}
               accessibilityRole="button"
               accessibilityLabel="Najít nejbližší oblast podle polohy"
             >
-              <Text style={[styles.areaLocateAction, locating && styles.areaLocateActionDisabled]}>
+              <Icon name="pin" size={14} color={locating ? colors.textMuted : colors.primary} />
+              <Text style={[styles.locateActionText, locating && styles.locateActionTextDisabled]}>
                 {locating ? 'Hledám…' : 'Jsem tady'}
               </Text>
             </TouchableOpacity>
-          </View>
-
+          }
+        >
           {nearestAreas.length > 0 ? (
             <>
               <ChipRow>
@@ -514,45 +547,36 @@ export function LogbookScreen() {
           {locationHint ? <Text style={styles.areaHint}>{locationHint}</Text> : null}
 
           {areaOptions.length > 0 ? (
-            <>
-              <ChipRow>
-                <Chip
-                  label="Bez oblasti"
-                  active={sessionAreaId === null}
-                  onPress={() => setSessionAreaId(null)}
-                />
-                {areaOptions
-                  .filter((option) => !nearestAreas.some((item) => item.area.id === option.id))
-                  .map((option) => (
-                    <Chip
-                      key={option.id}
-                      label={option.name}
-                      active={sessionAreaId === option.id}
-                      onPress={() =>
-                        setSessionAreaId(sessionAreaId === option.id ? null : option.id)
-                      }
-                    />
-                  ))}
-              </ChipRow>
-              <Text style={styles.areaHint}>
-                Podle oblasti se pak sám omezí seznam cest, dokud session běží.
-              </Text>
-            </>
+            <ChipRow>
+              <Chip
+                label="Bez oblasti"
+                active={sessionAreaId === null}
+                onPress={() => setSessionAreaId(null)}
+              />
+              {areaOptions
+                .filter((option) => !nearestAreas.some((item) => item.area.id === option.id))
+                .map((option) => (
+                  <Chip
+                    key={option.id}
+                    label={option.name}
+                    active={sessionAreaId === option.id}
+                    onPress={() =>
+                      setSessionAreaId(sessionAreaId === option.id ? null : option.id)
+                    }
+                  />
+                ))}
+            </ChipRow>
           ) : null}
-        </View>
-        <View>
-          <Text style={styles.inputLabel}>Poznámka</Text>
-          <TextInput
-            style={[styles.modalInput, styles.modalTextArea]}
+        </FormField>
+        <FormField label="Poznámka">
+          <TextField
             value={newSessionNotes}
             onChangeText={setNewSessionNotes}
             placeholder="Kde a s kým lezete?"
-            placeholderTextColor={colors.textMuted}
             multiline
             numberOfLines={3}
-            textAlignVertical="top"
           />
-        </View>
+        </FormField>
       </BottomSheet>
       <Modal
         visible={sessionSummaryVisible}
@@ -562,13 +586,15 @@ export function LogbookScreen() {
         onRequestClose={() => setSessionSummaryVisible(false)}
       >
         <View style={styles.summaryOverlay}>
+          {/* Karta se exportuje jako obrázek (captureRef), proto musí být
+              soběstačná: vlastní pozadí, okraj a žádné tlačítko uvnitř. */}
           <View ref={summaryCardRef} style={styles.summaryCard} collapsable={false}>
             <View style={styles.summaryHeader}>
               <Text style={styles.summaryAppName}>CragIndex</Text>
               <Text style={styles.summaryTitle}>Session dokončena</Text>
+              <Text style={styles.summaryName}>{endedSessionSummary?.session.name}</Text>
             </View>
-            <Text style={styles.summaryName}>{endedSessionSummary?.session.name}</Text>
-            
+
             {endedSessionSummary?.session.started_at && endedSessionSummary?.session.ended_at && (
               <View style={styles.summaryDurationContainer}>
                 <Text style={styles.summaryDurationLabel}>Doba lezení</Text>
@@ -577,21 +603,14 @@ export function LogbookScreen() {
                 </Text>
               </View>
             )}
-            
-            <View style={styles.summaryStatsRow}>
-              <View style={styles.summaryStat}>
-                <Text style={styles.summaryStatValue}>{endedSessionSummary?.session.ascentCount ?? 0}</Text>
-                <Text style={styles.summaryStatLabel}>Výstupů</Text>
-              </View>
-              <View style={styles.summaryStat}>
-                <Text style={styles.summaryStatValue}>{endedSessionSummary?.successfulAscents ?? 0}</Text>
-                <Text style={styles.summaryStatLabel}>Slezeno</Text>
-              </View>
-              <View style={styles.summaryStat}>
-                <Text style={styles.summaryStatValue}>{endedSessionSummary?.uniqueRoutes ?? 0}</Text>
-                <Text style={styles.summaryStatLabel}>Cest</Text>
-              </View>
-            </View>
+
+            <StatGrid
+              items={[
+                { label: 'Výstupů', value: endedSessionSummary?.session.ascentCount ?? 0 },
+                { label: 'Slezeno', value: endedSessionSummary?.successfulAscents ?? 0 },
+                { label: 'Cest', value: endedSessionSummary?.uniqueRoutes ?? 0 },
+              ]}
+            />
             <Text style={styles.summaryMeta}>
               Průměrná obtížnost:{' '}
               {endedSessionSummary?.averageGradeLabel && endedSessionSummary.averageGradeSystem
@@ -603,8 +622,9 @@ export function LogbookScreen() {
                 ? (Object.entries(endedSessionSummary.styleCounts) as Array<[keyof SessionAnalytics['styleCounts'], number]>)
                     .filter(([, value]) => value > 0)
                     .map(([styleKey, value]) => (
-                      <View key={styleKey} style={styles.summaryStyleChip}>
-                        <Text style={styles.summaryStyleChipText}>{getAscentStyleLabel(styleKey)}: {value}</Text>
+                      <View key={styleKey} style={styles.summaryStyleItem}>
+                        <AscentStyleMark style={styleKey} />
+                        <Text style={styles.summaryStyleCount}>{value}×</Text>
                       </View>
                     ))
                 : null}
@@ -614,21 +634,18 @@ export function LogbookScreen() {
             </View>
           </View>
           <View style={styles.summaryActions}>
-            <TouchableOpacity
-              style={[styles.exportButton, isExporting && styles.buttonDisabled]}
+            <Button
+              title={isExporting ? 'Exportuji...' : 'Sdílet na sociální síti'}
               onPress={handleExportSession}
               disabled={isExporting}
-            >
-              <Text style={styles.exportButtonText}>
-                {isExporting ? 'Exportuji...' : 'Sdílet na sociální síti'}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.closeButton}
+              fullWidth
+            />
+            <Button
+              title="Zavřít"
               onPress={() => setSessionSummaryVisible(false)}
-            >
-              <Text style={styles.closeButtonText}>Zavřít</Text>
-            </TouchableOpacity>
+              variant="secondary"
+              fullWidth
+            />
           </View>
         </View>
       </Modal>
@@ -664,278 +681,221 @@ function formatSessionDuration(startedAt: string, endedAt: string): string {
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  list: { paddingVertical: 8 },
-  sessionPanel: {
+  list: { paddingBottom: spacing.xxl },
+  headerBlock: {
+    padding: spacing.lg,
+    paddingBottom: 0,
+    gap: spacing.lg,
+  },
+  sessionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.lg,
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    minHeight: 64,
   },
-  sessionPanelContent: {
+  sessionTile: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.control,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sessionTileActive: {
+    backgroundColor: colors.primary,
+  },
+  sessionCopy: {
     flex: 1,
+    gap: 2,
   },
-  sessionPanelTitle: {
+  sessionTitle: {
     ...typography.rowTitle,
     color: colors.text,
   },
-  sessionPanelText: {
+  sessionText: {
     ...typography.caption,
     color: colors.textMuted,
-    marginTop: 2,
   },
   sessionIconButton: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.control,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceMuted,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sessionButton: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
     borderRadius: radius.control,
     backgroundColor: colors.primary,
   },
   sessionButtonEnd: {
-    backgroundColor: colors.danger,
+    backgroundColor: colors.surfaceMuted,
   },
   sessionButtonText: {
     ...typography.caption,
-    fontWeight: '800',
+    fontWeight: '700',
     color: colors.textOnDark,
+  },
+  sessionButtonEndText: {
+    color: colors.danger,
   },
   sessionNote: {
     ...typography.caption,
     color: colors.textMuted,
-    marginHorizontal: spacing.lg + spacing.xs,
-    marginTop: spacing.sm,
-    lineHeight: 18,
+    fontStyle: 'italic',
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
   },
-  quickAddPanel: {
-    marginTop: spacing.lg,
-  },
-  quickAddTitle: {
-    ...typography.overline,
-    color: colors.textMuted,
-    textTransform: 'uppercase',
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.md,
+  quickAddScroller: {
+    marginHorizontal: -spacing.lg,
   },
   quickAddList: {
+    gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    gap: spacing.md,
   },
   quickAddCard: {
-    width: 170,
+    width: 132,
+    gap: spacing.xs,
     padding: spacing.md,
-    borderRadius: radius.control,
-    backgroundColor: colors.surface,
+    borderRadius: radius.card,
     borderWidth: 1,
     borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
-  quickAddCardHeader: {
+  quickAddTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  quickAddGrade: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  quickAddName: {
+    ...typography.rowTitle,
+    fontSize: 14,
+    color: colors.text,
+  },
+  quickAddMeta: {
+    ...typography.caption,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  locateAction: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
   },
-  quickAddCardName: {
-    flex: 1,
-    ...typography.rowTitle,
-    color: colors.text,
-  },
-  quickAddCardGrade: {
+  locateActionText: {
     ...typography.caption,
     fontWeight: '700',
     color: colors.primary,
-    marginTop: spacing.xs,
-    textTransform: 'capitalize',
   },
-  quickAddCardMeta: {
-    fontSize: 11,
-    color: colors.textMuted,
-    marginTop: spacing.xs,
-  },
-  inputLabel: {
-    ...typography.caption,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: spacing.sm,
-  },
-  areaHeader: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  areaLocateAction: {
-    ...typography.caption,
-    fontWeight: '800',
-    color: colors.primary,
-    marginBottom: spacing.sm,
-  },
-  areaLocateActionDisabled: {
+  locateActionTextDisabled: {
     color: colors.textMuted,
   },
   areaHint: {
-    fontSize: 11,
+    ...typography.caption,
     color: colors.textMuted,
-    marginTop: spacing.xs,
+    marginHorizontal: spacing.xs,
   },
   sheetButton: {
     flex: 1,
-  },
-  modalInput: {
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    color: colors.text,
-  },
-  modalTextArea: {
-    minHeight: 84,
   },
   summaryOverlay: {
     flex: 1,
     backgroundColor: colors.overlay,
     justifyContent: 'center',
-    padding: 20,
+    padding: spacing.lg,
   },
   summaryCard: {
     backgroundColor: colors.surface,
-    borderRadius: 24,
-    padding: 24,
+    borderRadius: radius.card,
+    padding: spacing.xl,
     borderWidth: 1,
     borderColor: colors.border,
-    gap: 12,
-    shadowColor: colors.cardShadow,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.2,
-    shadowRadius: 20,
-    elevation: 8,
+    gap: spacing.lg,
+    ...elevation(colors.cardShadow, 'floating'),
   },
   summaryHeader: {
     alignItems: 'center',
-    gap: 4,
+    gap: spacing.xs,
   },
   summaryAppName: {
-    fontSize: 12,
-    fontWeight: '800',
+    ...typography.overline,
     color: colors.primary,
     textTransform: 'uppercase',
-    letterSpacing: 2,
   },
-  summaryTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
-  summaryName: { fontSize: 16, fontWeight: '700', color: colors.primaryDark, textAlign: 'center' },
+  summaryTitle: { ...typography.screenTitle, color: colors.text, textAlign: 'center' },
+  summaryName: { ...typography.rowTitle, color: colors.textMuted, textAlign: 'center' },
   summaryDurationContainer: {
     backgroundColor: colors.primarySoft,
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: radius.control,
+    padding: spacing.lg,
     alignItems: 'center',
+    gap: spacing.xs,
   },
   summaryDurationLabel: {
-    fontSize: 11,
-    fontWeight: '700',
+    ...typography.overline,
     color: colors.primaryDark,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 4,
   },
   summaryDurationValue: {
-    fontSize: 32,
-    fontWeight: '800',
+    ...typography.metric,
     color: colors.primary,
     fontVariant: ['tabular-nums'],
-    letterSpacing: 2,
   },
-  summaryStatsRow: { flexDirection: 'row', gap: 10 },
-  summaryStat: {
-    flex: 1,
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: 12,
-    padding: 12,
+  summaryMeta: { ...typography.caption, color: colors.textMuted, textAlign: 'center' },
+  summaryStyles: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    columnGap: spacing.lg,
+    rowGap: spacing.sm,
+  },
+  summaryStyleItem: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.xs,
   },
-  summaryStatValue: { fontSize: 22, fontWeight: '800', color: colors.text },
-  summaryStatLabel: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
-  summaryMeta: { fontSize: 13, color: colors.textMuted, textAlign: 'center' },
-  summaryStyles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
-  summaryStyleChip: {
-    backgroundColor: colors.primarySoft,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  summaryStyleCount: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.text,
   },
-  summaryStyleChipText: { fontSize: 12, fontWeight: '700', color: colors.primaryDark },
   summaryFooter: {
     alignItems: 'center',
-    paddingTop: 8,
   },
   summaryHashtags: {
-    fontSize: 12,
+    ...typography.caption,
     fontWeight: '600',
     color: colors.textMuted,
   },
   summaryActions: {
-    marginTop: 16,
-    gap: 10,
-  },
-  exportButton: {
-    backgroundColor: colors.primary,
-    borderRadius: 16,
-    paddingVertical: 16,
-    alignItems: 'center',
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  exportButtonText: {
-    color: colors.textOnDark,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  closeButton: {
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  closeButtonText: {
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '700',
+    marginTop: spacing.lg,
+    gap: spacing.sm,
   },
   sectionHeader: {
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.lg,
-    marginBottom: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg + spacing.xs,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.sm,
   },
   sectionTitle: {
-    ...typography.cardTitle,
-    color: colors.text,
-    textTransform: 'capitalize',
+    ...typography.overline,
+    color: colors.textMuted,
+    textTransform: 'uppercase',
   },
   sectionMeta: {
     ...typography.caption,
+    fontSize: 12,
     color: colors.textMuted,
-    marginTop: 1,
   },
   emptyList: { flexGrow: 1 },
   });

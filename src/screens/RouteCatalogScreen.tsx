@@ -20,7 +20,7 @@ import {
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { PublicCatalogAreaSummary, PublicRouteBundle } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
-import { radius, spacing, typography } from '../theme/tokens';
+import { spacing, typography } from '../theme/tokens';
 import { SegmentedControl } from '../components/Chip';
 import { FilterBar, FilterBarChip } from '../components/FilterBar';
 import {
@@ -31,6 +31,9 @@ import {
 } from '../components/CatalogFilterSheet';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
+import { GroupedItem } from '../components/ListRow';
+import { RouteRow } from '../components/RouteRow';
+import { describeRouteType } from '../utils/routeType';
 import { SkeletonCatalogList } from '../components/Skeleton';
 import { useToast } from '../ui/toast';
 import {
@@ -347,13 +350,14 @@ export function RouteCatalogScreen() {
               </View>
             );
           }}
-          renderItem={({ item }) => (
-            <CatalogRouteRow
-              bundle={item}
-              downloaded={localCatalogIds.has(item.id)}
-              onPress={() => handleOpenRoute(item)}
-              styles={styles}
-            />
+          renderItem={({ item, index, section }) => (
+            <GroupedItem index={index} count={section.data.length}>
+              <RouteRow
+                route={item.route}
+                subtitle={buildCatalogSubtitle(item, localCatalogIds.has(item.id))}
+                onPress={() => handleOpenRoute(item)}
+              />
+            </GroupedItem>
           )}
           ListEmptyComponent={
             <EmptyState
@@ -405,55 +409,22 @@ export function RouteCatalogScreen() {
 }
 
 /**
- * Kompaktní řádek katalogu. Ukazuje jen to, podle čeho se cesta vybírá;
- * zbytek je v detailu.
+ * Podtitulek řádku katalogu: jen to, podle čeho se cesta vybírá. Zbytek je
+ * v detailu. Dřív to byly oválné štítky „Nové pro vás“ a „Retired“.
  */
-function CatalogRouteRow({
-  bundle,
-  downloaded,
-  onPress,
-  styles,
-}: {
-  bundle: PublicRouteBundle;
-  downloaded: boolean;
-  onPress: () => void;
-  styles: ReturnType<typeof createStyles>;
-}) {
-  const retired = bundle.route.route_status === 'retired';
-  const ratingMeta = formatCommunityRatingMeta(
-    bundle.rating_summary.average_rating,
-    bundle.rating_summary.rating_count
+function buildCatalogSubtitle(bundle: PublicRouteBundle, downloaded: boolean): string {
+  const parts: string[] = [];
+  if (!downloaded) {
+    parts.push('Nové pro vás');
+  }
+  if (bundle.route.route_status === 'retired') {
+    parts.push('Retired');
+  }
+  parts.push(describeRouteType(bundle.route.type));
+  parts.push(
+    formatCommunityRatingMeta(bundle.rating_summary.average_rating, bundle.rating_summary.rating_count)
   );
-
-  return (
-    <TouchableOpacity style={styles.routeCard} onPress={onPress} activeOpacity={0.7}>
-      <View style={styles.routeCardMain}>
-        <Text style={styles.routeName} numberOfLines={1}>
-          {bundle.route.name}
-        </Text>
-        <Text style={styles.routeMeta} numberOfLines={1}>
-          {bundle.route.type} · {ratingMeta}
-        </Text>
-        <View style={styles.routeTagRow}>
-          {!downloaded ? (
-            <View style={[styles.tag, styles.tagFresh]}>
-              <Text style={[styles.tagText, styles.tagTextFresh]}>Nové pro vás</Text>
-            </View>
-          ) : null}
-          {retired ? (
-            <View style={[styles.tag, styles.tagRetired]}>
-              <Text style={[styles.tagText, styles.tagTextRetired]}>Retired</Text>
-            </View>
-          ) : null}
-        </View>
-      </View>
-      <View style={styles.routeCardSide}>
-        <View style={styles.gradeBadge}>
-          <Text style={styles.gradeText}>{bundle.route.grade || '?'}</Text>
-        </View>
-      </View>
-    </TouchableOpacity>
-  );
+  return parts.filter(Boolean).join(' · ');
 }
 
 function createStyles(colors: AppColors) {
@@ -471,7 +442,6 @@ function createStyles(colors: AppColors) {
       paddingTop: spacing.lg,
     },
     listContent: {
-      paddingHorizontal: spacing.lg,
       paddingTop: spacing.md,
       paddingBottom: spacing.xxl + 56,
     },
@@ -482,6 +452,7 @@ function createStyles(colors: AppColors) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
+      paddingHorizontal: spacing.lg + spacing.xs,
       marginTop: spacing.lg,
       marginBottom: spacing.sm,
     },
@@ -504,78 +475,9 @@ function createStyles(colors: AppColors) {
       ...typography.overline,
       color: colors.textMuted,
       textTransform: 'uppercase',
+      paddingHorizontal: spacing.lg + spacing.xs,
       marginTop: spacing.sm,
       marginBottom: spacing.sm,
-    },
-    routeCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      backgroundColor: colors.surface,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: spacing.md,
-      marginBottom: spacing.sm,
-    },
-    routeCardMain: {
-      flex: 1,
-    },
-    routeCardSide: {
-      alignItems: 'flex-end',
-    },
-    routeName: {
-      ...typography.rowTitle,
-      color: colors.text,
-    },
-    routeMeta: {
-      ...typography.caption,
-      color: colors.textMuted,
-      marginTop: 2,
-      textTransform: 'capitalize',
-    },
-    routeTagRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: spacing.xs,
-      marginTop: spacing.sm,
-    },
-    tag: {
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 2,
-      borderRadius: radius.pill,
-      borderWidth: 1,
-    },
-    tagFresh: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primarySoft,
-    },
-    tagRetired: {
-      backgroundColor: colors.surfaceMuted,
-      borderColor: colors.border,
-    },
-    tagText: {
-      fontSize: 11,
-      fontWeight: '700',
-    },
-    tagTextFresh: {
-      color: colors.primary,
-    },
-    tagTextRetired: {
-      color: colors.textMuted,
-    },
-    gradeBadge: {
-      minWidth: 44,
-      alignItems: 'center',
-      backgroundColor: colors.primary,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs + 2,
-      borderRadius: radius.control,
-    },
-    gradeText: {
-      ...typography.caption,
-      fontWeight: '800',
-      color: colors.textOnDark,
     },
     fab: {
       position: 'absolute',

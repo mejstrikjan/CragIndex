@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -22,7 +21,11 @@ import {
 import { GoogleSignInCancelledError, signInWithGoogle } from '../services/googleAuth';
 import { useSyncAuth } from '../auth/SyncAuthContext';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
+import { Button } from '../components/Button';
+import { SegmentedControl } from '../components/Chip';
+import { FormField, TextField } from '../components/Form';
 import { Icon } from '../components/Icon';
+import { hitSlop, radius, spacing, typography } from '../theme/tokens';
 import { useToast } from '../ui/toast';
 
 type AuthMode = 'login' | 'register';
@@ -123,148 +126,144 @@ export function AuthScreen() {
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: insets.top + 20,
-            paddingBottom: insets.bottom + 20,
-            paddingLeft: insets.left + 20,
-            paddingRight: insets.right + 20,
+            paddingTop: insets.top + spacing.lg,
+            paddingBottom: insets.bottom + spacing.lg,
+            paddingLeft: insets.left + spacing.lg,
+            paddingRight: insets.right + spacing.lg,
           },
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
         <View style={styles.card}>
-        <View style={styles.heroBadge}>
-          <Icon name="routes" size={34} color={colors.primary} />
-        </View>
-        <Text style={styles.title}>CragIndex</Text>
-        <Text style={styles.heading}>{title}</Text>
-        <Text style={styles.subtitle}>{subtitle}</Text>
+          <View style={styles.hero}>
+            <View style={styles.heroBadge}>
+              <Icon name="routes" size={34} color={colors.primary} />
+            </View>
+            <Text style={styles.title}>CragIndex</Text>
+            <Text style={styles.heading}>{title}</Text>
+            <Text style={styles.subtitle}>{subtitle}</Text>
+          </View>
 
-        <View style={styles.modeRow}>
-          {([
-            ['login', 'Přihlášení'],
-            ['register', 'Nový účet'],
-          ] as const).map(([value, label]) => {
-            const active = mode === value;
-            return (
-              <TouchableOpacity
-                key={value}
-                style={[styles.modeButton, active && styles.modeButtonActive]}
-                onPress={() => setMode(value)}
-                disabled={busy}
-              >
-                <Text style={[styles.modeButtonText, active && styles.modeButtonTextActive]}>{label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+          <SegmentedControl
+            options={[
+              { value: 'login', label: 'Přihlášení' },
+              { value: 'register', label: 'Nový účet' },
+            ]}
+            value={mode}
+            // Během odesílání se režim nesmí přepnout, jinak by se chyba
+            // ohlásila pod jiným nadpisem, než jaký formulář uživatel odeslal.
+            onChange={(next) => {
+              if (!busy) {
+                setMode(next);
+              }
+            }}
+          />
 
-        {mode === 'register' ? (
-          <>
-            <Text style={styles.label}>Uživatelské jméno</Text>
-            <TextInput
-              style={styles.input}
-              value={username}
-              onChangeText={setUsername}
-              placeholder="např. honza"
-              placeholderTextColor={colors.textMuted}
-            />
-          </>
-        ) : null}
+          {mode === 'register' ? (
+            <FormField label="Uživatelské jméno">
+              <TextField
+                value={username}
+                onChangeText={setUsername}
+                placeholder="např. honza"
+              />
+            </FormField>
+          ) : null}
 
-        <Text style={styles.label}>E-mail</Text>
-        <TextInput
-          style={styles.input}
-          value={email}
-          onChangeText={setEmail}
-          placeholder="např. honza@example.com"
-          placeholderTextColor={colors.textMuted}
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
-
-        <Text style={styles.label}>Heslo</Text>
-        <TextInput
-          style={styles.input}
-          value={password}
-          onChangeText={setPassword}
-          placeholder="alespoň 8 znaků"
-          placeholderTextColor={colors.textMuted}
-          secureTextEntry
-          autoCapitalize="none"
-        />
-
-        <TouchableOpacity
-          style={styles.advancedToggle}
-          onPress={() => setShowServerSettings((current) => !current)}
-          disabled={busy}
-        >
-          <Text style={styles.advancedToggleText}>
-            {showServerSettings ? 'Skrýt serverové nastavení' : 'Použít vlastní sync server'}
-          </Text>
-        </TouchableOpacity>
-
-        {showServerSettings ? (
-          <>
-            <Text style={styles.label}>URL sync serveru</Text>
-            <TextInput
-              style={styles.input}
-              value={serverUrl}
-              onChangeText={setServerUrl}
-              placeholder={DEFAULT_SYNC_SERVER_URL}
-              placeholderTextColor={colors.textMuted}
+          <FormField label="E-mail">
+            <TextField
+              value={email}
+              onChangeText={setEmail}
+              placeholder="např. honza@example.com"
+              keyboardType="email-address"
               autoCapitalize="none"
             />
-          </>
-        ) : null}
+          </FormField>
 
-        <TouchableOpacity style={[styles.submitButton, busy && styles.submitButtonDisabled]} onPress={handleSubmit} disabled={busy}>
-          <Text style={styles.submitButtonText}>
-            {submitting
-              ? mode === 'register'
-                ? 'Zakládám účet...'
-                : 'Přihlašuji...'
-              : mode === 'register'
-                ? 'Vytvořit účet'
-                : 'Přihlásit se'}
-          </Text>
-        </TouchableOpacity>
+          <FormField label="Heslo">
+            <TextField
+              value={password}
+              onChangeText={setPassword}
+              placeholder="alespoň 8 znaků"
+              secureTextEntry
+              autoCapitalize="none"
+            />
+          </FormField>
 
-        {IS_GOOGLE_SIGN_IN_CONFIGURED ? (
-          <>
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>nebo</Text>
-              <View style={styles.dividerLine} />
-            </View>
+          <TouchableOpacity
+            style={styles.advancedToggle}
+            onPress={() => setShowServerSettings((current) => !current)}
+            disabled={busy}
+            hitSlop={hitSlop}
+            accessibilityRole="button"
+          >
+            <Icon name="settings" size={14} color={colors.primary} />
+            <Text style={styles.advancedToggleText}>
+              {showServerSettings ? 'Skrýt serverové nastavení' : 'Použít vlastní sync server'}
+            </Text>
+          </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.googleButton, busy && styles.submitButtonDisabled]}
-              onPress={handleGoogleSignIn}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel={
-                googleSubmitting ? 'Přihlašuji přes Google' : 'Přihlásit se přes Google'
-              }
-            >
-              {/*
-                Celé tlačítko je oficiální asset ze sady "Sign in with Google"
-                (Light, Pill, s textem). Nesmí se překreslovat barvou ani
-                deformovat, proto žádný tintColor a pevný poměr stran 4.5:1.
-              */}
-              <Image
-                source={require('../../assets/google-signin-button.png')}
-                style={styles.googleButtonImage}
-                resizeMode="contain"
-                accessibilityIgnoresInvertColors
+          {showServerSettings ? (
+            <FormField label="URL sync serveru">
+              <TextField
+                value={serverUrl}
+                onChangeText={setServerUrl}
+                placeholder={DEFAULT_SYNC_SERVER_URL}
+                autoCapitalize="none"
               />
-            </TouchableOpacity>
-          </>
-        ) : null}
+            </FormField>
+          ) : null}
 
-        <Text style={styles.footerText}>
-          Přihlášení v zařízení zůstane aktivní, dokud se z profilu sami neodhlásíte.
-        </Text>
+          <Button
+            title={
+              submitting
+                ? mode === 'register'
+                  ? 'Zakládám účet...'
+                  : 'Přihlašuji...'
+                : mode === 'register'
+                  ? 'Vytvořit účet'
+                  : 'Přihlásit se'
+            }
+            onPress={handleSubmit}
+            disabled={busy}
+            fullWidth
+          />
+
+          {IS_GOOGLE_SIGN_IN_CONFIGURED ? (
+            <>
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>nebo</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              <TouchableOpacity
+                style={[styles.googleButton, busy && styles.googleButtonDisabled]}
+                onPress={handleGoogleSignIn}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  googleSubmitting ? 'Přihlašuji přes Google' : 'Přihlásit se přes Google'
+                }
+              >
+                {/*
+                  Celé tlačítko je oficiální asset ze sady "Sign in with Google"
+                  (Light, Pill, s textem). Nesmí se překreslovat barvou ani
+                  deformovat, proto žádný tintColor a pevný poměr stran 4.5:1.
+                */}
+                <Image
+                  source={require('../../assets/google-signin-button.png')}
+                  style={styles.googleButtonImage}
+                  resizeMode="contain"
+                  accessibilityIgnoresInvertColors
+                />
+              </TouchableOpacity>
+            </>
+          ) : null}
+
+          <Text style={styles.footerText}>
+            Přihlášení v zařízení zůstane aktivní, dokud se z profilu sami neodhlásíte.
+          </Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -282,106 +281,59 @@ function createStyles(colors: AppColors) {
       justifyContent: 'center',
     },
     card: {
-      borderRadius: 28,
-      padding: 22,
+      borderRadius: radius.card,
+      padding: spacing.xl,
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
-      gap: 10,
+      gap: spacing.lg,
+    },
+    hero: {
+      alignItems: 'center',
+      gap: spacing.sm,
     },
     heroBadge: {
       width: 72,
       height: 72,
-      borderRadius: 22,
-      backgroundColor: colors.surfaceMuted,
+      borderRadius: radius.card,
+      backgroundColor: colors.primarySoft,
       alignItems: 'center',
       justifyContent: 'center',
-      alignSelf: 'center',
+      marginBottom: spacing.xs,
     },
     title: {
+      ...typography.overline,
       textAlign: 'center',
-      fontSize: 14,
-      fontWeight: '700',
       color: colors.textMuted,
-      letterSpacing: 1.2,
       textTransform: 'uppercase',
     },
     heading: {
+      ...typography.screenTitle,
       textAlign: 'center',
-      fontSize: 26,
-      fontWeight: '800',
       color: colors.text,
     },
     subtitle: {
+      ...typography.body,
       textAlign: 'center',
-      fontSize: 14,
       lineHeight: 20,
       color: colors.textMuted,
-      marginBottom: 6,
-    },
-    modeRow: {
-      flexDirection: 'row',
-      gap: 10,
-      marginBottom: 4,
-    },
-    modeButton: {
-      flex: 1,
-      borderRadius: 14,
-      paddingVertical: 12,
-      backgroundColor: colors.surfaceMuted,
-      alignItems: 'center',
-    },
-    modeButtonActive: {
-      backgroundColor: colors.primaryDark,
-    },
-    modeButtonText: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: colors.textMuted,
-    },
-    modeButtonTextActive: {
-      color: colors.textOnDark,
-    },
-    label: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.textMuted,
-      marginTop: 4,
-    },
-    input: {
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 14,
-      paddingHorizontal: 14,
-      paddingVertical: 13,
-      fontSize: 15,
-      color: colors.text,
-      backgroundColor: colors.background,
     },
     advancedToggle: {
-      marginTop: 4,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
       alignSelf: 'flex-start',
+      marginHorizontal: spacing.xs,
     },
     advancedToggleText: {
-      fontSize: 13,
+      ...typography.caption,
       fontWeight: '700',
-      color: colors.primaryDark,
-    },
-    submitButton: {
-      marginTop: 10,
-      borderRadius: 16,
-      paddingVertical: 15,
-      alignItems: 'center',
-      backgroundColor: colors.primary,
-    },
-    submitButtonDisabled: {
-      opacity: 0.6,
+      color: colors.primary,
     },
     dividerRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
-      marginTop: 14,
+      gap: spacing.md,
     },
     dividerLine: {
       flex: 1,
@@ -389,32 +341,26 @@ function createStyles(colors: AppColors) {
       backgroundColor: colors.border,
     },
     dividerText: {
-      fontSize: 12,
-      fontWeight: '700',
+      ...typography.overline,
       color: colors.textMuted,
       textTransform: 'uppercase',
-      letterSpacing: 0.8,
     },
     googleButton: {
       // Vlastní pozadí ani rámeček tu nejsou schválně: nese si je sám asset.
-      marginTop: 12,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    googleButtonDisabled: {
+      opacity: 0.5,
     },
     googleButtonImage: {
       // Asset je 180x40, poměr stran musí zůstat zachovaný.
       height: 48,
       width: 216,
     },
-    submitButtonText: {
-      color: colors.textOnDark,
-      fontSize: 16,
-      fontWeight: '800',
-    },
     footerText: {
-      marginTop: 6,
+      ...typography.caption,
       textAlign: 'center',
-      fontSize: 12,
       lineHeight: 18,
       color: colors.textMuted,
     },

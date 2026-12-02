@@ -106,6 +106,41 @@ export function ListGroup({ children, style }: { children: React.ReactNode; styl
   );
 }
 
+/**
+ * Položka seskupeného seznamu ve `FlatList`/`SectionList`.
+ *
+ * `ListGroup` potřebuje všechny řádky najednou, což u virtualizovaného
+ * seznamu nejde. Tady si každá položka podle pozice dokreslí svůj kus
+ * společné karty: první horní rohy, poslední spodní, mezi nimi oddělovač.
+ * Výsledek vypadá stejně jako `ListGroup` na rozcestníku oblasti.
+ */
+export function GroupedItem({
+  index,
+  count,
+  children,
+}: {
+  index: number;
+  count: number;
+  children: React.ReactNode;
+}) {
+  const styles = useThemedStyles(createStyles);
+  const first = index === 0;
+  const last = index === count - 1;
+
+  return (
+    <View
+      style={[
+        styles.groupedItem,
+        first && styles.groupedItemFirst,
+        last && styles.groupedItemLast,
+      ]}
+    >
+      {!first ? <View style={styles.divider} /> : null}
+      {children}
+    </View>
+  );
+}
+
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
     group: {
@@ -114,6 +149,24 @@ function createStyles(colors: AppColors) {
       borderWidth: 1,
       borderColor: colors.border,
       overflow: 'hidden',
+    },
+    groupedItem: {
+      marginHorizontal: spacing.lg,
+      backgroundColor: colors.surface,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    groupedItemFirst: {
+      borderTopWidth: 1,
+      borderTopLeftRadius: radius.card,
+      borderTopRightRadius: radius.card,
+    },
+    groupedItemLast: {
+      borderBottomWidth: 1,
+      borderBottomLeftRadius: radius.card,
+      borderBottomRightRadius: radius.card,
     },
     divider: {
       height: 1,

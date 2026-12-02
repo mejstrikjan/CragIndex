@@ -22,7 +22,12 @@ export const radius = {
   card: 16,
   /** Vnořené prvky uvnitř karty: tlačítka, inputy, dlaždice. */
   control: 12,
-  /** Chipy a badge. */
+  /**
+   * Výběrové a filtrační chipy. Zaoblený obdélník místo oválu - redesign
+   * 12/2026 sjednotil chipy s dlaždicemi a výběrem stylu.
+   */
+  chip: 10,
+  /** Kruhové prvky: tečky, počty, palce posuvníku. */
   pill: 999,
 } as const;
 

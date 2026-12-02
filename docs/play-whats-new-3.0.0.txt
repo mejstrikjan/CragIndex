@@ -1,0 +1,7 @@
+Velká verze 3.0: nový vzhled celé aplikace.
+
+• Jednotný vzhled deníku, seznamů cest, detailu cesty i formulářů
+• Barva chytu jako barevná dlaždice, obtížnost jako výrazné číslo
+• Deník řadí výstupy po dnech, styl poznáte podle barevné ikony
+• Nové ikony a opravené přepínání stavu cesty
+• Obsahuje i opravy z 2.11: notifikace session, styly Solo a Pinkpoint

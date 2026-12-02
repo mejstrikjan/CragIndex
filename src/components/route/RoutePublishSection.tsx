@@ -4,7 +4,8 @@ import { ClimbingRoute, PublicRouteBundle } from '../../types';
 import { getSyncAccount, refreshSyncSession } from '../../database/syncRepository';
 import { DuplicateCatalogCandidateError, publishRouteToCatalog } from '../../services/syncService';
 import type { DuplicateMatchSummary } from '../../services/syncService';
-import { Icon } from '../Icon';
+import { Icon, IconName } from '../Icon';
+import { Button } from '../Button';
 import { AppColors, useAppTheme, useThemedStyles } from '../../theme';
 import { radius, spacing, typography } from '../../theme/tokens';
 import {
@@ -266,213 +267,180 @@ export function RoutePublishSection({ route, onRouteChanged }: RoutePublishSecti
     : null;
   const duplicateCandidateReasonLabels = duplicateCandidate?.duplicateMatch?.reasonLabels || [];
 
+  // Stav jako barevná ikona, ne pilulka s výplní (redesign 12/2026).
+  const statusTone: { icon: IconName; color: string } = hasPendingSubmission
+    ? { icon: 'history', color: colors.warning }
+    : hasRejectedSubmission
+      ? { icon: 'ban', color: colors.danger }
+      : hasChangesRequestedSubmission
+        ? { icon: 'pencil', color: colors.warning }
+        : route.published_to_catalog || linkedFromCatalog
+          ? publishNeedsRefresh
+            ? { icon: 'sync', color: colors.warning }
+            : { icon: 'cloud', color: colors.primary }
+          : { icon: 'upload', color: colors.textMuted };
+
+  const facts: Array<{ label: string; value: string }> = [
+    ...(route.author_name ? [{ label: 'Autor cesty', value: route.author_name }] : []),
+    ...(route.uploaded_by_name ? [{ label: 'Do systému přidal', value: route.uploaded_by_name }] : []),
+    ...(route.catalog_route_id
+      ? [{ label: 'Katalogový záznam', value: route.catalog_source || 'Open databáze' }]
+      : []),
+    { label: 'Ověření účtu', value: isVerifiedPublisher ? 'Ověřený publisher' : 'Čeká na ověření' },
+    {
+      label: 'Poslední zveřejnění',
+      value: route.published_at ? formatPublishTimestamp(route.published_at) : 'Zatím nikdy',
+    },
+    ...(route.publish_submission_updated_at
+      ? [{ label: 'Poslední změna review', value: formatPublishTimestamp(route.publish_submission_updated_at) }]
+      : []),
+    ...(route.publish_submission_revision
+      ? [{ label: 'Revize žádosti', value: `#${route.publish_submission_revision}` }]
+      : []),
+  ];
+
   return (
     <>
       <View style={styles.section}>
         <TouchableOpacity
           style={styles.collapseHeader}
           onPress={() => setPublishExpanded((current) => !current)}
-          activeOpacity={0.7}
+          activeOpacity={0.6}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: publishExpanded }}
         >
+          <View style={styles.statusTile}>
+            <Icon name={statusTone.icon} size={18} color={statusTone.color} />
+          </View>
           <View style={styles.collapseHeaderCopy}>
             <Text style={styles.sectionTitle}>Otevřená databáze</Text>
-            <Text style={styles.collapseHeaderMeta}>{publishStatusLabel}</Text>
+            <Text style={[styles.collapseHeaderMeta, { color: statusTone.color }]} numberOfLines={2}>
+              {publishStatusBadgeLabel}
+            </Text>
           </View>
           <Icon
             name="chevron"
-            size={16}
+            size={14}
             color={colors.textMuted}
             style={publishExpanded ? styles.chevronOpen : undefined}
           />
         </TouchableOpacity>
-        <View style={[styles.publishPanel, !publishExpanded && styles.publishPanelHidden]}>
-          <View style={styles.publishPanelHeader}>
-            <View style={styles.publishPanelHeaderCopy}>
-              <Text style={styles.publishPanelLabel}>Stav zveřejnění</Text>
-              <Text style={styles.publishPanelTitle}>{publishStatusLabel}</Text>
+
+        {publishExpanded ? (
+          <View style={styles.panel}>
+            {publishStatusLabel !== publishStatusBadgeLabel ? (
+              <Text style={styles.panelTitle}>{publishStatusLabel}</Text>
+            ) : null}
+            <Text style={styles.hint}>{publishHint}</Text>
+
+            <View style={styles.facts}>
+              {facts.map((fact, index) => (
+                <View key={fact.label} style={[styles.factRow, index > 0 && styles.factRowDivided]}>
+                  <Text style={styles.factLabel}>{fact.label}</Text>
+                  <Text style={styles.factValue} numberOfLines={2}>
+                    {fact.value}
+                  </Text>
+                </View>
+              ))}
             </View>
-            <View
-              style={[
-                styles.publishStatusBadge,
-                hasPendingSubmission
-                  ? styles.publishStatusBadgeWarning
-                  : hasRejectedSubmission
-                    ? styles.publishStatusBadgeDanger
-                    : route.published_to_catalog
-                  ? publishNeedsRefresh
-                    ? styles.publishStatusBadgeWarning
-                    : styles.publishStatusBadgeSuccess
-                  : styles.publishStatusBadgeMuted,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.publishStatusBadgeText,
-                  !route.published_to_catalog && !hasPendingSubmission && !hasRejectedSubmission
-                    ? styles.publishStatusBadgeTextMuted
-                    : null,
-                ]}
-              >
-                {publishStatusBadgeLabel}
-              </Text>
-            </View>
+
+            {(route.publish_review_comment ||
+              publishReviewFieldLabels.length > 0 ||
+              route.publish_reviewed_at ||
+              route.publish_review_outcome) ? (
+              <View style={styles.callout}>
+                <View style={styles.calloutHeader}>
+                  <Icon name="comment" size={14} color={colors.primary} />
+                  <Text style={styles.calloutTitle}>
+                    {route.publish_submission_status === 'approved'
+                      ? 'Poslední review bylo schválené'
+                      : route.publish_submission_status === 'changes_requested'
+                        ? 'Moderátor žádá úpravu'
+                        : route.publish_submission_status === 'rejected'
+                          ? 'Žádost byla zamítnutá'
+                          : 'Poslední review'}
+                  </Text>
+                </View>
+                {route.publish_review_outcome ? (
+                  <Text style={styles.calloutMeta}>
+                    Výsledek: {formatReviewOutcome(route.publish_review_outcome)}
+                  </Text>
+                ) : null}
+                {route.publish_reviewed_at ? (
+                  <Text style={styles.calloutMeta}>
+                    Review proběhlo: {formatPublishTimestamp(route.publish_reviewed_at)}
+                  </Text>
+                ) : null}
+                {route.publish_review_comment ? (
+                  <Text style={styles.calloutText}>{route.publish_review_comment}</Text>
+                ) : null}
+                {publishReviewFieldLabels.length > 0 ? (
+                  <Text style={styles.calloutMeta}>K úpravě: {publishReviewFieldLabels.join(', ')}</Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            {duplicateCandidate ? (
+              <View style={[styles.callout, styles.calloutWarning]}>
+                <View style={styles.calloutHeader}>
+                  <Icon name="warning" size={14} color={colors.warning} />
+                  <Text style={styles.calloutTitle}>Tahle cesta už v katalogu nejspíš je</Text>
+                </View>
+                <Text style={styles.calloutText}>{duplicateCandidate.message}</Text>
+                {duplicateCandidateMatchSummary ? (
+                  <Text style={styles.calloutMeta}>{duplicateCandidateMatchSummary}</Text>
+                ) : null}
+                {duplicateCandidateReasonLabels.length > 0 ? (
+                  <Text style={styles.calloutMeta}>Shoda: {duplicateCandidateReasonLabels.join(', ')}</Text>
+                ) : null}
+                <Text style={styles.calloutMeta}>
+                  {duplicateCandidate.existingItem.route.name} ·{' '}
+                  {duplicateCandidate.existingItem.route.grade || '?'} · {duplicateCandidateLocation}
+                </Text>
+                <Button
+                  title={publishing ? 'Aktualizuji existující záznam...' : 'Aktualizovat existující záznam'}
+                  onPress={handleMergeIntoExisting}
+                  disabled={!publishAllowed || publishing}
+                  variant="secondary"
+                  fullWidth
+                />
+              </View>
+            ) : null}
           </View>
+        ) : null}
 
-          <Text style={styles.publishHint}>{publishHint}</Text>
-
-          <View style={styles.publishFactGrid}>
-            {route.author_name ? (
-              <View style={styles.publishFactCard}>
-                <Text style={styles.publishFactLabel}>Autor cesty</Text>
-                <Text style={styles.publishFactValue}>{route.author_name}</Text>
-              </View>
-            ) : null}
-            {route.uploaded_by_name ? (
-              <View style={styles.publishFactCard}>
-                <Text style={styles.publishFactLabel}>Do systému přidal</Text>
-                <Text style={styles.publishFactValue}>{route.uploaded_by_name}</Text>
-              </View>
-            ) : null}
-            {route.catalog_route_id ? (
-              <View style={styles.publishFactCard}>
-                <Text style={styles.publishFactLabel}>Napojený katalogový záznam</Text>
-                <Text style={styles.publishFactValue}>{route.catalog_source || 'Open databáze'}</Text>
-              </View>
-            ) : null}
-            <View style={styles.publishFactCard}>
-              <Text style={styles.publishFactLabel}>Ověření účtu</Text>
-              <Text style={styles.publishFactValue}>
-                {isVerifiedPublisher ? 'Ověřený publisher' : 'Čeká na ověření'}
+        {publishFeedback ? (
+          <View
+            style={[
+              styles.callout,
+              publishFeedback.tone === 'success' ? styles.calloutSuccess : styles.calloutDanger,
+            ]}
+          >
+            <View style={styles.calloutHeader}>
+              <Icon
+                name={publishFeedback.tone === 'success' ? 'star' : 'warning'}
+                size={14}
+                color={publishFeedback.tone === 'success' ? colors.success : colors.danger}
+              />
+              <Text style={styles.calloutTitle}>
+                {publishFeedback.tone === 'success' ? `Open databáze +1 · ${publishFeedback.title}` : publishFeedback.title}
               </Text>
             </View>
-            <View style={styles.publishFactCard}>
-              <Text style={styles.publishFactLabel}>Poslední zveřejnění</Text>
-              <Text style={styles.publishFactValue}>
-                {route.published_at ? formatPublishTimestamp(route.published_at) : 'Zatím nikdy'}
-              </Text>
-            </View>
-            {route.publish_submission_updated_at ? (
-              <View style={styles.publishFactCard}>
-                <Text style={styles.publishFactLabel}>Poslední review změna</Text>
-                <Text style={styles.publishFactValue}>
-                  {formatPublishTimestamp(route.publish_submission_updated_at)}
-                </Text>
-              </View>
-            ) : null}
-            {route.publish_submission_revision ? (
-              <View style={styles.publishFactCard}>
-                <Text style={styles.publishFactLabel}>Revize submissionu</Text>
-                <Text style={styles.publishFactValue}>#{route.publish_submission_revision}</Text>
-              </View>
-            ) : null}
+            <Text style={styles.calloutText}>{publishFeedback.message}</Text>
           </View>
-
-          {(route.publish_review_comment ||
-            publishReviewFieldLabels.length > 0 ||
-            route.publish_reviewed_at ||
-            route.publish_review_outcome) ? (
-            <View style={styles.reviewFeedbackCard}>
-              <Text style={styles.reviewFeedbackEyebrow}>Feedback moderátora</Text>
-              <Text style={styles.reviewFeedbackTitle}>
-                {route.publish_submission_status === 'approved'
-                  ? 'Poslední review bylo schválené'
-                  : route.publish_submission_status === 'changes_requested'
-                    ? 'Submission čeká na úpravu'
-                    : route.publish_submission_status === 'rejected'
-                      ? 'Submission byl zamítnutý'
-                      : 'Poslední review'}
-              </Text>
-              {route.publish_review_outcome ? (
-                <Text style={styles.reviewFeedbackMeta}>
-                  Výsledek: {formatReviewOutcome(route.publish_review_outcome)}
-                </Text>
-              ) : null}
-              {route.publish_reviewed_at ? (
-                <Text style={styles.reviewFeedbackMeta}>
-                  Review proběhlo: {formatPublishTimestamp(route.publish_reviewed_at)}
-                </Text>
-              ) : null}
-              {route.publish_review_comment ? (
-                <Text style={styles.reviewFeedbackComment}>{route.publish_review_comment}</Text>
-              ) : null}
-              {publishReviewFieldLabels.length > 0 ? (
-                <View style={styles.reviewFeedbackFields}>
-                  {publishReviewFieldLabels.map((label) => (
-                    <View key={label} style={styles.reviewFeedbackFieldChip}>
-                      <Text style={styles.reviewFeedbackFieldChipText}>{label}</Text>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-
-          {duplicateCandidate ? (
-            <View style={styles.duplicateCandidateCard}>
-              <Text style={styles.duplicateCandidateEyebrow}>Možná duplicita</Text>
-              <Text style={styles.duplicateCandidateTitle}>Tahle cesta už v katalogu nejspíš je</Text>
-              <Text style={styles.duplicateCandidateText}>{duplicateCandidate.message}</Text>
-              {duplicateCandidateMatchSummary ? (
-                <Text style={styles.duplicateCandidateMeta}>{duplicateCandidateMatchSummary}</Text>
-              ) : null}
-              {duplicateCandidateReasonLabels.length > 0 ? (
-                <View style={styles.reviewFeedbackFields}>
-                  {duplicateCandidateReasonLabels.map((label) => (
-                    <View key={label} style={styles.reviewFeedbackFieldChip}>
-                      <Text style={styles.reviewFeedbackFieldChipText}>{label}</Text>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-              <View style={styles.duplicateCandidateFacts}>
-                <Text style={styles.duplicateCandidateFact}>Cesta: {duplicateCandidate.existingItem.route.name}</Text>
-                <Text style={styles.duplicateCandidateFact}>Obtížnost: {duplicateCandidate.existingItem.route.grade || '?'}</Text>
-                <Text style={styles.duplicateCandidateFact}>Místo: {duplicateCandidateLocation}</Text>
-              </View>
-              <TouchableOpacity
-                style={[
-                  styles.duplicateCandidateButton,
-                  (!publishAllowed || publishing) ? styles.publishButtonDisabled : null,
-                ]}
-                onPress={handleMergeIntoExisting}
-                disabled={!publishAllowed || publishing}
-              >
-                <Text style={styles.duplicateCandidateButtonText}>
-                  {publishing ? 'Aktualizuji existující záznam...' : 'Aktualizovat existující záznam'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-
-          {publishFeedback ? (
-            <View
-              style={[
-                styles.publishNotice,
-                publishFeedback.tone === 'success' ? styles.publishNoticeSuccess : styles.publishNoticeError,
-              ]}
-            >
-              {publishFeedback.tone === 'success' ? (
-                <View style={styles.publishCelebrationRow}>
-                  <Icon name="star" size={15} color={colors.success} />
-                  <Text style={styles.publishCelebrationText}>Open databáze +1</Text>
-                </View>
-              ) : null}
-              <Text style={styles.publishNoticeTitle}>{publishFeedback.title}</Text>
-              <Text style={styles.publishNoticeText}>{publishFeedback.message}</Text>
-            </View>
-          ) : null}
-        </View>
+        ) : null}
       </View>
 
-      <TouchableOpacity
-        style={[styles.publishButton, (!publishAllowed || publishing || requiresEditBeforeResubmit) ? styles.publishButtonDisabled : null]}
+      <Button
+        title={publishButtonLabel}
         onPress={handlePublish}
         disabled={!publishAllowed || publishing || requiresEditBeforeResubmit}
-      >
-        <Text style={styles.publishButtonText}>
-          {publishButtonLabel}
-        </Text>
-      </TouchableOpacity>
+        loading={publishing}
+        variant={route.published_to_catalog && !publishNeedsRefresh ? 'secondary' : 'primary'}
+        fullWidth
+      />
+      {/* Při rozbalené sekci je stejná věta v panelu, dvakrát pod sebou by rušila. */}
+      {!publishAllowed && !publishExpanded ? <Text style={styles.belowButtonHint}>{publishHint}</Text> : null}
     </>
   );
 }
@@ -486,282 +454,129 @@ function createStyles(colors: AppColors) {
       borderRadius: radius.card,
       borderWidth: 1,
       borderColor: colors.border,
-      padding: spacing.lg,
-    },
-    sectionTitle: {
-      ...typography.cardTitle,
-      color: colors.text,
+      overflow: 'hidden',
     },
     collapseHeader: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 12,
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      minHeight: 64,
+    },
+    statusTile: {
+      width: 36,
+      height: 36,
+      borderRadius: radius.control,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     collapseHeaderCopy: {
       flex: 1,
+      gap: 2,
+    },
+    sectionTitle: {
+      ...typography.rowTitle,
+      color: colors.text,
     },
     collapseHeaderMeta: {
-      fontSize: 13,
-      color: colors.textMuted,
-      marginTop: 2,
+      ...typography.caption,
+      fontWeight: '600',
     },
     chevronOpen: {
       transform: [{ rotate: '90deg' }],
     },
-    publishPanel: {
-      marginTop: 2,
+    panel: {
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      padding: spacing.lg,
+      gap: spacing.md,
+    },
+    panelTitle: {
+      ...typography.rowTitle,
+      color: colors.text,
+    },
+    hint: {
+      ...typography.caption,
+      color: colors.textMuted,
+      lineHeight: 19,
+    },
+    facts: {
+      borderRadius: radius.control,
       backgroundColor: colors.surfaceMuted,
-      borderRadius: 14,
-      padding: 14,
-      borderWidth: 1,
-      borderColor: colors.border,
+      paddingHorizontal: spacing.md,
     },
-    publishPanelHidden: {
-      display: 'none',
-    },
-    publishPanelHeader: {
+    factRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
-      alignItems: 'flex-start',
-      gap: 12,
+      gap: spacing.md,
+      paddingVertical: spacing.sm,
     },
-    publishPanelHeaderCopy: {
-      flex: 1,
+    factRowDivided: {
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
     },
-    publishPanelLabel: {
-      fontSize: 12,
-      fontWeight: '700',
+    factLabel: {
+      ...typography.caption,
       color: colors.textMuted,
-      textTransform: 'uppercase',
-      letterSpacing: 0.4,
     },
-    publishPanelTitle: {
-      marginTop: 4,
-      fontSize: 18,
-      fontWeight: '800',
+    factValue: {
+      ...typography.caption,
+      fontWeight: '600',
       color: colors.text,
+      flexShrink: 1,
+      textAlign: 'right',
     },
-    publishStatusBadge: {
-      alignSelf: 'flex-start',
-      borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderWidth: 1,
-    },
-    publishStatusBadgeMuted: {
-      backgroundColor: colors.surface,
-      borderColor: colors.border,
-    },
-    publishStatusBadgeSuccess: {
-      backgroundColor: colors.success,
-      borderColor: colors.success,
-    },
-    publishStatusBadgeWarning: {
-      backgroundColor: colors.warning,
-      borderColor: colors.warning,
-    },
-    publishStatusBadgeDanger: {
-      backgroundColor: colors.danger,
-      borderColor: colors.danger,
-    },
-    publishStatusBadgeText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.textOnDark,
-    },
-    publishStatusBadgeTextMuted: {
-      color: colors.textMuted,
-    },
-    publishHint: {
-      marginTop: 12,
-      fontSize: 13,
-      lineHeight: 19,
-      color: colors.textMuted,
-    },
-    publishFactGrid: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 10,
-      marginTop: 14,
-    },
-    publishFactCard: {
-      flexGrow: 1,
-      minWidth: 150,
-      backgroundColor: colors.surface,
-      borderRadius: 12,
-      padding: 12,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    publishFactLabel: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: colors.textMuted,
-      textTransform: 'uppercase',
-      letterSpacing: 0.3,
-    },
-    publishFactValue: {
-      marginTop: 6,
-      fontSize: 14,
-      fontWeight: '700',
-      color: colors.text,
-    },
-    reviewFeedbackCard: {
-      marginTop: 14,
-      borderRadius: 12,
-      padding: 12,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surface,
-    },
-    reviewFeedbackEyebrow: {
-      fontSize: 11,
-      fontWeight: '800',
-      color: colors.primaryDark,
-      textTransform: 'uppercase',
-      letterSpacing: 0.3,
-    },
-    reviewFeedbackTitle: {
-      marginTop: 6,
-      fontSize: 15,
-      fontWeight: '800',
-      color: colors.text,
-    },
-    reviewFeedbackMeta: {
-      marginTop: 6,
-      fontSize: 12,
-      color: colors.textMuted,
-    },
-    reviewFeedbackComment: {
-      marginTop: 10,
-      fontSize: 13,
-      lineHeight: 19,
-      color: colors.text,
-    },
-    reviewFeedbackFields: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
-      marginTop: 10,
-    },
-    reviewFeedbackFieldChip: {
-      borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
+    callout: {
+      gap: spacing.xs,
+      padding: spacing.md,
+      borderRadius: radius.control,
       backgroundColor: colors.surfaceMuted,
       borderWidth: 1,
       borderColor: colors.border,
     },
-    reviewFeedbackFieldChipText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.primaryDark,
+    calloutWarning: {
+      gap: spacing.sm,
     },
-    publishNotice: {
-      marginTop: 14,
-      borderRadius: 12,
-      padding: 12,
-      borderWidth: 1,
-    },
-    publishNoticeSuccess: {
+    calloutSuccess: {
+      margin: spacing.lg,
+      marginTop: 0,
       backgroundColor: colors.primarySoft,
-      borderColor: colors.success,
+      borderColor: colors.primary,
     },
-    publishNoticeError: {
-      backgroundColor: colors.surface,
+    calloutDanger: {
+      margin: spacing.lg,
+      marginTop: 0,
       borderColor: colors.danger,
     },
-    publishNoticeTitle: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: colors.text,
-    },
-    publishCelebrationRow: {
+    calloutHeader: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
-      marginBottom: 8,
+      gap: spacing.sm,
     },
-    publishCelebrationIcon: {
-      fontSize: 18,
-    },
-    publishCelebrationText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.success,
-      textTransform: 'uppercase',
-      letterSpacing: 0.3,
-    },
-    publishNoticeText: {
-      marginTop: 4,
-      fontSize: 13,
-      lineHeight: 18,
-      color: colors.textMuted,
-    },
-    duplicateCandidateCard: {
-      marginTop: 14,
-      borderRadius: 12,
-      padding: 12,
-      borderWidth: 1,
-      borderColor: colors.warning,
-      backgroundColor: colors.surface,
-    },
-    duplicateCandidateEyebrow: {
-      fontSize: 11,
-      fontWeight: '800',
-      color: colors.warning,
-      textTransform: 'uppercase',
-      letterSpacing: 0.3,
-    },
-    duplicateCandidateTitle: {
-      marginTop: 6,
-      fontSize: 15,
-      fontWeight: '800',
+    calloutTitle: {
+      ...typography.rowTitle,
+      fontSize: 14,
       color: colors.text,
+      flex: 1,
     },
-    duplicateCandidateText: {
-      marginTop: 6,
-      fontSize: 13,
-      lineHeight: 18,
+    calloutMeta: {
+      ...typography.caption,
+      fontSize: 12,
       color: colors.textMuted,
     },
-    duplicateCandidateMeta: {
-      marginTop: 8,
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.warning,
+    calloutText: {
+      ...typography.body,
+      color: colors.text,
+      lineHeight: 20,
     },
-    duplicateCandidateFacts: {
-      marginTop: 10,
-      gap: 4,
+    belowButtonHint: {
+      ...typography.caption,
+      color: colors.textMuted,
+      textAlign: 'center',
+      marginTop: -spacing.sm,
     },
-    duplicateCandidateFact: {
-      fontSize: 12,
-      color: colors.primaryDark,
-      fontWeight: '600',
-    },
-    duplicateCandidateButton: {
-      marginTop: 12,
-      borderRadius: 12,
-      paddingVertical: 12,
-      backgroundColor: colors.warning,
-      alignItems: 'center',
-    },
-    duplicateCandidateButtonText: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: colors.textOnDark,
-    },
-    publishButton: {
-      paddingVertical: 14,
-      backgroundColor: colors.primary,
-      borderRadius: radius.control,
-      alignItems: 'center',
-    },
-    publishButtonDisabled: {
-      opacity: 0.55,
-    },
-    publishButtonText: { color: colors.textOnDark, fontSize: 16, fontWeight: '700' },
   });
 }
 

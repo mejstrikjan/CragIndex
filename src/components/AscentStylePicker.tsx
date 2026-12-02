@@ -3,7 +3,8 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { ASCENT_STYLES, AscentStyle, RouteType, getAscentStylesForRouteType } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
-import { Icon, IconName } from './Icon';
+import { Icon } from './Icon';
+import { ASCENT_STYLE_ICONS } from './AscentStyleMark';
 
 interface Props {
   value: AscentStyle;
@@ -15,16 +16,6 @@ interface Props {
   routeType?: RouteType | null;
 }
 
-const STYLE_ICONS: Record<AscentStyle, IconName> = {
-  onsight: 'eye',
-  flash: 'flash',
-  redpoint: 'dot',
-  pinkpoint: 'bolt',
-  solo: 'check',
-  toprope: 'link',
-  project: 'target',
-};
-
 export function AscentStylePicker({ value, onChange, routeType }: Props) {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
@@ -33,7 +24,7 @@ export function AscentStylePicker({ value, onChange, routeType }: Props) {
   // starší redpoint u boulderu. Jinak by v editaci nebylo nic vybrané.
   const options = ASCENT_STYLES.filter(
     (option) => allowed.includes(option.value) || option.value === value
-  ).map((option) => ({ ...option, icon: STYLE_ICONS[option.value] }));
+  ).map((option) => ({ ...option, icon: ASCENT_STYLE_ICONS[option.value] }));
 
   return (
     <View style={styles.row}>

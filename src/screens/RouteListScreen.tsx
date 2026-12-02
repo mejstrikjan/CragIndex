@@ -8,11 +8,11 @@ import { getFilteredRoutes, updateRoute, type RouteScope } from '../database/rou
 import { getLocalCatalogRouteIds } from '../database/syncRepository';
 import { getCachedCatalogItemsByAreaIds } from '../database/catalogCacheRepository';
 import { fetchPublicRouteCatalogWithMeta } from '../services/syncService';
-import { RouteCard } from '../components/RouteCard';
+import { RouteRow } from '../components/RouteRow';
 import { RouteFilterSheet } from '../components/RouteFilterSheet';
 import { FilterBar } from '../components/FilterBar';
 import { SegmentedControl } from '../components/Chip';
-import { ListGroup, ListRow } from '../components/ListRow';
+import { GroupedItem } from '../components/ListRow';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -292,13 +292,15 @@ export function RouteListScreen() {
         <FlatList
           data={routes}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <RouteCard
-              route={item}
-              onPress={() => navigation.navigate('RouteDetail', { routeId: item.id })}
-              onAddAscent={() => navigation.navigate('AddAscent', { routeId: item.id })}
-              onToggleFavorite={() => handleToggleFavorite(item)}
-            />
+          renderItem={({ item, index }) => (
+            <GroupedItem index={index} count={routes.length}>
+              <RouteRow
+                route={item}
+                onPress={() => navigation.navigate('RouteDetail', { routeId: item.id })}
+                onAddAscent={() => navigation.navigate('AddAscent', { routeId: item.id })}
+                onToggleFavorite={() => handleToggleFavorite(item)}
+              />
+            </GroupedItem>
           )}
           ListEmptyComponent={
             <EmptyState
@@ -332,25 +334,21 @@ export function RouteListScreen() {
         <FlatList
           data={publicList}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => {
+          renderItem={({ item, index }) => {
             const downloaded = downloadedIds.has(item.id);
             return (
-              <View style={styles.rowWrap}>
-                <ListGroup>
-                  <ListRow
-                    icon="catalog"
-                    title={item.route.name}
-                    subtitle={buildPublicSubtitle(item, downloaded)}
-                    value={item.route.grade || undefined}
-                    // Stejná obrazovka jako u vlastní cesty. Přepínač
-                    // Moje / Veřejné dřív vedl na dvě různě vypadající
-                    // místa, i když to byla tatáž cesta.
-                    onPress={() =>
-                      navigation.navigate('RouteDetail', { catalogRouteId: item.id, bundle: item })
-                    }
-                  />
-                </ListGroup>
-              </View>
+              <GroupedItem index={index} count={publicList.length}>
+                <RouteRow
+                  route={item.route}
+                  subtitle={buildPublicSubtitle(item, downloaded)}
+                  // Stejná obrazovka jako u vlastní cesty. Přepínač
+                  // Moje / Veřejné dřív vedl na dvě různě vypadající
+                  // místa, i když to byla tatáž cesta.
+                  onPress={() =>
+                    navigation.navigate('RouteDetail', { catalogRouteId: item.id, bundle: item })
+                  }
+                />
+              </GroupedItem>
             );
           }}
           ListEmptyComponent={
@@ -433,14 +431,11 @@ function createStyles(colors: AppColors) {
       paddingTop: spacing.md,
     },
     list: {
+      paddingTop: spacing.md,
       paddingBottom: spacing.xxl + 56,
     },
     emptyList: {
       flexGrow: 1,
-    },
-    rowWrap: {
-      paddingHorizontal: spacing.lg,
-      paddingBottom: spacing.sm,
     },
     fab: {
       position: 'absolute',

@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { GradeSystem, getGradesForSystem } from '../types';
-import { AppColors, useThemedStyles } from '../theme';
+import { spacing } from '../theme/tokens';
+import { BottomSheet } from './BottomSheet';
+import { Chip, ChipRow, SegmentedControl } from './Chip';
+import { FormField } from './Form';
+import { ListGroup, ListRow } from './ListRow';
 
 interface Props {
   system: GradeSystem;
@@ -11,101 +15,66 @@ interface Props {
 }
 
 const SYSTEMS: GradeSystem[] = ['French', 'Česká', 'UIAA', 'V-scale'];
+const SYSTEM_OPTIONS = SYSTEMS.map((value) => ({ value, label: value }));
 
 export function GradePicker({ system, grade, onSystemChange, onGradeChange }: Props) {
   const [modalVisible, setModalVisible] = useState(false);
-  const styles = useThemedStyles(createStyles);
   const grades = getGradesForSystem(system);
 
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>Hodnotící systém</Text>
-      <Text style={styles.helperText}>Výchozí systém se předvyplní podle typu cesty, ale můžete ho změnit ručně.</Text>
-      <View style={styles.systemRow}>
-        {SYSTEMS.map((s) => (
-          <TouchableOpacity
-            key={s}
-            style={[styles.systemButton, system === s && styles.systemButtonActive]}
-            onPress={() => {
-              onSystemChange(s);
-              onGradeChange('');
-            }}
-          >
-            <Text style={[styles.systemText, system === s && styles.systemTextActive]}>{s}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <FormField
+        label="Hodnotící systém"
+        hint="Výchozí systém se předvyplní podle typu cesty, ale můžete ho změnit ručně."
+      >
+        {/* Systém je vždy právě jeden, proto segmenty, ne chipy. */}
+        <SegmentedControl
+          options={SYSTEM_OPTIONS}
+          value={system}
+          onChange={(next) => {
+            onSystemChange(next);
+            onGradeChange('');
+          }}
+        />
+      </FormField>
 
-      <Text style={styles.label}>Obtížnost</Text>
-      <TouchableOpacity style={styles.gradeSelector} onPress={() => setModalVisible(true)}>
-        <Text style={styles.gradeSelectorText}>{grade || 'Vyberte obtížnost...'}</Text>
-      </TouchableOpacity>
+      <FormField label="Obtížnost">
+        <ListGroup>
+          <ListRow
+            icon="chart"
+            title={grade || 'Vyberte obtížnost...'}
+            subtitle={`Stupnice ${system}`}
+            value={grade ? 'Změnit' : undefined}
+            onPress={() => setModalVisible(true)}
+          />
+        </ListGroup>
+      </FormField>
 
-      <Modal visible={modalVisible} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Vyberte obtížnost ({system})</Text>
-            <ScrollView style={styles.gradeList}>
-              {grades.map((g) => (
-                <TouchableOpacity
-                  key={g}
-                  style={[styles.gradeItem, grade === g && styles.gradeItemActive]}
-                  onPress={() => { onGradeChange(g); setModalVisible(false); }}
-                >
-                  <Text style={[styles.gradeItemText, grade === g && styles.gradeItemTextActive]}>{g}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            <TouchableOpacity style={styles.closeButton} onPress={() => setModalVisible(false)}>
-              <Text style={styles.closeButtonText}>Zavřít</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      <BottomSheet
+        visible={modalVisible}
+        title={`Vyberte obtížnost (${system})`}
+        onClose={() => setModalVisible(false)}
+      >
+        {/* Stupňů je kolem třiceti; v mřížce se vejdou na jednu obrazovku
+            a nemusí se rolovat dlouhým seznamem. */}
+        <ChipRow>
+          {grades.map((g) => (
+            <Chip
+              key={g}
+              label={g}
+              active={grade === g}
+              onPress={() => {
+                onGradeChange(g);
+                setModalVisible(false);
+              }}
+            />
+          ))}
+        </ChipRow>
+      </BottomSheet>
     </View>
   );
 }
 
-function createStyles(colors: AppColors) {
-  return StyleSheet.create({
-  container: { marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
-  helperText: { fontSize: 12, color: colors.textMuted, marginBottom: 8 },
-  systemRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  systemButton: {
-    flex: 1, minWidth: 72, paddingVertical: 8, borderRadius: 8,
-    borderWidth: 1, borderColor: colors.border, alignItems: 'center',
-    backgroundColor: colors.surface,
-  },
-  systemButtonActive: { backgroundColor: colors.primary, borderColor: colors.primaryDark },
-  systemText: { fontSize: 14, color: colors.textMuted },
-  systemTextActive: { color: colors.textOnDark, fontWeight: '600' },
-  gradeSelector: {
-    borderWidth: 1, borderColor: colors.border, borderRadius: 8,
-    padding: 12, backgroundColor: colors.surface,
-  },
-  gradeSelectorText: { fontSize: 16, color: colors.text },
-  modalOverlay: {
-    flex: 1, backgroundColor: colors.overlay,
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: colors.surface, borderTopLeftRadius: 16, borderTopRightRadius: 16,
-    padding: 20, maxHeight: '60%',
-  },
-  modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 12, textAlign: 'center', color: colors.text },
-  gradeList: { marginBottom: 12 },
-  gradeItem: {
-    paddingVertical: 12, paddingHorizontal: 16,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  gradeItemActive: { backgroundColor: colors.surfaceMuted },
-  gradeItemText: { fontSize: 16, color: colors.text },
-  gradeItemTextActive: { color: colors.primaryDark, fontWeight: '600' },
-  closeButton: {
-    paddingVertical: 14, backgroundColor: colors.surfaceMuted,
-    borderRadius: 8, alignItems: 'center',
-  },
-  closeButtonText: { fontSize: 16, fontWeight: '600', color: colors.textMuted },
-  });
-}
+const styles = StyleSheet.create({
+  container: { gap: spacing.lg },
+});
