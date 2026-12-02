@@ -42,6 +42,33 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2.11.0',
+    date: '2026-12-02',
+    title: 'Opravy z testování a nové styly',
+    highlights: [
+      {
+        text: 'Opravená chyba „Failed to schedule the notification" při zápisu výstupu a spuštění session. Výstupy se už nezapisují dvakrát.',
+        icon: 'warning',
+      },
+      {
+        text: 'Styl výstupu se předvyplní sám: poprvé flash, při opakování redpoint.',
+        icon: 'check',
+      },
+      {
+        text: 'Nové styly: Solo pro bouldery a Pinkpoint pro lanové cesty. Nabídka stylů se řídí typem cesty.',
+        icon: 'routes',
+      },
+      {
+        text: 'Když session běží jinde, obrazovka oblasti nabídne její přesun místo spuštění nové.',
+        icon: 'history',
+      },
+      {
+        text: 'Zveřejňování se načte hned a bez signálu už nehlásí, že nejste přihlášení.',
+        icon: 'cloud',
+      },
+    ],
+  },
+  {
     version: '2.10.0',
     date: '2026-11-30',
     title: 'Změna uživatelského jména',

@@ -93,6 +93,8 @@ function getStyleLabels(colors: AppColors): Record<string, { label: string; icon
     onsight: { label: 'On-sight', icon: 'eye', color: colors.labelViolet },
     flash: { label: 'Flash', icon: 'flash', color: colors.star },
     redpoint: { label: 'Redpoint', icon: 'dot', color: colors.danger },
+    pinkpoint: { label: 'Pinkpoint', icon: 'bolt', color: colors.labelPink },
+    solo: { label: 'Solo', icon: 'check', color: colors.primaryDark },
     toprope: { label: 'Top rope', icon: 'link', color: colors.labelBlue },
     project: { label: 'Projekt', icon: 'target', color: colors.warning },
   };

@@ -8,7 +8,7 @@ import {
   markAllModerationNotificationsRead,
 } from '../database/moderationNotificationRepository';
 import { getAllRoutes } from '../database/routeRepository';
-import { refreshSyncSession } from '../database/syncRepository';
+import { getSyncAccount, refreshSyncSession } from '../database/syncRepository';
 import { publishAllRoutesToCatalog, SKIP_REASON_LABELS } from '../services/syncService';
 import { ModerationNotification } from '../types';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -40,16 +40,32 @@ export function PublishingScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [refreshing, setRefreshing] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  const [authenticated, setAuthenticated] = useState(false);
+  // `null` = ještě nevíme. Dokud se stav nenačte, nesmí se ukázat varování
+  // „vyžaduje přihlášený účet" - testerům naskočilo i přihlášeným.
+  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [routeStats, setRouteStats] = useState({ total: 0, published: 0, pendingUpdate: 0 });
   const [summary, setSummary] = useState({ pending: 0, changesRequested: 0, rejected: 0, approved: 0 });
   const [notifications, setNotifications] = useState<ModerationNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
+  /**
+   * Ověření účtu se serverem běží zvlášť a na nic nečeká. Dřív sedělo v
+   * jednom `Promise.all` s lokálními daty, takže celá obrazovka čekala na
+   * síť (a při výpadku se nenačetla vůbec).
+   */
+  const verifyAccount = useCallback(async () => {
+    try {
+      const account = await refreshSyncSession();
+      setAuthenticated(account.isAuthenticated);
+    } catch {
+      // Bez sítě platí lokálně uložený stav z `loadData`.
+    }
+  }, []);
+
   const loadData = useCallback(async () => {
     const [routes, account, moderationNotifications, unread] = await Promise.all([
       getAllRoutes(),
-      refreshSyncSession(),
+      getSyncAccount(),
       getModerationNotifications(),
       countUnreadModerationNotifications(),
     ]);
@@ -72,14 +88,15 @@ export function PublishingScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      loadData();
-    }, [loadData])
+      void loadData().catch((error) => console.warn('Zveřejňování se nenačetlo', error));
+      void verifyAccount();
+    }, [loadData, verifyAccount])
   );
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await loadData();
+      await Promise.all([loadData(), verifyAccount()]);
     } finally {
       setRefreshing(false);
     }
@@ -169,11 +186,11 @@ export function PublishingScreen() {
           title={publishing ? 'Zveřejňuji...' : 'Zveřejnit všechny cesty'}
           onPress={handlePublishAll}
           loading={publishing}
-          disabled={!authenticated || routeStats.total === 0}
+          disabled={authenticated !== true || routeStats.total === 0}
           fullWidth
           style={styles.cardButton}
         />
-        {!authenticated ? (
+        {authenticated === false ? (
           <Text style={styles.cardWarning}>Zveřejňování vyžaduje přihlášený sync účet.</Text>
         ) : null}
       </View>

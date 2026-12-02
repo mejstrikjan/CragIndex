@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { AscentStyle } from '../types';
+import { ASCENT_STYLES, AscentStyle, RouteType, getAscentStylesForRouteType } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { Icon, IconName } from './Icon';
@@ -8,23 +8,36 @@ import { Icon, IconName } from './Icon';
 interface Props {
   value: AscentStyle;
   onChange: (style: AscentStyle) => void;
+  /**
+   * Typ cesty. Boulder nemá redpoint ani top rope (nejde o lano), lanová
+   * cesta nemá solo. Bez typu se nabídne všechno.
+   */
+  routeType?: RouteType | null;
 }
 
-const STYLES: Array<{ value: AscentStyle; label: string; icon: IconName }> = [
-  { value: 'onsight', label: 'On-sight', icon: 'eye' },
-  { value: 'flash', label: 'Flash', icon: 'flash' },
-  { value: 'redpoint', label: 'Redpoint', icon: 'dot' },
-  { value: 'toprope', label: 'Top rope', icon: 'link' },
-  { value: 'project', label: 'Projekt', icon: 'target' },
-];
+const STYLE_ICONS: Record<AscentStyle, IconName> = {
+  onsight: 'eye',
+  flash: 'flash',
+  redpoint: 'dot',
+  pinkpoint: 'bolt',
+  solo: 'check',
+  toprope: 'link',
+  project: 'target',
+};
 
-export function AscentStylePicker({ value, onChange }: Props) {
+export function AscentStylePicker({ value, onChange, routeType }: Props) {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const allowed = getAscentStylesForRouteType(routeType);
+  // Aktuální hodnota zůstane vidět, i když k typu cesty nepatří - třeba
+  // starší redpoint u boulderu. Jinak by v editaci nebylo nic vybrané.
+  const options = ASCENT_STYLES.filter(
+    (option) => allowed.includes(option.value) || option.value === value
+  ).map((option) => ({ ...option, icon: STYLE_ICONS[option.value] }));
 
   return (
     <View style={styles.row}>
-      {STYLES.map((option) => {
+      {options.map((option) => {
         const active = value === option.value;
         return (
           <TouchableOpacity

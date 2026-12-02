@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -13,8 +13,15 @@ import {
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
-import { AscentCategory, AscentStyle, ASCENT_CATEGORIES, ClimbingSession } from '../types';
-import { insertAscent, getAscentById, updateAscent } from '../database/ascentRepository';
+import {
+  AscentCategory,
+  AscentStyle,
+  ASCENT_CATEGORIES,
+  ClimbingSession,
+  getAscentStyleLabel,
+  RouteType,
+} from '../types';
+import { insertAscent, getAscentById, getAscentsByRoute, updateAscent } from '../database/ascentRepository';
 import { syncSessionIdleReminder } from '../services/sessionGuardService';
 import { getRouteById } from '../database/routeRepository';
 import { getActiveSessionSummary, getRecentSessions, SessionSummary } from '../database/sessionRepository';
@@ -46,20 +53,46 @@ export function AddAscentScreen() {
   const [availableSessions, setAvailableSessions] = useState<ClimbingSession[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Stav `saving` se propíše až po překreslení, takže rychlé dvojité klepnutí
+  // by prošlo dvakrát a výstup by se zapsal dvakrát. Ref platí okamžitě.
+  const savingRef = useRef(false);
+  /** Proč je styl předvyplněný, jak je. Jen u nového výstupu. */
+  const [styleHint, setStyleHint] = useState<string | null>(null);
+  const [routeType, setRouteType] = useState<RouteType | null>(null);
   // Formulář je „načtený“ až když má i předvyplněné hodnoty (aktivní session,
   // její datum). Jinak by se předvyplnění počítalo jako uživatelská změna.
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    getRouteById(routeId).then((r) => {
-      if (r) setRouteName(`${r.name} (${r.grade})`);
-    });
-    Promise.all([getActiveSessionSummary(), getRecentSessions(5)])
-      .then(([active, recent]) => {
+    Promise.all([
+      getRouteById(routeId),
+      getActiveSessionSummary(),
+      getRecentSessions(5),
+      ascentId ? Promise.resolve(null) : getAscentsByRoute(routeId),
+    ])
+      .then(([route, active, recent, previousAscents]) => {
+        if (route) {
+          setRouteName(`${route.name} (${route.grade})`);
+          setRouteType(route.type);
+        }
         setActiveSession(active);
         setAvailableSessions(
           recent.filter((session, index, array) => array.findIndex((item) => item.id === session.id) === index)
         );
+        if (previousAscents) {
+          // Styl podle historie cesty (nápad z testování): poprvé je to
+          // nejspíš flash, jinak redpoint. Uživatel to jedním klepnutím
+          // přepne, ale ve většině případů už nemusí sahat na nic.
+          // U boulderu je opakovaný přelez „solo" - redpoint patří lanu.
+          const climbedBefore = previousAscents.length > 0;
+          const repeatStyle: AscentStyle = route?.type === 'boulder' ? 'solo' : 'redpoint';
+          setStyle(climbedBefore ? repeatStyle : 'flash');
+          setStyleHint(
+            climbedBefore
+              ? `Cestu už máte v deníku (${previousAscents.length}×), proto ${getAscentStyleLabel(repeatStyle).toLowerCase()}.`
+              : 'Cestu lezete poprvé, proto flash. Bez bety přepněte na on-sight.'
+          );
+        }
         if (!ascentId) {
           setSelectedSessionId(active?.id ?? null);
           if (active?.date) {
@@ -114,7 +147,12 @@ export function AddAscentScreen() {
       Alert.alert('Chyba', 'Zadejte datum.');
       return;
     }
+    if (savingRef.current) {
+      return;
+    }
+    savingRef.current = true;
     setSaving(true);
+    let saved = false;
     try {
       if (isEditing && ascentId) {
         await updateAscent(ascentId, { date, style, category, session_id: selectedSessionId, success, notes: notes.trim() });
@@ -129,8 +167,9 @@ export function AddAscentScreen() {
           notes: notes.trim(),
         });
       }
+      saved = true;
       // Nový výstup posouvá poslední aktivitu, takže se přeplánuje
-      // připomínka „Lezeš ještě?".
+      // připomínka „Lezeš ještě?". Sama nikdy nehází.
       await syncSessionIdleReminder();
       markSaved();
       navigation.goBack();
@@ -138,7 +177,12 @@ export function AddAscentScreen() {
       console.error('Save ascent error:', error);
       Alert.alert('Chyba', `Nepodařilo se uložit: ${error}`);
     } finally {
-      setSaving(false);
+      // Po úspěšném zápisu zůstane formulář zamčený až do odchodu, ať se
+      // stejný výstup nedá odeslat znovu.
+      if (!saved) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   };
 
@@ -261,7 +305,16 @@ export function AddAscentScreen() {
           </View>
         ) : null}
 
-        <AscentStylePicker value={style} onChange={setStyle} />
+        <AscentStylePicker
+          value={style}
+          routeType={routeType}
+          onChange={(next) => {
+            setStyle(next);
+            // Vysvětlivka platí jen pro předvyplněnou hodnotu.
+            setStyleHint(null);
+          }}
+        />
+        {styleHint ? <Text style={styles.styleHint}>{styleHint}</Text> : null}
 
         <Text style={styles.label}>Kategorie</Text>
         <View style={styles.categoryRow}>
@@ -342,6 +395,7 @@ function createStyles(colors: AppColors) {
   sessionInfoName: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 2 },
   sessionInfoMeta: { fontSize: 12, color: colors.primaryDark, marginTop: 4 },
   label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6 },
+  styleHint: { fontSize: 12, color: colors.textMuted, marginTop: -4, marginBottom: 12 },
   input: {
     backgroundColor: colors.surface, borderRadius: 10, paddingHorizontal: 14,
     paddingVertical: 12, fontSize: 16, borderWidth: 1, borderColor: colors.border,

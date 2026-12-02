@@ -14,6 +14,11 @@ interface SessionStripProps {
   onEndSession?: () => void;
   /** Spustí session. Vynechané, když už běží. */
   onStartSession?: () => void;
+  /**
+   * Session běží, ale jinde (nebo bez oblasti). Místo „Spustit" se nabídne
+   * přesun - nová session by tu běžící ukončila.
+   */
+  onMoveSessionHere?: () => void;
 }
 
 /**
@@ -31,6 +36,7 @@ export function SessionStrip({
   ascentCount,
   onEndSession,
   onStartSession,
+  onMoveSessionHere,
 }: SessionStripProps) {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
@@ -63,7 +69,20 @@ export function SessionStrip({
         </TouchableOpacity>
       ) : null}
 
-      {!running && onStartSession ? (
+      {!running && onMoveSessionHere ? (
+        <TouchableOpacity
+          onPress={onMoveSessionHere}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Přesunout běžící session do této oblasti"
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          style={styles.actionWrap}
+        >
+          <Text style={styles.action}>Přesunout session sem</Text>
+        </TouchableOpacity>
+      ) : null}
+
+      {!running && !onMoveSessionHere && onStartSession ? (
         <TouchableOpacity
           onPress={onStartSession}
           activeOpacity={0.7}
@@ -109,6 +128,9 @@ function createStyles(colors: AppColors) {
       ...typography.caption,
       color: colors.textMuted,
       flex: 1,
+    },
+    actionWrap: {
+      marginLeft: 'auto',
     },
     action: {
       ...typography.caption,

@@ -120,8 +120,22 @@ export async function closeStaleSessionIfNeeded(): Promise<StaleSessionResult> {
 /**
  * Srovná naplánovanou připomínku se skutečným stavem: bez session žádná,
  * s session jedna, naplánovaná na poslední aktivitu + X hodin.
+ *
+ * Nikdy nehází. Volá se až po zápisu výstupu nebo spuštění session, a když
+ * tu chyba probublala ven, uživatel dostal „Nepodařilo se uložit", přestože
+ * se uložilo - a uložil to podruhé. Připomínka je pojistka, ne podmínka.
  */
 export async function syncSessionIdleReminder(): Promise<{ scheduled: boolean; reason?: string }> {
+  try {
+    return await syncSessionIdleReminderUnsafe();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn('[session-guard] naplánování připomínky selhalo:', message);
+    return { scheduled: false, reason: message };
+  }
+}
+
+async function syncSessionIdleReminderUnsafe(): Promise<{ scheduled: boolean; reason?: string }> {
   if (Platform.OS === 'web') {
     return { scheduled: false, reason: 'web' };
   }
@@ -210,7 +224,14 @@ export async function handleSessionIdleAction(actionIdentifier: string): Promise
   }
 
   // Pokračuju (i tapnutí na notifikaci): posuneme připomínku o další okno.
-  await scheduleReminderFromNow();
+  try {
+    await scheduleReminderFromNow();
+  } catch (error) {
+    console.warn(
+      '[session-guard] posunutí připomínky selhalo:',
+      error instanceof Error ? error.message : 'neznámá chyba'
+    );
+  }
   return { ended: false, endedAt: null };
 }
 

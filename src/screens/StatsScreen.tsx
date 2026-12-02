@@ -7,21 +7,13 @@ import {
   getActivityAnalytics,
   getAllAscents,
 } from '../database/ascentRepository';
+import { ASCENT_STYLES, AscentStyle, createEmptyStyleCounts } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { Screen, SectionLabel } from '../components/Screen';
 import { StatGrid } from '../components/StatGrid';
 import { buildHeatmapWeeks, getHeatmapCellColor } from '../utils/activity';
 
-const ASCENT_STYLES = [
-  { key: 'onsight', label: 'On-sight' },
-  { key: 'flash', label: 'Flash' },
-  { key: 'redpoint', label: 'Redpoint' },
-  { key: 'toprope', label: 'Top rope' },
-  { key: 'project', label: 'Projekt' },
-] as const;
-
-type AscentStyleKey = (typeof ASCENT_STYLES)[number]['key'];
 
 /**
  * Statistiky a aktivita. Dřív to byly čtyři oddělené bloky na konci profilu
@@ -34,13 +26,7 @@ export function StatsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [routeStats, setRouteStats] = useState({ total: 0, synced: 0, unsynced: 0, published: 0 });
   const [ascentStats, setAscentStats] = useState({ total: 0, successRate: 0 });
-  const [styleCounts, setStyleCounts] = useState<Record<AscentStyleKey, number>>({
-    onsight: 0,
-    flash: 0,
-    redpoint: 0,
-    toprope: 0,
-    project: 0,
-  });
+  const [styleCounts, setStyleCounts] = useState<Record<AscentStyle, number>>(createEmptyStyleCounts);
   const [activity, setActivity] = useState<ActivityAnalytics | null>(null);
 
   const loadStats = useCallback(async () => {
@@ -63,13 +49,13 @@ export function StatsScreen() {
       successRate: ascents.length > 0 ? Math.round((succeeded / ascents.length) * 100) : 0,
     });
 
-    setStyleCounts({
-      onsight: ascents.filter((ascent) => ascent.style === 'onsight').length,
-      flash: ascents.filter((ascent) => ascent.style === 'flash').length,
-      redpoint: ascents.filter((ascent) => ascent.style === 'redpoint').length,
-      toprope: ascents.filter((ascent) => ascent.style === 'toprope').length,
-      project: ascents.filter((ascent) => ascent.style === 'project').length,
-    });
+    const counts = createEmptyStyleCounts();
+    for (const ascent of ascents) {
+      if (ascent.style in counts) {
+        counts[ascent.style] += 1;
+      }
+    }
+    setStyleCounts(counts);
 
     setActivity(activityAnalytics);
   }, []);
@@ -111,7 +97,7 @@ export function StatsScreen() {
 
       <SectionLabel>Rozpad podle stylu</SectionLabel>
       <View style={styles.card}>
-        {ASCENT_STYLES.map(({ key, label }, index) => {
+        {ASCENT_STYLES.map(({ value: key, label }, index) => {
           const value = styleCounts[key];
           const width = `${Math.max((value / maxStyleCount) * 100, value > 0 ? 8 : 0)}%` as const;
           return (

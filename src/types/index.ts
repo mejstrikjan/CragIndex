@@ -46,7 +46,16 @@ export const INDOOR_COLOR_OPTIONS = [
 
 export type IndoorColor = '' | (typeof INDOOR_COLOR_OPTIONS)[number];
 
-export type AscentStyle = 'flash' | 'redpoint' | 'onsight' | 'project' | 'toprope';
+export type AscentStyle =
+  | 'flash'
+  | 'redpoint'
+  | 'onsight'
+  | 'project'
+  | 'toprope'
+  /** Lanová cesta přelezená s předem zavěšenými expreskami. */
+  | 'pinkpoint'
+  /** Přelez boulderu, který nebyl flash. Na laně nedává smysl, tam je redpoint. */
+  | 'solo';
 export type AscentCategory = '' | 'training' | 'trip' | 'milestone' | 'competition';
 export type RouteStatus = '' | 'wishlist' | 'project' | 'sent' | 'retired';
 export type VerificationStatus = 'unverified' | 'verified';
@@ -191,6 +200,48 @@ export interface ClimbingSession {
   created_at: string;
   updated_at: string;
   synced: boolean;
+}
+
+/**
+ * Jediný seznam stylů výstupu - pořadí, popisky a pro jaké cesty se nabízí.
+ * Dřív byl zkopírovaný ve statistikách, historii, deníku i kartě výstupu a
+ * nový styl se musel přidávat na šesti místech.
+ *
+ * `rope` = jen lanové cesty, `boulder` = jen bouldery, `any` = obojí.
+ */
+export const ASCENT_STYLES: Array<{
+  value: AscentStyle;
+  label: string;
+  scope: 'any' | 'rope' | 'boulder';
+}> = [
+  { value: 'onsight', label: 'On-sight', scope: 'any' },
+  { value: 'flash', label: 'Flash', scope: 'any' },
+  { value: 'redpoint', label: 'Redpoint', scope: 'rope' },
+  { value: 'pinkpoint', label: 'Pinkpoint', scope: 'rope' },
+  { value: 'solo', label: 'Solo', scope: 'boulder' },
+  { value: 'toprope', label: 'Top rope', scope: 'rope' },
+  { value: 'project', label: 'Projekt', scope: 'any' },
+];
+
+export function getAscentStyleLabel(style: AscentStyle): string {
+  return ASCENT_STYLES.find((item) => item.value === style)?.label ?? style;
+}
+
+export function createEmptyStyleCounts(): Record<AscentStyle, number> {
+  return Object.fromEntries(ASCENT_STYLES.map((item) => [item.value, 0])) as Record<AscentStyle, number>;
+}
+
+/**
+ * Styly, které dávají smysl pro daný typ cesty. U `indoor` nevíme, jestli
+ * jde o boulder nebo lano, takže se nabízí všechno.
+ */
+export function getAscentStylesForRouteType(routeType: RouteType | null | undefined): AscentStyle[] {
+  return ASCENT_STYLES.filter((item) => {
+    if (item.scope === 'any' || !routeType || routeType === 'indoor') {
+      return true;
+    }
+    return routeType === 'boulder' ? item.scope === 'boulder' : item.scope === 'rope';
+  }).map((item) => item.value);
 }
 
 export const ASCENT_CATEGORIES: Array<{ value: AscentCategory; label: string }> = [

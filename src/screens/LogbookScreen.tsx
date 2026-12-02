@@ -4,7 +4,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
-import { Ascent, ClimbingRoute } from '../types';
+import { Ascent, ClimbingRoute, getAscentStyleLabel } from '../types';
 import { getAllAscents } from '../database/ascentRepository';
 import { getAllRoutes } from '../database/routeRepository';
 import { endActiveSession, getActiveSessionSummary, getSessionAnalytics, getSuggestedSessionName, SessionAnalytics, SessionSummary, startSession, updateSession } from '../database/sessionRepository';
@@ -604,7 +604,7 @@ export function LogbookScreen() {
                     .filter(([, value]) => value > 0)
                     .map(([styleKey, value]) => (
                       <View key={styleKey} style={styles.summaryStyleChip}>
-                        <Text style={styles.summaryStyleChipText}>{styleLabel(styleKey)}: {value}</Text>
+                        <Text style={styles.summaryStyleChipText}>{getAscentStyleLabel(styleKey)}: {value}</Text>
                       </View>
                     ))
                 : null}
@@ -941,15 +941,6 @@ function createStyles(colors: AppColors) {
   });
 }
 
-function styleLabel(style: keyof SessionAnalytics['styleCounts']): string {
-  switch (style) {
-    case 'onsight': return 'On-sight';
-    case 'flash': return 'Flash';
-    case 'redpoint': return 'Redpoint';
-    case 'toprope': return 'Top rope';
-    case 'project': return 'Projekt';
-  }
-}
 
 function buildQuickAddRoutes(routes: ClimbingRoute[]): ClimbingRoute[] {
   const favorites = [...routes]

@@ -39,10 +39,11 @@ export function AreaHubScreen() {
   const {
     areaId,
     areaName,
-
+    session,
     sessionInArea,
     sessionPromptVisible,
     startSessionHere,
+    moveSessionHere,
     skipSessionPrompt,
     refresh,
   } = useAreaMode();
@@ -94,6 +95,15 @@ export function AreaHubScreen() {
     }
   }, [areaName, startSessionHere, toast]);
 
+  const handleMoveSession = useCallback(async () => {
+    try {
+      await moveSessionHere();
+      toast.show({ title: 'Session přesunuta', message: areaName ?? '' });
+    } catch (error) {
+      Alert.alert('Chyba', `Session se nepodařilo přesunout: ${error}`);
+    }
+  }, [areaName, moveSessionHere, toast]);
+
   if (!areaId || !areaName) {
     return (
       <Screen>
@@ -119,6 +129,7 @@ export function AreaHubScreen() {
           runningLabel={null}
           ascentCount={0}
           onStartSession={handleStartSession}
+          onMoveSessionHere={session ? handleMoveSession : undefined}
         />
       )}
 

@@ -5,6 +5,7 @@ import {
   endActiveSession,
   getActiveSessionSummary,
   startSession,
+  updateSession,
   type SessionSummary,
 } from '../database/sessionRepository';
 import {
@@ -49,6 +50,11 @@ export interface AreaModeValue {
   leaveArea: () => Promise<boolean>;
   /** Spustí session v aktuální oblasti a zavře nabídku. */
   startSessionHere: () => Promise<void>;
+  /**
+   * Přesune běžící session (spuštěnou jinde nebo bez oblasti) do aktuální
+   * oblasti. Nezakládá novou - jedno lezení zůstane jednou session.
+   */
+  moveSessionHere: () => Promise<void>;
   /** Zavře nabídku bez spuštění session a už se u téhle oblasti neptá. */
   skipSessionPrompt: () => Promise<void>;
   endSession: () => Promise<void>;
@@ -175,14 +181,32 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
     if (!areaId) {
       return;
     }
-    await startSession({ areaId });
-    await saveAreaSessionPromptAnswered(areaId);
-    setPromptAnsweredAreaId(areaId);
-    // Hlídač nečinnosti musí vědět o nové session hned, ne až při příštím
-    // probuzení aplikace - jinak by připomínka sedela na čase té minulé.
-    await syncSessionIdleReminder();
-    await refresh();
+    try {
+      await startSession({ areaId });
+      await saveAreaSessionPromptAnswered(areaId);
+      setPromptAnsweredAreaId(areaId);
+      // Hlídač nečinnosti musí vědět o nové session hned, ne až při příštím
+      // probuzení aplikace - jinak by připomínka sedela na čase té minulé.
+      await syncSessionIdleReminder();
+    } finally {
+      // I když něco po zápisu selže, session už v databázi je. Bez obnovy by
+      // obrazovka dál nabízela „Spustit session", jako by žádná neběžela.
+      await refresh();
+    }
   }, [areaId, refresh]);
+
+  const moveSessionHere = useCallback(async () => {
+    if (!areaId || !session) {
+      return;
+    }
+    try {
+      await updateSession(session.id, { area_id: areaId });
+      await saveAreaSessionPromptAnswered(areaId);
+      setPromptAnsweredAreaId(areaId);
+    } finally {
+      await refresh();
+    }
+  }, [areaId, refresh, session]);
 
   const skipSessionPrompt = useCallback(async () => {
     if (!areaId) {
@@ -206,14 +230,17 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
       areaName,
       session,
       sessionInArea,
-      // Neptáme se, když už session v téhle oblasti běží - odpověď je zřejmá -
-      // ani když uživatel na nabídku u téhle oblasti už odpověděl.
+      // Neptáme se, když už nějaká session běží - ať tady, nebo jinde. Spuštění
+      // nové by tu běžící potichu ukončilo a jedno lezení rozdělilo na dvě;
+      // na přesun slouží tlačítko v pásu oblasti. Ani se neptáme, když
+      // uživatel na nabídku u téhle oblasti už odpověděl.
       sessionPromptVisible:
-        isReady && areaId !== null && !sessionInArea && promptAnsweredAreaId !== areaId,
+        isReady && areaId !== null && session === null && promptAnsweredAreaId !== areaId,
       isReady,
       enterArea,
       leaveArea,
       startSessionHere,
+      moveSessionHere,
       skipSessionPrompt,
       endSession,
       refresh,
@@ -225,6 +252,7 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
     enterArea,
     isReady,
     leaveArea,
+    moveSessionHere,
     promptAnsweredAreaId,
     refresh,
     session,

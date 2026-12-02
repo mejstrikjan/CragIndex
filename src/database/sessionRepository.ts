@@ -1,5 +1,5 @@
 import { getDatabase } from './database';
-import { ClimbingSession, AscentStyle, GradeSystem, getGradesForSystem } from '../types';
+import { ClimbingSession, AscentStyle, GradeSystem, createEmptyStyleCounts, getGradesForSystem } from '../types';
 import { formatStoredDate, formatTimeOfDay, getTodayStoredDate } from '../utils/date';
 
 function generateId(): string {
@@ -244,13 +244,7 @@ export async function getSessionAnalytics(sessionId: string): Promise<SessionAna
     [sessionId]
   );
 
-  const styleCounts: Record<AscentStyle, number> = {
-    onsight: 0,
-    flash: 0,
-    redpoint: 0,
-    toprope: 0,
-    project: 0,
-  };
+  const styleCounts = createEmptyStyleCounts();
   const uniqueRoutes = new Set<string>();
   let successfulAscents = 0;
   const gradesBySystem = new Map<GradeSystem, number[]>();

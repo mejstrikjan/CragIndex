@@ -1,0 +1,7 @@
+Opravy podle zpětné vazby od testerů a nové styly výstupů.
+
+• Opravená chyba při zápisu výstupu a spuštění session, výstupy se už nezapisují dvakrát
+• Styl se předvyplní sám: poprvé flash, při opakování redpoint
+• Nové styly Solo (bouldery) a Pinkpoint (lano), nabídka se řídí typem cesty
+• Běžící session jde přesunout do oblasti místo spuštění nové
+• Zveřejňování se načte hned i bez signálu

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ClimbingRoute, PublicRouteBundle } from '../../types';
-import { refreshSyncSession } from '../../database/syncRepository';
+import { getSyncAccount, refreshSyncSession } from '../../database/syncRepository';
 import { DuplicateCatalogCandidateError, publishRouteToCatalog } from '../../services/syncService';
 import type { DuplicateMatchSummary } from '../../services/syncService';
 import { Icon } from '../Icon';
@@ -60,8 +60,9 @@ export function RoutePublishSection({ route, onRouteChanged }: RoutePublishSecti
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      try {
-        const account = await refreshSyncSession();
+      // Nejdřív lokálně uložený stav, ať se sekce neukáže jako „nepřihlášen",
+      // než odpoví server. Ověření se serverem ho pak jen zpřesní.
+      const apply = (account: Awaited<ReturnType<typeof getSyncAccount>>) => {
         if (cancelled) {
           return;
         }
@@ -69,10 +70,12 @@ export function RoutePublishSection({ route, onRouteChanged }: RoutePublishSecti
         setPublishVerificationStatus(
           account.profile?.verification_status === 'verified' ? 'verified' : 'unverified'
         );
+      };
+      try {
+        apply(await getSyncAccount());
+        apply(await refreshSyncSession());
       } catch {
-        if (!cancelled) {
-          setPublishAllowed(false);
-        }
+        // Bez sítě zůstává lokální stav.
       }
     })();
     return () => {

@@ -9,6 +9,7 @@ import {
   SessionAnalytics,
   SessionSummary,
 } from '../database/sessionRepository';
+import { ASCENT_STYLES } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { formatAscentCount, formatSessionCount } from '../utils/plural';
@@ -22,13 +23,6 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-const SESSION_STYLES = [
-  { key: 'onsight', label: 'On-sight' },
-  { key: 'flash', label: 'Flash' },
-  { key: 'redpoint', label: 'Redpoint' },
-  { key: 'toprope', label: 'Top rope' },
-  { key: 'project', label: 'Projekt' },
-] as const;
 
 interface SessionMonthSection {
   key: string;
@@ -136,7 +130,7 @@ export function SessionHistoryScreen() {
               />
             </View>
             <View style={styles.bars}>
-              {SESSION_STYLES.map(({ key, label }) => {
+              {ASCENT_STYLES.map(({ value: key, label }) => {
                 const value = featured.styleCounts[key];
                 const width = `${Math.max((value / maxStyleCount) * 100, value > 0 ? 8 : 0)}%` as const;
                 return (
