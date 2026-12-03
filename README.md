@@ -1,4 +1,4 @@
-claud# CragIndex
+# CragIndex
 
 Offline-first mobilní aplikace pro lezce (Expo / React Native).
 
