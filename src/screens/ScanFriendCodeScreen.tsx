@@ -96,6 +96,15 @@ export function ScanFriendCodeScreen() {
         style={StyleSheet.absoluteFill}
         facing="back"
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+        onMountError={() => {
+          // Zařízení bez fotoaparátu: zbývá ruční zadání kódu.
+          toast.show({
+            title: 'Fotoaparát není k dispozici',
+            message: 'Kód přítele zadejte ručně.',
+            variant: 'info',
+          });
+          navigation.goBack();
+        }}
         onBarcodeScanned={busy ? undefined : handleScanned}
       />
       <View style={styles.overlay} pointerEvents="box-none">

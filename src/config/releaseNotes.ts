@@ -42,8 +42,39 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    // 3.2.0 se do produkce nedostala, většina lidí přechází rovnou na 3.2.1.
+    // 3.2.0 se do produkce nedostala, většina lidí přechází rovnou na 3.2.2.
     // Novinky z ní jsou proto zopakované i tady.
+    version: '3.2.2',
+    date: '2026-12-14',
+    title: 'Přátelé, společné session a spolehlivější záloha',
+    highlights: [
+      {
+        text: 'Přidejte si kamarády kódem nebo QR kódem. Najdete to v profilu pod položkou Přátelé.',
+        icon: 'star',
+      },
+      {
+        text: 'Propojte session a uvidíte, co kdo ten den vylezl. Každý má dál svůj deník, poznámky se nesdílí.',
+        icon: 'routes',
+      },
+      {
+        text: 'Fotku cesty nebo oblasti jde nově vyfotit rovnou z aplikace, nejen vybrat z galerie.',
+        icon: 'image',
+      },
+      {
+        text: 'Data se zálohují sama po celou dobu, kdy jste přihlášení. Dřív se záloha spustila až po otevření nastavení.',
+        icon: 'cloud',
+      },
+      {
+        text: 'Aplikace jde znovu nainstalovat i na zařízení bez fotoaparátu. Fotky se na nich vybírají z galerie.',
+        icon: 'download',
+      },
+      {
+        text: 'Smazaná cesta, výstup nebo oblast se smaže i ze zálohy a po přeinstalování se už nevrátí.',
+        icon: 'check',
+      },
+    ],
+  },
+  {
     version: '3.2.1',
     date: '2026-12-14',
     title: 'Přátelé, společné session a spolehlivější záloha',

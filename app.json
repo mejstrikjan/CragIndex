@@ -2,7 +2,7 @@
   "expo": {
     "name": "CragIndex",
     "slug": "cragindex",
-    "version": "3.2.1",
+    "version": "3.2.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -77,6 +77,7 @@
       "@react-native-firebase/app",
       "@react-native-firebase/crashlytics",
       "./plugins/withR8Optimize",
+      "./plugins/withOptionalCamera",
       "expo-image"
     ],
     "extra": {
