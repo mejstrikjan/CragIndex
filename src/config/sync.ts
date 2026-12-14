@@ -1,25 +1,37 @@
-export const DEFAULT_SYNC_SERVER_URL =
-  process.env.EXPO_PUBLIC_SYNC_SERVER_URL?.trim() || 'https://cragindex-production.up.railway.app';
+/**
+ * Adresa serveru. Je daná sestavením aplikace a uživatel ji nastavit nemůže;
+ * proměnná prostředí slouží jen vývoji proti místnímu serveru.
+ */
+export const SYNC_SERVER_URL = normalizeServerUrl(
+  process.env.EXPO_PUBLIC_SYNC_SERVER_URL?.trim() || 'https://cragindex-production.up.railway.app'
+);
 
 export function normalizeServerUrl(value: string): string {
   return value.trim().replace(/\/+$/, '');
 }
 
 /**
- * Adresy, na kterých server běžel dřív a už neběží.
+ * Adresy, na kterých tentýž server běžel dřív.
  *
- * Adresa serveru se ukládá do telefonu při prvním přihlášení, takže změna
- * výchozí adresy se k už přihlášeným nedostane sama. Po přejmenování
- * z OpenClimb zůstala těmhle uživatelům v telefonu stará doména; ta dnes vrací
- * od Railway 404 „Application not found", ověření přihlášení na ní padá
- * a aplikace se tvářila jako napůl odhlášená.
+ * Adresa se dřív ukládala do telefonu při prvním přihlášení. Po přejmenování
+ * z OpenClimb tak některým uživatelům zůstala stará doména. Databáze za ní je
+ * stejná, takže přihlášení i pozice synchronizace uložené pod starou adresou
+ * platí dál.
  */
 const RETIRED_SYNC_SERVER_URLS = ['https://openclimb-production.up.railway.app'];
 
-/** Uložená adresa serveru; vyřazená se nahradí tou současnou. */
-export function resolveStoredServerUrl(value: string | null | undefined): string {
-  const normalized = normalizeServerUrl(value || DEFAULT_SYNC_SERVER_URL);
-  return RETIRED_SYNC_SERVER_URLS.includes(normalized.toLowerCase())
-    ? normalizeServerUrl(DEFAULT_SYNC_SERVER_URL)
-    : normalized;
+/**
+ * Patří uložená adresa současnému serveru?
+ *
+ * Než adresa přestala jít nastavit, mohl mít uživatel uložený vlastní server.
+ * Přihlášení a kurzor z něj na současném serveru neplatí a zahodí se.
+ */
+export function isCurrentServerUrl(stored: string | null | undefined): boolean {
+  if (!stored) {
+    return true;
+  }
+  const normalized = normalizeServerUrl(stored).toLowerCase();
+  return (
+    normalized === SYNC_SERVER_URL.toLowerCase() || RETIRED_SYNC_SERVER_URLS.includes(normalized)
+  );
 }

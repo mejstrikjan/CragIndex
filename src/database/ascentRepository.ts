@@ -2,6 +2,7 @@ import { getDatabase } from './database';
 import { Ascent, AscentCategory } from '../types';
 import { getActiveSession, refreshSessionAutoName } from './sessionRepository';
 import { getTodayStoredDate, parseStoredDate, toStoredDate } from '../utils/date';
+import { queueDeletions } from './syncDeletions';
 
 export interface ActivityDay {
   date: string;
@@ -111,7 +112,10 @@ export async function updateAscent(id: string, ascent: {
 export async function deleteAscent(id: string): Promise<void> {
   const db = await getDatabase();
   const current = await getAscentById(id);
-  await db.runAsync('DELETE FROM ascents WHERE id = ?', [id]);
+  await db.withTransactionAsync(async () => {
+    await queueDeletions(db, 'ascents', 'id = ?', [id]);
+    await db.runAsync('DELETE FROM ascents WHERE id = ?', [id]);
+  });
   if (current?.session_id) {
     await refreshSessionAutoName(current.session_id);
   }

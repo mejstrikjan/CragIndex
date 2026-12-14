@@ -4,9 +4,10 @@ import {
   getRouteNameUniquenessIndexSql,
   ROUTE_NAME_UNIQUE_INDEX,
 } from './routeNameUniqueness';
+import { SYNC_DELETIONS_TABLE_SQL } from './syncDeletions';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 27;
+const SCHEMA_VERSION = 28;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -575,6 +576,10 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
       ON offline_catalog_photos(area_id);
     `);
   }
+
+  // v28: fronta smazání čekajících na odeslání. Bez podmínky na verzi -
+  // CREATE IF NOT EXISTS je idempotentní a čerstvá instalace ji potřebuje taky.
+  await database.execAsync(SYNC_DELETIONS_TABLE_SQL);
 
   await database.execAsync(
     `CREATE UNIQUE INDEX IF NOT EXISTS ${ROUTE_NAME_UNIQUE_INDEX}

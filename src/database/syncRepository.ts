@@ -1,4 +1,5 @@
-import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl, resolveStoredServerUrl } from '../config/sync';
+import { isCurrentServerUrl, normalizeServerUrl, SYNC_SERVER_URL } from '../config/sync';
+import { getPendingDeletions } from './syncDeletions';
 import { clearLoginMethod, saveLoginMethod } from './preferencesRepository';
 import { signOutFromGoogle } from '../services/googleAuth';
 import { appVersionHeaders } from '../config/appVersion';
@@ -25,12 +26,19 @@ export const SYNC_ENTITY_ORDER = [
 
 export type SyncEntityName = typeof SYNC_ENTITY_ORDER[number];
 
-export interface PendingSyncMutation {
-  entity: SyncEntityName;
-  operation: 'upsert';
-  clientMutationId: string;
-  record: Record<string, unknown>;
-}
+export type PendingSyncMutation =
+  | {
+      entity: SyncEntityName;
+      operation: 'upsert';
+      clientMutationId: string;
+      record: Record<string, unknown>;
+    }
+  | {
+      entity: SyncEntityName;
+      operation: 'delete';
+      clientMutationId: string;
+      id: string;
+    };
 
 export interface SyncPullChange {
   id: string;
@@ -189,45 +197,10 @@ export async function refreshSyncSession(): Promise<SyncAccount> {
   }
 }
 
-export async function saveSyncServerUrl(serverUrlInput: string): Promise<SyncAccount> {
-  const serverUrl = normalizeServerUrl(serverUrlInput || DEFAULT_SYNC_SERVER_URL);
-  if (!/^https?:\/\//.test(serverUrl)) {
-    throw new Error('URL sync serveru musí začínat na http:// nebo https://.');
-  }
-
-  const existingAccount = await getSyncAccount();
-  const shouldClearSession = normalizeServerUrl(existingAccount.config.server_url) !== serverUrl;
-  const db = await getDatabase();
-
-  await db.runAsync(
-    `INSERT INTO sync_config (id, server_url, current_user_id, last_cursor, last_synced_at, auth_token, auth_expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       server_url = excluded.server_url,
-       current_user_id = excluded.current_user_id,
-       last_cursor = excluded.last_cursor,
-       last_synced_at = excluded.last_synced_at,
-       auth_token = excluded.auth_token,
-       auth_expires_at = excluded.auth_expires_at`,
-    [
-      SYNC_CONFIG_ID,
-      serverUrl,
-      existingAccount.config.current_user_id,
-      shouldClearSession ? 0 : existingAccount.config.last_cursor,
-      shouldClearSession ? null : existingAccount.config.last_synced_at,
-      shouldClearSession ? null : existingAccount.config.auth_token,
-      shouldClearSession ? null : existingAccount.config.auth_expires_at,
-    ]
-  );
-
-  return getSyncAccount();
-}
-
 export async function registerSyncAccount(input: {
   username: string;
   email: string;
   password: string;
-  serverUrl: string;
 }): Promise<SyncAccount> {
   const username = input.username.trim();
   if (!username) {
@@ -238,19 +211,16 @@ export async function registerSyncAccount(input: {
     username,
     email: input.email,
     password: input.password,
-    serverUrl: input.serverUrl,
   });
 }
 
 export async function loginSyncAccount(input: {
   email: string;
   password: string;
-  serverUrl: string;
 }): Promise<SyncAccount> {
   return authenticateSyncAccount('/auth/login', {
     email: input.email,
     password: input.password,
-    serverUrl: input.serverUrl,
   });
 }
 
@@ -261,16 +231,13 @@ export async function loginSyncAccount(input: {
  */
 export async function loginWithGoogleSyncAccount(input: {
   idToken: string;
-  serverUrl: string;
 }): Promise<SyncAccount> {
   const idToken = input.idToken.trim();
   if (!idToken) {
     throw new Error('Google nevrátil ID token.');
   }
 
-  const serverUrl = assertSyncServerUrl(input.serverUrl);
-
-  return postAuthRequest(serverUrl, '/auth/google', { idToken });
+  return postAuthRequest(SYNC_SERVER_URL, '/auth/google', { idToken });
 }
 
 export async function logoutSyncAccount(): Promise<SyncAccount> {
@@ -372,12 +339,10 @@ async function authenticateSyncAccount(
     username?: string;
     email: string;
     password: string;
-    serverUrl: string;
   }
 ): Promise<SyncAccount> {
   const email = normalizeEmail(input.email);
   const password = input.password.trim();
-  const serverUrl = assertSyncServerUrl(input.serverUrl);
 
   if (!email) {
     throw new Error('Zadejte email sync účtu.');
@@ -387,7 +352,7 @@ async function authenticateSyncAccount(
   }
 
   return postAuthRequest(
-    serverUrl,
+    SYNC_SERVER_URL,
     endpoint,
     endpoint === '/auth/register' ? { username: input.username, email, password } : { email, password },
     email
@@ -435,14 +400,6 @@ async function postAuthRequest(
   );
 }
 
-function assertSyncServerUrl(value: string): string {
-  const serverUrl = normalizeServerUrl(value || DEFAULT_SYNC_SERVER_URL);
-  if (!/^https?:\/\//.test(serverUrl)) {
-    throw new Error('URL sync serveru musí začínat na http:// nebo https://.');
-  }
-  return serverUrl;
-}
-
 export async function buildPendingSyncPayload(): Promise<{
   userId: string;
   serverUrl: string;
@@ -482,6 +439,17 @@ export async function buildPendingSyncPayload(): Promise<{
     });
   }
 
+  // Smazání až za úpravy: server zpracovává změny v pořadí, v jakém přišly,
+  // a poslední slovo tak má smazání.
+  for (const deletion of await getPendingDeletions(db)) {
+    mutations.push({
+      entity: deletion.entity,
+      operation: 'delete',
+      clientMutationId: `${deletion.entity}:${deletion.record_id}:deleted:${deletion.deleted_at}`,
+      id: deletion.record_id,
+    });
+  }
+
   return {
     userId: account.profile.id,
     serverUrl: normalizeServerUrl(account.config.server_url),
@@ -493,8 +461,12 @@ export async function buildPendingSyncPayload(): Promise<{
 export async function markMutationsSynced(mutations: PendingSyncMutation[]): Promise<void> {
   const db = await getDatabase();
   const grouped = new Map<SyncEntityName, Set<string>>();
+  const deletions = mutations.filter((mutation) => mutation.operation === 'delete');
 
   mutations.forEach((mutation) => {
+    if (mutation.operation !== 'upsert') {
+      return;
+    }
     const ids = grouped.get(mutation.entity) ?? new Set<string>();
     const recordId = typeof mutation.record.id === 'string' ? mutation.record.id : null;
     if (recordId) {
@@ -509,6 +481,14 @@ export async function markMutationsSynced(mutations: PendingSyncMutation[]): Pro
         await db.runAsync(`UPDATE ${entity} SET synced = 1 WHERE id = ?`, [id]);
       }
     }
+    for (const deletion of deletions) {
+      if (deletion.operation === 'delete') {
+        await db.runAsync('DELETE FROM sync_deletions WHERE entity = ? AND record_id = ?', [
+          deletion.entity,
+          deletion.id,
+        ]);
+      }
+    }
   });
 }
 
@@ -519,6 +499,10 @@ export async function applyPullChanges(changes: Partial<Record<SyncEntityName, S
   const db = await getDatabase();
   let upserted = 0;
   let deleted = 0;
+
+  const pendingDeletionKeys = new Set(
+    (await getPendingDeletions(db)).map((item) => `${item.entity}:${item.record_id}`)
+  );
 
   await db.execAsync('PRAGMA foreign_keys = OFF');
 
@@ -534,6 +518,12 @@ export async function applyPullChanges(changes: Partial<Record<SyncEntityName, S
           }
 
           if (!change.record) {
+            continue;
+          }
+
+          // Záznam, který je lokálně smazaný a smazání ještě neodešlo, se
+          // stažením nesmí vrátit.
+          if (pendingDeletionKeys.has(`${entity}:${change.id}`)) {
             continue;
           }
 
@@ -731,15 +721,17 @@ export function buildSyncUserId(email: string): string {
 }
 
 function mapSyncConfig(row: any): SyncConfig {
+  const sameServer = isCurrentServerUrl(row?.server_url);
   return {
-    // Vyřazená adresa se nahradí současnou už při čtení. Databáze je stejná,
-    // takže uložené přihlášení platí dál a nová adresa se zapíše s prvním
-    // dalším uložením konfigurace.
-    server_url: resolveStoredServerUrl(row?.server_url),
+    // Adresa serveru je daná sestavením aplikace a nastavit nejde. Sloupec
+    // v databázi zůstává jen jako záznam, ke kterému serveru uložené
+    // přihlášení a kurzor patří: kdo měl dřív nastavený vlastní server, tomu
+    // jeho token ani pozice ve frontě změn na tom současném neplatí.
+    server_url: SYNC_SERVER_URL,
     current_user_id: row?.current_user_id ?? null,
-    last_cursor: typeof row?.last_cursor === 'number' ? row.last_cursor : 0,
-    last_synced_at: row?.last_synced_at ?? null,
-    auth_token: row?.auth_token ?? null,
+    last_cursor: sameServer && typeof row?.last_cursor === 'number' ? row.last_cursor : 0,
+    last_synced_at: sameServer ? row?.last_synced_at ?? null : null,
+    auth_token: sameServer ? row?.auth_token ?? null : null,
     auth_expires_at: row?.auth_expires_at ?? null,
   };
 }

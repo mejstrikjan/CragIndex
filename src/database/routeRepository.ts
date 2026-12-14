@@ -13,6 +13,7 @@ import {
   isDuplicateRouteNameError,
   RouteNameUniquenessInput,
 } from './routeNameUniqueness';
+import { queueDeletions } from './syncDeletions';
 
 /**
  * Připojení statistiky výstupů k tabulce `routes` pod aliasem `route_stats`.
@@ -399,7 +400,12 @@ export async function updateRoute(
 
 export async function deleteRoute(id: string): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM routes WHERE id = ?', [id]);
+  await db.withTransactionAsync(async () => {
+    // Výstupy smaže databáze kaskádou, do fronty proto musí dřív než cesta.
+    await queueDeletions(db, 'ascents', 'route_id = ?', [id]);
+    await queueDeletions(db, 'routes', 'id = ?', [id]);
+    await db.runAsync('DELETE FROM routes WHERE id = ?', [id]);
+  });
 }
 
 export async function setRoutePublishedState(input: {

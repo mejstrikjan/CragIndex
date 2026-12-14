@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { Icon } from './src/components/Icon';
 import { SyncAuthProvider, useSyncAuth } from './src/auth/SyncAuthContext';
+import { startAutoSync, stopAutoSync } from './src/services/autoSyncService';
 import { AppThemeProvider, useAppTheme } from './src/theme';
 import { ToastProvider, useToast } from './src/ui/toast';
 import { AreaModeProvider } from './src/context/AreaModeContext';
@@ -86,6 +87,7 @@ function AppShell() {
             */}
             <ModeratorProvider>
               <AreaModeProvider>
+              <AutoSyncBridge />
               <PushNotificationBridge />
               <SessionGuardBridge />
               <FeedbackQueueBridge />
@@ -275,6 +277,25 @@ function SessionGuardBridge() {
       responseSubscription.remove();
     };
   }, [toast]);
+
+  return null;
+}
+
+/**
+ * Synchronizace běží po celou dobu, kdy je uživatel přihlášený. Nic ji
+ * nezapíná ani nevypíná, jen přihlášení a odhlášení.
+ */
+function AutoSyncBridge() {
+  const { isAuthenticated } = useSyncAuth();
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return undefined;
+    }
+
+    startAutoSync();
+    return stopAutoSync;
+  }, [isAuthenticated]);
 
   return null;
 }

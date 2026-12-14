@@ -1,12 +1,10 @@
 import { getDatabase } from './database';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
-export type SyncMode = 'auto' | 'manual';
 export type LoginMethod = 'password' | 'google';
 
 const THEME_PREFERENCE_KEY = 'theme_preference';
 const PUSH_TOKEN_KEY = 'push_token';
-const SYNC_MODE_KEY = 'sync_mode';
 const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 const LOGIN_METHOD_KEY = 'login_method';
 const AREA_MODE_AREA_KEY = 'area_mode_area_id';
@@ -63,26 +61,6 @@ export async function saveStoredPushToken(token: string): Promise<void> {
 export async function clearStoredPushToken(): Promise<void> {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM app_preferences WHERE key = ?', [PUSH_TOKEN_KEY]);
-}
-
-export async function getSyncMode(): Promise<SyncMode> {
-  const db = await getDatabase();
-  const row = await db.getFirstAsync<{ value: string }>(
-    'SELECT value FROM app_preferences WHERE key = ?',
-    [SYNC_MODE_KEY]
-  );
-
-  return row?.value === 'manual' ? 'manual' : 'auto';
-}
-
-export async function saveSyncMode(mode: SyncMode): Promise<void> {
-  const db = await getDatabase();
-  await db.runAsync(
-    `INSERT INTO app_preferences (key, value)
-     VALUES (?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    [SYNC_MODE_KEY, mode]
-  );
 }
 
 /**

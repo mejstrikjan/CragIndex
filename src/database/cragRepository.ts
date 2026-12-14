@@ -1,5 +1,6 @@
 import { getDatabase } from './database';
 import { Crag } from '../types';
+import { queueDeletions, touchForSync } from './syncDeletions';
 
 function generateId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -42,7 +43,12 @@ export async function insertCrag(crag: { name: string; area_id?: string | null; 
 
 export async function deleteCrag(id: string): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM crags WHERE id = ?', [id]);
+  await db.withTransactionAsync(async () => {
+    await touchForSync(db, 'sectors', 'crag_id = ?', [id]);
+    await touchForSync(db, 'routes', 'crag_id = ?', [id]);
+    await queueDeletions(db, 'crags', 'id = ?', [id]);
+    await db.runAsync('DELETE FROM crags WHERE id = ?', [id]);
+  });
 }
 
 function mapRow(row: any): Crag {

@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSyncAuth } from '../../auth/SyncAuthContext';
-import { DEFAULT_SYNC_SERVER_URL, normalizeServerUrl } from '../../config/sync';
+import { SYNC_SERVER_URL } from '../../config/sync';
 import {
   changeSyncPassword,
   changeSyncUsername,
@@ -38,7 +38,6 @@ export function AccountSettingsScreen() {
   const [authenticated, setAuthenticated] = useState(false);
   const [verificationStatus, setVerificationStatus] = useState<'unverified' | 'verified'>('unverified');
   const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
-  const [serverUrl, setServerUrl] = useState(DEFAULT_SYNC_SERVER_URL);
   const [loggingOut, setLoggingOut] = useState(false);
   const [passwordSheetVisible, setPasswordSheetVisible] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -66,7 +65,6 @@ export function AccountSettingsScreen() {
       setAuthenticated(account.isAuthenticated);
       setVerificationStatus(account.profile?.verification_status === 'verified' ? 'verified' : 'unverified');
       setSessionExpiresAt(account.config.auth_expires_at);
-      setServerUrl(account.config.server_url || DEFAULT_SYNC_SERVER_URL);
       setLoginMethod(await getLoginMethod());
 
       // Server přihlášení odmítl a uložená session se smazala. Zbytek aplikace
@@ -166,8 +164,7 @@ export function AccountSettingsScreen() {
 
   const handleOpenDeleteAccountPage = useCallback(async () => {
     try {
-      const baseUrl = normalizeServerUrl(serverUrl || DEFAULT_SYNC_SERVER_URL);
-      await Linking.openURL(`${baseUrl}/delete-account`);
+      await Linking.openURL(`${SYNC_SERVER_URL}/delete-account`);
     } catch (error) {
       toast.show({
         title: 'Odkaz',
@@ -175,7 +172,7 @@ export function AccountSettingsScreen() {
         variant: 'error',
       });
     }
-  }, [serverUrl, toast]);
+  }, [toast]);
 
   return (
     <Screen onRefresh={handleRefresh} refreshing={refreshing}>

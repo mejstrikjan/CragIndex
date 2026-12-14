@@ -10,13 +10,11 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
 import { IS_GOOGLE_SIGN_IN_CONFIGURED } from '../config/googleAuth';
 import {
   loginSyncAccount,
   loginWithGoogleSyncAccount,
   registerSyncAccount,
-  saveSyncServerUrl,
 } from '../database/syncRepository';
 import { GoogleSignInCancelledError, signInWithGoogle } from '../services/googleAuth';
 import { useSyncAuth } from '../auth/SyncAuthContext';
@@ -25,7 +23,7 @@ import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/Chip';
 import { FormField, TextField } from '../components/Form';
 import { Icon } from '../components/Icon';
-import { hitSlop, radius, spacing, typography } from '../theme/tokens';
+import { radius, spacing, typography } from '../theme/tokens';
 import { useToast } from '../ui/toast';
 
 type AuthMode = 'login' | 'register';
@@ -40,8 +38,6 @@ export function AuthScreen() {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [serverUrl, setServerUrl] = useState(DEFAULT_SYNC_SERVER_URL);
-  const [showServerSettings, setShowServerSettings] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const busy = submitting || googleSubmitting;
@@ -62,19 +58,16 @@ export function AuthScreen() {
   const handleSubmit = useCallback(async () => {
     setSubmitting(true);
     try {
-      await saveSyncServerUrl(serverUrl);
       if (mode === 'register') {
         await registerSyncAccount({
           username,
           email,
           password,
-          serverUrl,
         });
       } else {
         await loginSyncAccount({
           email,
           password,
-          serverUrl,
         });
       }
 
@@ -88,14 +81,13 @@ export function AuthScreen() {
     } finally {
       setSubmitting(false);
     }
-  }, [email, mode, password, reloadAuthState, serverUrl, toast, username]);
+  }, [email, mode, password, reloadAuthState, toast, username]);
 
   const handleGoogleSignIn = useCallback(async () => {
     setGoogleSubmitting(true);
     try {
-      await saveSyncServerUrl(serverUrl);
       const idToken = await signInWithGoogle();
-      await loginWithGoogleSyncAccount({ idToken, serverUrl });
+      await loginWithGoogleSyncAccount({ idToken });
       await reloadAuthState();
     } catch (error) {
       // Zrušení dialogu není chyba, kterou by bylo potřeba uživateli hlásit.
@@ -111,7 +103,7 @@ export function AuthScreen() {
     } finally {
       setGoogleSubmitting(false);
     }
-  }, [reloadAuthState, serverUrl, toast]);
+  }, [reloadAuthState, toast]);
 
   return (
     // Přihlašovací obrazovka stojí mimo záložky, takže pod ní není nic, co by
@@ -189,30 +181,6 @@ export function AuthScreen() {
               autoCapitalize="none"
             />
           </FormField>
-
-          <TouchableOpacity
-            style={styles.advancedToggle}
-            onPress={() => setShowServerSettings((current) => !current)}
-            disabled={busy}
-            hitSlop={hitSlop}
-            accessibilityRole="button"
-          >
-            <Icon name="settings" size={14} color={colors.primary} />
-            <Text style={styles.advancedToggleText}>
-              {showServerSettings ? 'Skrýt serverové nastavení' : 'Použít vlastní sync server'}
-            </Text>
-          </TouchableOpacity>
-
-          {showServerSettings ? (
-            <FormField label="URL sync serveru">
-              <TextField
-                value={serverUrl}
-                onChangeText={setServerUrl}
-                placeholder={DEFAULT_SYNC_SERVER_URL}
-                autoCapitalize="none"
-              />
-            </FormField>
-          ) : null}
 
           <Button
             title={
@@ -317,18 +285,6 @@ function createStyles(colors: AppColors) {
       textAlign: 'center',
       lineHeight: 20,
       color: colors.textMuted,
-    },
-    advancedToggle: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      alignSelf: 'flex-start',
-      marginHorizontal: spacing.xs,
-    },
-    advancedToggleText: {
-      ...typography.caption,
-      fontWeight: '700',
-      color: colors.primary,
     },
     dividerRow: {
       flexDirection: 'row',

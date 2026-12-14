@@ -1,6 +1,7 @@
 import { getDatabase } from './database';
 import { Area } from '../types';
 import { buildRouteInAreaPredicate, ROUTE_ASCENT_STATS_JOIN } from './routeRepository';
+import { queueDeletions, touchForSync } from './syncDeletions';
 
 // Cesty se k oblasti připojují podmínkou „cesta patří do oblasti" vztaženou
 // k `areas.id` místo parametru - díky tomu vyjdou počty pro všechny oblasti
@@ -146,13 +147,24 @@ export async function updateArea(
 
 export async function deleteArea(id: string): Promise<void> {
   const db = await getDatabase();
+  const sectorsOfArea = `area_id = ? OR crag_id IN (SELECT id FROM crags WHERE area_id = ?)`;
   await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      `DELETE FROM sectors
-       WHERE area_id = ?
-          OR crag_id IN (SELECT id FROM crags WHERE area_id = ?)`,
-      [id, id]
+    // Cestám a session v oblasti databáze odkaz jen vynuluje; server se to
+    // musí dozvědět stejně jako samotné smazání.
+    await touchForSync(
+      db,
+      'routes',
+      `area_id = ?
+         OR crag_id IN (SELECT id FROM crags WHERE area_id = ?)
+         OR sector_id IN (SELECT id FROM sectors WHERE ${sectorsOfArea})`,
+      [id, id, id, id]
     );
+    await touchForSync(db, 'sessions', 'area_id = ?', [id]);
+    await queueDeletions(db, 'sectors', sectorsOfArea, [id, id]);
+    await queueDeletions(db, 'crags', 'area_id = ?', [id]);
+    await queueDeletions(db, 'areas', 'id = ?', [id]);
+
+    await db.runAsync(`DELETE FROM sectors WHERE ${sectorsOfArea}`, [id, id]);
     await db.runAsync('DELETE FROM crags WHERE area_id = ?', [id]);
     await db.runAsync('DELETE FROM areas WHERE id = ?', [id]);
   });

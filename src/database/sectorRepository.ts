@@ -5,6 +5,7 @@ import {
   ROUTE_IN_AREA_PREDICATE,
   routeInAreaParams,
 } from './routeRepository';
+import { queueDeletions, touchForSync } from './syncDeletions';
 
 const SECTOR_COLUMNS = `sectors.id, sectors.name, sectors.crag_id, sectors.area_id,
   sectors.latitude, sectors.longitude, sectors.created_at, sectors.updated_at, sectors.synced`;
@@ -199,7 +200,11 @@ export async function insertSector(sector: { name: string; crag_id?: string | nu
 
 export async function deleteSector(id: string): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM sectors WHERE id = ?', [id]);
+  await db.withTransactionAsync(async () => {
+    await touchForSync(db, 'routes', 'sector_id = ?', [id]);
+    await queueDeletions(db, 'sectors', 'id = ?', [id]);
+    await db.runAsync('DELETE FROM sectors WHERE id = ?', [id]);
+  });
 }
 
 function mapRow(row: any): Sector {

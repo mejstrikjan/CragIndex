@@ -3,7 +3,6 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Constants from 'expo-constants';
 import { refreshSyncSession } from '../database/syncRepository';
-import { getSyncMode, SyncMode } from '../database/preferencesRepository';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { useAppTheme, type ThemePreference } from '../theme';
 import { Screen, SectionLabel } from '../components/Screen';
@@ -31,17 +30,15 @@ export function SettingsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [username, setUsername] = useState('');
   const [authenticated, setAuthenticated] = useState(false);
-  const [syncMode, setSyncMode] = useState<SyncMode>('auto');
   const [releaseNotesVisible, setReleaseNotesVisible] = useState(false);
 
   // Novinky k aktuální verzi. Když pro ni žádné nejsou, řádek se nenabídne.
   const releaseNote = useMemo(() => getCurrentReleaseNote(), []);
 
   const loadOverview = useCallback(async () => {
-    const [account, mode] = await Promise.all([refreshSyncSession(), getSyncMode()]);
+    const account = await refreshSyncSession();
     setUsername(account.profile?.username ?? '');
     setAuthenticated(account.isAuthenticated);
-    setSyncMode(mode);
   }, []);
 
   useFocusEffect(
@@ -62,8 +59,7 @@ export function SettingsScreen() {
         />
         <ListRow
           icon="sync"
-          title="Synchronizace"
-          value={syncMode === 'auto' ? 'Automatická' : 'Manuální'}
+          title="Záloha a offline balíčky"
           onPress={() => navigation.navigate('SyncSettings')}
         />
       </ListGroup>
