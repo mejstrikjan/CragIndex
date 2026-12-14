@@ -315,6 +315,13 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
               }`}
             </SectionHint>
           )}
+          {/*
+            Fotky nahrává komunita a před zveřejněním je nikdo neprohlíží.
+            Kdo se na ně dívá, má vědět, že nejde o obsah provozovatele.
+          */}
+          <SectionHint>
+            Fotky nahrávají sami lezci. Provozovatel aplikace za jejich obsah neodpovídá.
+          </SectionHint>
         </>
       )}
 

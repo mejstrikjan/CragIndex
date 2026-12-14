@@ -4,7 +4,7 @@ CragIndex: lezecký deník
 KRÁTKÝ POPIS (70/80)
 Lezecký deník a otevřená databáze cest, která funguje i bez připojení.
 
-ÚPLNÝ POPIS (2399/4000)
+ÚPLNÝ POPIS (2502/4000)
 CragIndex je mobilní aplikace určená pro lezce, která spojuje osobní lezecký deník s otevřenou databází lezeckých cest. Aplikace je navržena tak, aby ji bylo možné používat i v místech bez signálu. Veškerá data se ukládají přímo do telefonu a se serverem se synchronizují ve chvíli, kdy je připojení opět dostupné.
 
 Deník výstupů
@@ -17,7 +17,7 @@ Oblasti, sektory a cesty
 Cesty jsou přehledně členěny do oblastí, skal a sektorů. Po vstupu do oblasti se aplikace přizpůsobí místu, kde se právě leze, a nabízí pouze to, co je pro danou oblast podstatné. Nejbližší oblasti lze vyhledat podle polohy a všechny oblasti jsou zároveň zobrazeny na mapě. Cesty je možné ukládat mezi oblíbené, do wishlistu nebo mezi projekty.
 
 Otevřená databáze cest
-Součástí aplikace je veřejný katalog oblastí a cest, do kterého může přispět každý uživatel. Návrhy nových cest, opravy stávajících záznamů i fotografie procházejí moderací, díky čemuž je zajištěna kvalita zveřejněných dat. Vybrané oblasti a cesty lze sledovat a aplikace upozorní na jejich změny. Katalog je dostupný také na webu, a to bez nutnosti přihlášení.
+Součástí aplikace je veřejný katalog oblastí a cest, do kterého může přispět každý uživatel. Návrhy nových cest, opravy stávajících záznamů i fotografie procházejí moderací, díky čemuž je zajištěna kvalita zveřejněných dat. Fotografie a obrázky v katalogu poskytuje komunita a provozovatel aplikace za jejich obsah neodpovídá. Vybrané oblasti a cesty lze sledovat a aplikace upozorní na jejich změny. Katalog je dostupný také na webu, a to bez nutnosti přihlášení.
 
 Offline balíčky
 Celou oblast včetně fotografií je možné stáhnout do telefonu předem. V terénu pak není potřeba žádné připojení.
