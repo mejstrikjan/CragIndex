@@ -25,6 +25,12 @@
     }
   },
   "submit": {
+    "beta": {
+      "extends": "production",
+      "android": {
+        "track": "beta"
+      }
+    },
     "production": {
       "android": {
         "serviceAccountKeyPath": "./credentials/google-play-service-account.json",
