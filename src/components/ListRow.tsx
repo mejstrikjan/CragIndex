@@ -1,11 +1,17 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
+import { Image } from 'expo-image';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { Icon, IconName } from './Icon';
 
 interface ListRowProps {
   icon?: IconName;
+  /**
+   * Náhledový obrázek místo ikony, např. fotka oblasti. Když chybí, zůstane
+   * ikona, takže řádky s náhledem i bez něj drží stejné zarovnání.
+   */
+  imageUri?: string | null;
   title: string;
   subtitle?: string;
   /** Číslo vpravo v pilulce, typicky počet nepřečtených. Nula se skryje. */
@@ -26,6 +32,7 @@ interface ListRowProps {
  */
 export function ListRow({
   icon,
+  imageUri,
   title,
   subtitle,
   badge,
@@ -41,7 +48,15 @@ export function ListRow({
 
   const content = (
     <>
-      {icon ? (
+      {imageUri ? (
+        <Image
+          source={{ uri: imageUri }}
+          style={styles.imageTile}
+          contentFit="cover"
+          transition={150}
+          accessibilityIgnoresInvertColors
+        />
+      ) : icon ? (
         <View style={[styles.iconTile, destructive && styles.iconTileDestructive]}>
           <Icon name={icon} size={20} color={tint} />
         </View>
@@ -193,6 +208,12 @@ function createStyles(colors: AppColors) {
       backgroundColor: colors.primarySoft,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    imageTile: {
+      width: 36,
+      height: 36,
+      borderRadius: radius.control,
+      backgroundColor: colors.primarySoft,
     },
     iconTileDestructive: {
       backgroundColor: colors.surfaceMuted,

@@ -254,6 +254,7 @@ export function AreasScreen() {
               <ListGroup>
                 <ListRow
                   icon="pin"
+                  imageUri={item.row.area.area.preview_uri}
                   title={item.row.area.area.name}
                   subtitle={buildAreaSubtitle(item.row)}
                   onPress={() => void handleOpenArea(item.row.area)}
