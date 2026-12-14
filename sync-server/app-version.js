@@ -11,7 +11,7 @@
  * vypne, takže se dá nasadit server i bez vynucování.
  */
 
-const DEFAULT_MIN_APP_VERSION = '3.1.0';
+const DEFAULT_MIN_APP_VERSION = '3.0.0';
 
 const MIN_APP_VERSION = normalizeVersionString(
   process.env.SYNC_MIN_APP_VERSION || DEFAULT_MIN_APP_VERSION
