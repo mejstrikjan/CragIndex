@@ -59,8 +59,13 @@
             aplikace: ukládají se, synchronizují a při zveřejnění do katalogu se stanou veřejnými.
           </li>
           <li>
-            <strong>Fotografie</strong>: fotky cest a oblastí, které sami vyberete z galerie. Ukládají se v zařízení, při zapnuté
-            synchronizaci i na serveru, a při zveřejnění cesty se stanou veřejnými.
+            <strong>Fotografie</strong>: fotky cest a oblastí, které sami vyberete z galerie nebo vyfotíte přímo v aplikaci.
+            Ukládají se v zařízení, při zapnuté synchronizaci i na serveru, a při zveřejnění cesty se stanou veřejnými.
+          </li>
+          <li>
+            <strong>Přátelé a společné session</strong>: váš osobní kód pro přidání mezi přátele, seznam přátel, seznam
+            zablokovaných uživatelů a údaj o tom, které session jste propojili s přáteli. Tato data vznikají jen tehdy, když
+            funkci použijete.
           </li>
           <li>
             <strong>Technická data</strong>: přihlašovací tokeny (pro udržení session), nastavení aplikace, a případně token pro push
@@ -83,6 +88,11 @@
             <strong>Fotografie</strong> – výběr fotek cest a oblastí z galerie.
           </li>
           <li>
+            <strong>Fotoaparát</strong> – vyfocení cesty nebo oblasti přímo v aplikaci a načtení QR kódu přítele. Obraz
+            z fotoaparátu se při čtení QR kódu neukládá ani neodesílá; na server jde jen přečtený kód. Oprávnění je
+            dobrovolné, fotku lze vybrat z galerie a kód přítele zadat ručně.
+          </li>
+          <li>
             <strong>Notifikace</strong> – upozornění na změny ve sledovaných oblastech a cestách a připomínka běžící session.
           </li>
         </ul>
@@ -92,6 +102,7 @@
           <li><strong>přihlášení a správa účtu</strong></li>
           <li><strong>synchronizace dat</strong> mezi zařízeními a serverem (pokud je zapnutá/používaná)</li>
           <li><strong>provoz veřejného katalogu</strong> (vyhledávání, stažení, hodnocení, komentáře, reporty)</li>
+          <li><strong>propojení s přáteli</strong> a zobrazení společných session, pokud tuto funkci použijete</li>
           <li><strong>bezpečnost</strong> a prevence zneužití (např. rate‑limit, ochrana API)</li>
         </ul>
 
@@ -100,6 +111,26 @@
           Aplikace je offline‑first a ukládá data lokálně v zařízení (SQLite). Pokud je použitý sync účet, data se podle zvoleného režimu
           synchronizují se serverem.
         </p>
+
+        <h2>Co vidí vaši přátelé</h2>
+        <p>
+          Přátelství vzniká jen tak, že někomu sami předáte svůj kód nebo QR kód. Uživatele nelze v aplikaci vyhledat ani
+          procházet. Kód můžete kdykoli vyměnit a přítele odebrat nebo zablokovat.
+        </p>
+        <ul>
+          <li>Přítel vidí vaše <strong>uživatelské jméno</strong>. Váš deník ani e‑mail nevidí.</li>
+          <li>
+            Pokud s přáteli <strong>sami propojíte konkrétní session</strong>, uvidí z ní ti účastníci, kteří jsou vašimi
+            přáteli: název session, datum, čas a oblast a u každého výstupu název cesty, obtížnost, styl a to, zda byl
+            úspěšný. Z toho lze poznat, kdy a kde jste lezli.
+          </li>
+          <li><strong>Poznámky</strong> k výstupům a session, ostatní session a zbytek deníku se nesdílí nikdy.</li>
+          <li>
+            Sdílení ukončíte odchodem ze společné session, odebráním přítele nebo jeho zablokováním. Cizí výstupy se
+            do vašeho zařízení neukládají, načítají se vždy ze serveru.
+          </li>
+          <li>Smazáním účtu zanikají i vaše přátelství, pozvánky a propojení session.</li>
+        </ul>
 
         <h2>Sdílení dat</h2>
         <p>

@@ -60,7 +60,10 @@ export type IconName =
   | 'share'
   | 'more'
   | 'back'
-  | 'calendar';
+  | 'calendar'
+  | 'camera'
+  | 'friends'
+  | 'qr';
 
 /** Významové jméno → glyf Font Awesome 6 Free Solid. */
 const GLYPHS: Record<IconName, string> = {
@@ -111,6 +114,9 @@ const GLYPHS: Record<IconName, string> = {
   more: 'ellipsis',
   back: 'chevron-left',
   calendar: 'calendar-days',
+  camera: 'camera',
+  friends: 'user-group',
+  qr: 'qrcode',
 };
 
 interface IconProps {

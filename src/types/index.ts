@@ -533,7 +533,10 @@ export type NotificationType =
   // Zprávy od správce: schránka, ne událost v aplikaci.
   | 'admin_message'
   | 'announcement'
-  | 'maintenance';
+  | 'maintenance'
+  // Přátelé: někdo si mě přidal kódem, někdo mě zve do společné session.
+  | 'friend_added'
+  | 'session_invite';
 
 export interface Notification {
   id: string;
@@ -566,6 +569,10 @@ export interface NotificationPayload {
   mentionedBy?: string;
   commentId?: string;
   submitterName?: string;
+  /** Jen u notifikací o přátelích. */
+  groupId?: string;
+  friendUserId?: string;
+  friendName?: string;
   reasonCode?: string;
   flagReason?: string;
   priority?: string;

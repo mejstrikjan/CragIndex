@@ -42,6 +42,29 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '3.2.0',
+    date: '2026-12-14',
+    title: 'Přátelé a společné session',
+    highlights: [
+      {
+        text: 'Přidejte si kamarády kódem nebo QR kódem. Najdete to v profilu pod položkou Přátelé.',
+        icon: 'star',
+      },
+      {
+        text: 'Propojte session a uvidíte, co kdo ten den vylezl. Každý má dál svůj deník, poznámky se nesdílí.',
+        icon: 'routes',
+      },
+      {
+        text: 'Fotku cesty nebo oblasti jde nově vyfotit rovnou z aplikace, nejen vybrat z galerie.',
+        icon: 'image',
+      },
+      {
+        text: 'Přátelé vidí jen session, kterou s nimi sami propojíte. Kohokoli jde odebrat, zablokovat nebo nahlásit.',
+        icon: 'eye',
+      },
+    ],
+  },
+  {
     version: '3.1.0',
     date: '2026-12-14',
     title: 'Nová ikona a spolehlivější oblasti',

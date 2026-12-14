@@ -13,7 +13,8 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
+import { pickPhotoAsset, PhotoSource } from '../services/photoSource';
+import { ListGroup, ListRow } from './ListRow';
 import { CatalogPhoto, CatalogPhotoTargetKind } from '../types';
 import {
   buildCatalogPhotoUri,
@@ -81,6 +82,7 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
   const [pending, setPending] = useState<PreparedPhoto | null>(null);
   const [caption, setCaption] = useState('');
   const [preparing, setPreparing] = useState(false);
+  const [sourceSheetVisible, setSourceSheetVisible] = useState(false);
   const [uploading, setUploading] = useState(false);
 
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -134,13 +136,8 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
     void load();
   }, [load]);
 
-  /**
-   * Jen galerie, ne foťák. Aplikace má v `app.json` u expo-image-picker
-   * `cameraPermission: false`, takže se CAMERA z manifestu vyhazuje a
-   * `launchCameraAsync` by spadl. Kdo chce i focení přímo z appky, musí
-   * nejdřív povolit to oprávnění a appku přebuildit.
-   */
-  const handleAddPress = useCallback(async () => {
+  /** Dlaždice „Přidat“ jen otevře volbu zdroje: vyfotit, nebo vzít z galerie. */
+  const handleAddPress = useCallback(() => {
     if (!authenticated) {
       toast.show({
         title: 'Přidávání fotek je zamčené',
@@ -150,21 +147,15 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
       });
       return;
     }
+    setSourceSheetVisible(true);
+  }, [authenticated, toast]);
 
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Oprávnění', 'Pro výběr fotek je potřeba přístup ke galerii.');
-      return;
-    }
+  const handlePickFrom = useCallback(async (source: PhotoSource) => {
+    setSourceSheetVisible(false);
 
     // `quality: 1` schválně — zmenšení a kompresi děláme sami a z plného
     // originálu vyjde lepší výsledek než z už jednou zkomprimované fotky.
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 1,
-    });
-
-    const asset = !result.canceled ? result.assets[0] : null;
+    const asset = await pickPhotoAsset(source, { quality: 1 });
     if (!asset) {
       return;
     }
@@ -186,7 +177,7 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
     } finally {
       setPreparing(false);
     }
-  }, [authenticated, toast]);
+  }, [toast]);
 
   const handleUpload = useCallback(async () => {
     if (!pending) {
@@ -271,7 +262,7 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
           >
             <TouchableOpacity
               style={styles.addTile}
-              onPress={() => void handleAddPress()}
+              onPress={handleAddPress}
               disabled={preparing}
               accessibilityRole="button"
               accessibilityLabel="Přidat fotku"
@@ -324,6 +315,28 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
           </SectionHint>
         </>
       )}
+
+      <BottomSheet
+        visible={sourceSheetVisible}
+        title="Přidat fotku"
+        onClose={() => setSourceSheetVisible(false)}
+      >
+        <ListGroup>
+          <ListRow
+            icon="camera"
+            title="Vyfotit"
+            subtitle="Otevře fotoaparát a fotku rovnou připraví k nahrání"
+            onPress={() => void handlePickFrom('camera')}
+            hideChevron
+          />
+          <ListRow
+            icon="image"
+            title="Vybrat z galerie"
+            onPress={() => void handlePickFrom('library')}
+            hideChevron
+          />
+        </ListGroup>
+      </BottomSheet>
 
       <BottomSheet
         visible={pending !== null}

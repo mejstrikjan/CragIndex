@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { LayoutAnimation, Platform, StyleSheet, Text, TouchableOpacity, UIManager, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../navigation/AppNavigator';
+import { ListGroup, ListRow } from '../components/ListRow';
 import {
   getActiveSessionSummary,
   getAllSessionSummaries,
@@ -39,6 +42,7 @@ interface SessionMonthSection {
 export function SessionHistoryScreen() {
   const { colors } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [refreshing, setRefreshing] = useState(false);
   const [featured, setFeatured] = useState<SessionAnalytics | null>(null);
   const [allSessions, setAllSessions] = useState<SessionSummary[]>([]);
@@ -109,6 +113,14 @@ export function SessionHistoryScreen() {
 
   return (
     <Screen onRefresh={handleRefresh} refreshing={refreshing}>
+      <ListGroup style={styles.friendsRow}>
+        <ListRow
+          icon="friends"
+          title="Lézt s přáteli"
+          subtitle="Propojte session a uvidíte výstupy ostatních"
+          onPress={() => navigation.navigate('Friends')}
+        />
+      </ListGroup>
       {featured ? (
         <>
           <SectionLabel>{featured.session.active ? 'Aktivní session' : 'Poslední session'}</SectionLabel>
@@ -239,6 +251,9 @@ function buildSessionMonthSections(sessions: SessionSummary[]): SessionMonthSect
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
+    friendsRow: {
+      marginBottom: spacing.sm,
+    },
     card: {
       backgroundColor: colors.surface,
       borderRadius: radius.card,

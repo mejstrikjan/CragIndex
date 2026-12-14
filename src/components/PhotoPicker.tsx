@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, Alert } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
+import type * as ImagePicker from 'expo-image-picker';
+import { pickPhotoAsset, PhotoSource } from '../services/photoSource';
 import { FormField } from './Form';
 import { ListGroup, ListRow } from './ListRow';
 
@@ -33,21 +34,15 @@ export function PhotoPicker({
   output = 'uri',
   label = 'Fotografie',
 }: Props) {
-  const pickFromGallery = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Oprávnění', 'Pro výběr fotek je potřeba přístup ke galerii.');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
+  const pick = async (source: PhotoSource) => {
+    const asset = await pickPhotoAsset(source, {
       quality: 0.8,
       allowsEditing: true,
       aspect: [4, 3],
       base64: output === 'dataUri',
     });
-    if (!result.canceled && result.assets[0]) {
-      onPhotoSelected(resolveSelectedPhoto(result.assets[0], output));
+    if (asset) {
+      onPhotoSelected(resolveSelectedPhoto(asset, output));
     }
   };
 
@@ -61,7 +56,8 @@ export function PhotoPicker({
         </ListGroup>
       ) : (
         <ListGroup>
-          <ListRow icon="image" title="Vybrat z galerie" onPress={pickFromGallery} hideChevron />
+          <ListRow icon="camera" title="Vyfotit" onPress={() => void pick('camera')} hideChevron />
+          <ListRow icon="image" title="Vybrat z galerie" onPress={() => void pick('library')} hideChevron />
         </ListGroup>
       )}
     </FormField>

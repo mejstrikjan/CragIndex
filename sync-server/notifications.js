@@ -19,6 +19,10 @@ const NOTIFICATION_TYPES = [
   'admin_message',
   'announcement',
   'maintenance',
+  // Přátelé. Bez přepínače v nastavení: přijdou jen od lidí, kterým uživatel
+  // sám dal svůj kód, a pozvánku by bez nich neměl jak zjistit.
+  'friend_added',
+  'session_invite',
 ];
 
 /**

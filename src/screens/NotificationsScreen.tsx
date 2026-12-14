@@ -169,6 +169,12 @@ export function NotificationsScreen() {
         // Audit kliknutí je doplňková informace; navigaci kvůli ní nebrzdíme.
       }
 
+      if (notification.type === 'friend_added' || notification.type === 'session_invite') {
+        // Pozvánka se přijímá na obrazovce Přátelé, kde je vidět i od koho je.
+        navigation.navigate('Friends');
+        return;
+      }
+
       if (notification.payload?.catalogRouteId) {
         // Notifikace nese katalogové ID, ne lokální. Dřív se posílalo jako
         // `routeId`, takže se v telefonu nic nenašlo a detail zůstal prázdný.

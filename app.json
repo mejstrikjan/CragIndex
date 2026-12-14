@@ -2,7 +2,7 @@
   "expo": {
     "name": "CragIndex",
     "slug": "cragindex",
-    "version": "3.1.0",
+    "version": "3.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -40,8 +40,16 @@
         "expo-image-picker",
         {
           "photosPermission": "Umožněte aplikaci CragIndex přístup k fotkám kvůli přidání fotografií cest a oblastí.",
-          "cameraPermission": false,
+          "cameraPermission": "Umožněte aplikaci CragIndex přístup k fotoaparátu kvůli focení cest a oblastí a načtení QR kódu přítele.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Umožněte aplikaci CragIndex přístup k fotoaparátu kvůli focení cest a oblastí a načtení QR kódu přítele.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       "expo-sharing",

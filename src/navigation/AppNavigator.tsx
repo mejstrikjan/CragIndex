@@ -47,6 +47,9 @@ import { ModerationReportsScreen } from '../screens/ModerationReportsScreen';
 import { ModerationFeedbackScreen } from '../screens/ModerationFeedbackScreen';
 import { ModerationPublishersScreen } from '../screens/ModerationPublishersScreen';
 import { ModerationBroadcastScreen } from '../screens/ModerationBroadcastScreen';
+import { FriendsScreen } from '../screens/FriendsScreen';
+import { ScanFriendCodeScreen } from '../screens/ScanFriendCodeScreen';
+import { LinkedSessionScreen } from '../screens/LinkedSessionScreen';
 import { InboxHeaderButton } from '../components/InboxHeaderButton';
 
 export type RootStackParamList = {
@@ -119,6 +122,9 @@ export type RootStackParamList = {
   Watchlist: undefined;
   Stats: undefined;
   SessionHistory: undefined;
+  Friends: undefined;
+  ScanFriendCode: undefined;
+  LinkedSession: { groupId: string };
   Publishing: undefined;
   Settings: undefined;
   AppearanceSettings: undefined;
@@ -390,6 +396,17 @@ export function AppNavigator() {
               name="SessionHistory"
               component={SessionHistoryScreen}
               options={{ title: 'Historie session' }}
+            />
+            <Stack.Screen name="Friends" component={FriendsScreen} options={{ title: 'Přátelé' }} />
+            <Stack.Screen
+              name="ScanFriendCode"
+              component={ScanFriendCodeScreen}
+              options={{ title: 'Načíst QR kód' }}
+            />
+            <Stack.Screen
+              name="LinkedSession"
+              component={LinkedSessionScreen}
+              options={{ title: 'Společná session' }}
             />
             <Stack.Screen
               name="Publishing"

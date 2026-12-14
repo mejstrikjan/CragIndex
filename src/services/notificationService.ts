@@ -569,6 +569,9 @@ export function getNotificationIcon(type: Notification['type']): IconName {
       return 'warning';
     case 'moderator_digest':
       return 'logbook';
+    case 'friend_added':
+    case 'session_invite':
+      return 'friends';
     default:
       return 'bell';
   }
@@ -591,6 +594,8 @@ export const NOTIFICATION_TYPE_LABELS: Record<Notification['type'], string> = {
   admin_message: 'Zprávy od správce',
   announcement: 'Oznámení',
   maintenance: 'Údržba',
+  friend_added: 'Noví přátelé',
+  session_invite: 'Pozvánky do session',
 };
 
 /** Den notifikace jako popisek sekce ("Dnes", "Včera", jinak datum). */

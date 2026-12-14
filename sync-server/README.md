@@ -654,6 +654,41 @@ curl -X POST "http://localhost:4000/catalog/areas/open-area-labak/photos" \
   -d '{"imageBase64":"<jpeg-base64>","thumbBase64":"<jpeg-base64>","width":1440,"height":1080,"caption":"Hlavni stena"}'
 ```
 
+## Friends and linked sessions
+
+The only place where one user reads another user's logbook data. Code lives in
+`friends.js`, schema in migration `028`.
+
+- Friendship is created only by a personal code (8 characters, shown in the app
+  as `ABCD-EFGH` or as a QR code with the text `cragindex:friend:<code>`). There
+  is no user search. Entering the code creates the friendship immediately; the
+  code owner gets a `friend_added` notification and can remove or block.
+- A friendship alone shares nothing. A user links one of their own sessions to
+  a group and invites friends; each invited friend joins with their own session.
+- `GET /linked-sessions/:groupId` returns other members' data only when the
+  caller has joined the group and is still a friend of that member. Members who
+  are not the caller's friends are reported only as `hiddenMemberCount`.
+- Shared fields: session name, date, times, area name; per ascent route name,
+  grade, style, success. Notes are never returned.
+- Nothing is copied: ascents are read from the owner's `sync_records` at request
+  time, so unfriending, blocking, leaving or deleting the account ends access.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/friends` | own code, friends, blocked users, pending session invites |
+| POST | `/friends` | add a friend by `{ code }` (rate limited per IP) |
+| POST | `/friends/code` | replace own code |
+| DELETE | `/friends/:userId` | remove a friend |
+| POST / DELETE | `/friends/:userId/block` | block / unblock |
+| POST | `/friends/:userId/report` | report a user, stored as feedback (`app_screen = friends-report`) |
+| GET | `/linked-sessions` | groups the caller has joined |
+| POST | `/linked-sessions` | `{ sessionId, friendUserIds }` creates a group or invites into the existing one |
+| POST | `/linked-sessions/:groupId/join` | accept an invite with `{ sessionId }` |
+| DELETE | `/linked-sessions/:groupId` | decline an invite or leave |
+| GET | `/linked-sessions/:groupId` | members and their shared ascents |
+
+All of them require the app bearer token.
+
 ## Admin web
 
 The local server now also serves a small admin web for managing:

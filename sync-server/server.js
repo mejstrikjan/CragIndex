@@ -71,6 +71,21 @@ const {
   updateFeedbackStatus,
 } = require('./feedback');
 const {
+  FRIEND_QR_PREFIX,
+  addFriendByCode,
+  blockUser,
+  getFriendsOverview,
+  getLinkedSessionDetail,
+  inviteFriendsToSession,
+  joinLinkedSession,
+  leaveLinkedSession,
+  listLinkedSessions,
+  regenerateFriendCode,
+  removeFriend,
+  reportUser,
+  unblockUser,
+} = require('./friends');
+const {
   listCatalogAreas,
   listUserWatchedAreaIds,
   watchCatalogArea,
@@ -224,6 +239,8 @@ const RATE_LIMIT_BUCKETS = {
   'POST:/auth/google': { limit: 15, windowMs: RATE_LIMIT_WINDOW_MS },
   'POST:/admin/api/auth/login': { limit: 20, windowMs: RATE_LIMIT_WINDOW_MS },
   'POST:/admin/api/auth/google': { limit: 20, windowMs: RATE_LIMIT_WINDOW_MS },
+  // Kód přítele má 31^8 kombinací; limit je tu proto, aby se nedal zkoušet hrubou silou.
+  'POST:/friends': { limit: 20, windowMs: RATE_LIMIT_WINDOW_MS },
 };
 const rateLimitState = new Map();
 
@@ -560,6 +577,113 @@ const server = http.createServer(async (request, response) => {
         items: await listCatalogAreas(),
       });
       return;
+    }
+
+    // ---- Přátelé a propojené session (viz friends.js) ----
+
+    if (request.method === 'GET' && requestUrl.pathname === '/friends') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, await getFriendsOverview(auth.user.userId));
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/friends') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request, { maxBytes: FRIENDS_MAX_BODY_BYTES });
+      const result = await addFriendByCode({ userId: auth.user.userId, code: body.code });
+      sendJson(response, result.created ? 201 : 200, result);
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/friends/code') {
+      const auth = requireUserAuth(userSession);
+      const code = await regenerateFriendCode(auth.user.userId);
+      sendJson(response, 200, { code, qrPayload: `${FRIEND_QR_PREFIX}${code}` });
+      return;
+    }
+
+    if (requestUrl.pathname.startsWith('/friends/')) {
+      const auth = requireUserAuth(userSession);
+      const segments = requestUrl.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+      const friendUserId = segments[1];
+      const action = segments[2] || '';
+
+      if (segments.length === 2 && request.method === 'DELETE') {
+        sendJson(response, 200, await removeFriend({ userId: auth.user.userId, friendUserId }));
+        return;
+      }
+
+      if (segments.length === 3 && action === 'block' && request.method === 'POST') {
+        sendJson(response, 200, await blockUser({ userId: auth.user.userId, blockedUserId: friendUserId }));
+        return;
+      }
+
+      if (segments.length === 3 && action === 'block' && request.method === 'DELETE') {
+        sendJson(response, 200, await unblockUser({ userId: auth.user.userId, blockedUserId: friendUserId }));
+        return;
+      }
+
+      if (segments.length === 3 && action === 'report' && request.method === 'POST') {
+        const body = await readJsonBody(request, { maxBytes: FRIENDS_MAX_BODY_BYTES });
+        sendJson(
+          response,
+          201,
+          await reportUser({
+            userId: auth.user.userId,
+            reportedUserId: friendUserId,
+            reason: body.reason,
+            appVersion: String(request.headers['x-app-version'] || ''),
+          })
+        );
+        return;
+      }
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/linked-sessions') {
+      const auth = requireUserAuth(userSession);
+      sendJson(response, 200, { items: await listLinkedSessions(auth.user.userId) });
+      return;
+    }
+
+    if (request.method === 'POST' && requestUrl.pathname === '/linked-sessions') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request, { maxBytes: FRIENDS_MAX_BODY_BYTES });
+      sendJson(
+        response,
+        201,
+        await inviteFriendsToSession({
+          userId: auth.user.userId,
+          sessionId: body.sessionId,
+          friendUserIds: body.friendUserIds,
+        })
+      );
+      return;
+    }
+
+    if (requestUrl.pathname.startsWith('/linked-sessions/')) {
+      const auth = requireUserAuth(userSession);
+      const segments = requestUrl.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+      const groupId = segments[1];
+
+      if (segments.length === 2 && request.method === 'GET') {
+        sendJson(response, 200, await getLinkedSessionDetail({ userId: auth.user.userId, groupId }));
+        return;
+      }
+
+      if (segments.length === 2 && request.method === 'DELETE') {
+        sendJson(response, 200, await leaveLinkedSession({ userId: auth.user.userId, groupId }));
+        return;
+      }
+
+      if (segments.length === 3 && segments[2] === 'join' && request.method === 'POST') {
+        const body = await readJsonBody(request, { maxBytes: FRIENDS_MAX_BODY_BYTES });
+        sendJson(
+          response,
+          200,
+          await joinLinkedSession({ userId: auth.user.userId, groupId, sessionId: body.sessionId })
+        );
+        return;
+      }
     }
 
     if (request.method === 'GET' && requestUrl.pathname === '/catalog/watch-areas') {
@@ -2122,6 +2246,9 @@ async function sendStaticFile(response, asset) {
  * varianty hlídá catalog-photos.js, tohle je jen strop na celé tělo.
  */
 const PHOTO_UPLOAD_MAX_BODY_BYTES = 1024 * 1024;
+
+/** Kód, pár ID nebo krátký důvod nahlášení. Nic většího sem nepatří. */
+const FRIENDS_MAX_BODY_BYTES = 16 * 1024;
 
 /** Text zpětné vazby je omezený na 4000 znaků, tohle je strop na celé tělo. */
 const FEEDBACK_MAX_BODY_BYTES = 32 * 1024;

@@ -10,6 +10,7 @@ import { getSessionCount, getActiveSessionSummary } from '../database/sessionRep
 import { useSyncAuth } from '../auth/SyncAuthContext';
 import { getSyncAccount, refreshSyncSession } from '../database/syncRepository';
 import { fetchMyPublisherReputation } from '../services/reputationService';
+import { fetchFriendsOverview } from '../services/friendsService';
 import type { PublisherReputation } from '../types';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { AppColors, useThemedStyles } from '../theme';
@@ -47,6 +48,7 @@ export function ProfileScreen() {
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [publishSummary, setPublishSummary] = useState({ published: 0, needsAttention: 0 });
   const [reputation, setReputation] = useState<PublisherReputation | null>(null);
+  const [sessionInviteCount, setSessionInviteCount] = useState(0);
 
   const loadProfileData = useCallback(async () => {
     const [routes, ascents, sessions, activeSession, account, unread] = await Promise.all([
@@ -84,8 +86,16 @@ export function ProfileScreen() {
       } catch {
         setReputation(null);
       }
+      // Počet čekajících pozvánek do společné session. Stejně jako reputace
+      // je to jen doplněk, bez signálu se prostě neukáže.
+      try {
+        setSessionInviteCount((await fetchFriendsOverview()).invites.length);
+      } catch {
+        setSessionInviteCount(0);
+      }
     } else {
       setReputation(null);
+      setSessionInviteCount(0);
     }
 
     setPublishSummary({
@@ -155,6 +165,13 @@ export function ProfileScreen() {
           title="Historie session"
           subtitle={activeSessionName ? `Aktivní: ${activeSessionName}` : `${sessionCount} dokončených session`}
           onPress={() => navigation.navigate('SessionHistory')}
+        />
+        <ListRow
+          icon="friends"
+          title="Přátelé"
+          subtitle="Přidání kódem nebo QR a společné session"
+          badge={sessionInviteCount}
+          onPress={() => navigation.navigate('Friends')}
         />
       </ListGroup>
 
