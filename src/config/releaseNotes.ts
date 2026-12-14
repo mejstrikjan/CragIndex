@@ -42,6 +42,29 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '3.1.0',
+    date: '2026-12-14',
+    title: 'Nová ikona a spolehlivější oblasti',
+    highlights: [
+      {
+        text: 'Aplikace má novou ikonu: mapový špendlík se skalní věží.',
+        icon: 'star',
+      },
+      {
+        text: 'Vstup do oblasti reaguje hned a po odchodu z ní už seznam oblastí nezůstává prázdný.',
+        icon: 'check',
+      },
+      {
+        text: 'Fotky cest a oblastí se načítají rychleji a ukládají se pro příště.',
+        icon: 'image',
+      },
+      {
+        text: 'Když aplikace spadne, pošle anonymní hlášení o chybě, ať ji jde opravit. Podrobnosti jsou v zásadách ochrany soukromí.',
+        icon: 'warning',
+      },
+    ],
+  },
+  {
     version: '3.0.0',
     date: '2026-12-02',
     title: 'Nový vzhled celé aplikace',

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image } from 'expo-image';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { Icon, IconName } from './Icon';

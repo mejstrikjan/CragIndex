@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>CragIndex – Cesta</title>
+  <rect width="1024" height="1024" fill="#2D3A3A"/>
+  <path d="M290 800 L430 310 L560 240 L640 400 L740 800 Z" fill="#3B7A57" stroke="#3B7A57" stroke-width="56" stroke-linejoin="round"/>
+  <path d="M470 800 L525 650 L468 520 L540 400 L554 300" fill="none" stroke="#FAF9F7" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 58"/>
+  <circle cx="557" cy="236" r="40" fill="#E07B39"/>
+</svg>

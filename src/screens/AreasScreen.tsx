@@ -8,7 +8,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
+import { useFocusOrMountEffect } from '../navigation/useFocusOrMountEffect';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ClimbingRoute } from '../types';
 import { getAreaOverviewList, type AreaOverviewEntry } from '../database/areaRepository';
@@ -119,7 +120,7 @@ export function AreasScreen() {
     }
   }, []);
 
-  useFocusEffect(
+  useFocusOrMountEffect(
     useCallback(() => {
       void loadAreas();
     }, [loadAreas])

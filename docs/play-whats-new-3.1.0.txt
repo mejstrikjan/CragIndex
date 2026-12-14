@@ -1,0 +1,6 @@
+Verze 3.1: nová ikona a opravy oblastí.
+
+• Nová ikona aplikace
+• Vstup do oblasti reaguje hned, seznam oblastí po odchodu už nezůstává prázdný
+• Rychlejší načítání fotek cest a oblastí
+• Anonymní hlášení pádů aplikace pro rychlejší opravy chyb

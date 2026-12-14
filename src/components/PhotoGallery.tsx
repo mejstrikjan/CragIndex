@@ -4,7 +4,6 @@ import {
   Alert,
   Dimensions,
   FlatList,
-  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -13,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { CatalogPhoto, CatalogPhotoTargetKind } from '../types';
 import {
@@ -297,7 +297,8 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
                 <Image
                   source={{ uri: resolvePhotoUri(photo.id, 'thumb') }}
                   style={styles.thumbImage}
-                  resizeMode="cover"
+                  contentFit="cover"
+                  transition={150}
                 />
               </TouchableOpacity>
             ))}
@@ -354,7 +355,7 @@ export function PhotoGallery({ targetKind, targetId, label = 'Fotky' }: Props) {
       >
         {pending ? (
           <>
-            <Image source={{ uri: pending.previewUri }} style={styles.sheetPreview} resizeMode="cover" />
+            <Image source={{ uri: pending.previewUri }} style={styles.sheetPreview} contentFit="cover" />
             <Text style={styles.sheetNote}>
               Fotku jsme zmenšili a zkomprimovali, aby v katalogu nezabírala místo. Z metadat
               zmizela i GPS poloha.
@@ -446,7 +447,8 @@ function PhotoViewer({
               <Image
                 source={{ uri: resolvePhotoUri(item.id, 'full') }}
                 style={styles.viewerImage}
-                resizeMode="contain"
+                contentFit="contain"
+                transition={150}
               />
             </View>
           )}

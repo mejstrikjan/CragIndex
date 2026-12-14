@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, RefreshControl, StyleSheet, Text, TextInput, View, FlatList } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusOrMountEffect } from '../navigation/useFocusOrMountEffect';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
@@ -46,7 +46,7 @@ export function ModerationSubmissionsScreen() {
     }
   }, [filter]);
 
-  useFocusEffect(
+  useFocusOrMountEffect(
     useCallback(() => {
       void load();
     }, [load])

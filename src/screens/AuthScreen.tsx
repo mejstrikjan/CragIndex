@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -9,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEFAULT_SYNC_SERVER_URL } from '../config/sync';
 import { IS_GOOGLE_SIGN_IN_CONFIGURED } from '../config/googleAuth';
@@ -254,7 +254,7 @@ export function AuthScreen() {
                 <Image
                   source={require('../../assets/google-signin-button.png')}
                   style={styles.googleButtonImage}
-                  resizeMode="contain"
+                  contentFit="contain"
                   accessibilityIgnoresInvertColors
                 />
               </TouchableOpacity>

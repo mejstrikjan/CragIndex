@@ -1,5 +1,6 @@
 import React from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image } from 'expo-image';
 import { Area, ROUTE_TYPE_OPTIONS } from '../types';
 import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { spacing } from '../theme/tokens';

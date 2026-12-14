@@ -66,6 +66,11 @@
             <strong>Technická data</strong>: přihlašovací tokeny (pro udržení session), nastavení aplikace, a případně token pro push
             notifikace včetně označení platformy (pokud jsou zapnuté).
           </li>
+          <li>
+            <strong>Diagnostická data o pádech</strong>: když aplikace na Androidu spadne nebo narazí na neočekávanou chybu,
+            odešle se hlášení s popisem chyby (výpis zásobníku), verzí aplikace, modelem zařízení, verzí systému, stavem paměti
+            a úložiště a náhodným identifikátorem instalace. Hlášení neobsahuje váš e‑mail, uživatelské jméno ani obsah deníku.
+          </li>
         </ul>
 
         <h2>Oprávnění aplikace</h2>
@@ -114,6 +119,10 @@
             tom zpřístupní IP adresa zařízení a zobrazovaný výřez mapy.
           </li>
           <li>
+            <strong>Google Firebase Crashlytics</strong> – příjem a vyhodnocení hlášení o pádech aplikace na Androidu.
+            Hlášení zpracovává Google a uchovává je 90 dní.
+          </li>
+          <li>
             <strong>Google Play</strong> – distribuce aplikace. Google zpracovává údaje o instalaci podle vlastních zásad.
           </li>
         </ul>
@@ -127,12 +136,16 @@
 
         <h2>SDK / analytika / crash reporting</h2>
         <p>
-          <strong>Nepoužíváme žádné analytické nástroje ani crash reporting</strong> (např. Firebase Analytics, Crashlytics,
-          Sentry) a nesledujeme chování uživatelů v aplikaci pro reklamní ani statistické účely.
+          <strong>Nepoužíváme žádné analytické nástroje</strong> (např. Firebase Analytics) a nesledujeme chování uživatelů
+          v aplikaci pro reklamní ani statistické účely.
         </p>
         <p>
-          Aplikace obsahuje knihovnu <strong>Google Firebase Cloud Messaging</strong>, a to výhradně kvůli doručování push
-          notifikací. Žádnou další součást Firebase nevyužíváme.
+          Aplikace na Androidu používá <strong>Google Firebase Crashlytics</strong> pro hlášení pádů a neočekávaných chyb.
+          Slouží jen k hledání a opravě chyb; hlášení nespojujeme s vaším účtem.
+        </p>
+        <p>
+          Dále aplikace obsahuje knihovnu <strong>Google Firebase Cloud Messaging</strong>, a to výhradně kvůli doručování
+          push notifikací. Žádnou další součást Firebase nevyužíváme.
         </p>
 
         <h2>Doba uchování</h2>
@@ -160,7 +173,7 @@
           Tyto zásady můžeme aktualizovat. Datum poslední aktualizace je uvedené níže.
         </p>
 
-        <p class="meta">Poslední aktualizace: 2026-11-21</p>
+        <p class="meta">Poslední aktualizace: 2026-12-14</p>
       </main>
     </div>
   </body>

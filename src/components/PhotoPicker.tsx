@@ -1,5 +1,6 @@
 import React from 'react';
-import { Image, StyleSheet, Alert } from 'react-native';
+import { StyleSheet, Alert } from 'react-native';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { FormField } from './Form';
 import { ListGroup, ListRow } from './ListRow';

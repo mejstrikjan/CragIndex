@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>CragIndex – Věž</title>
+  <rect width="1024" height="1024" fill="#2D5F43"/>
+  <circle cx="540" cy="470" r="250" fill="#E8F5ED"/>
+  <g fill="#2D3A3A">
+    <path d="M380 810 L430 420 Q445 250 520 250 Q590 250 600 400 L625 520 Q650 470 690 480 Q730 490 735 560 L770 810 Z"/>
+    <path d="M235 470 L185 590 H215 L165 700 H200 L145 810 H325 L270 700 H305 L255 590 H285 Z"/>
+    <path d="M0 800 Q512 770 1024 800 V1024 H0 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>CragIndex – Pin</title>
+  <defs><clipPath id="hole"><circle cx="512" cy="440" r="178"/></clipPath></defs>
+  <rect width="1024" height="1024" fill="#FAF9F7"/>
+  <g transform="translate(0 -27)">
+  <path d="M512 900 C512 900 250 640 250 440 A262 262 0 1 1 774 440 C774 640 512 900 512 900 Z" fill="#2D5F43"/>
+  <circle cx="512" cy="440" r="178" fill="#E8F5ED"/>
+  <path clip-path="url(#hole)" d="M400 640 L448 400 Q462 296 512 296 Q560 296 568 390 L582 452 Q602 426 626 434 Q650 442 654 484 L680 640 Z" fill="#2D5F43"/>
+  </g>
+</svg>

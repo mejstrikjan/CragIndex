@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
+import { useFocusOrMountEffect } from '../navigation/useFocusOrMountEffect';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen, SectionHint, SectionLabel } from '../components/Screen';
 import { ListGroup, ListRow } from '../components/ListRow';
@@ -67,7 +68,7 @@ export function AreaHubScreen() {
     setSectors(sectorOverview);
   }, [areaId]);
 
-  useFocusEffect(
+  useFocusOrMountEffect(
     useCallback(() => {
       void load();
       // Doba běhu session se přepočítá při každém příchodu na obrazovku.
@@ -94,6 +95,40 @@ export function AreaHubScreen() {
       Alert.alert('Chyba', `Session se nepodařilo spustit: ${error}`);
     }
   }, [areaName, startSessionHere, toast]);
+
+  /**
+   * Otevře detail oblasti s offline balíčkem.
+   *
+   * Přehled oblasti se načítá až po příchodu na obrazovku. Kdo klepl dřív,
+   * než doběhl, tomu se dřív nestalo nic - řádek klepnutí potichu zahodil.
+   * Teď si přehled v tom případě dočte sám.
+   */
+  const handleOpenOfflinePackage = useCallback(async () => {
+    if (!areaId) {
+      return;
+    }
+    try {
+      const entry = overview ?? (await getAreaOverview(areaId));
+      if (!entry) {
+        toast.show({ title: 'Oblast se nepodařilo načíst', variant: 'error' });
+        return;
+      }
+      // `watched` se v detailu dopočítá sám ze serveru, takže sem stačí
+      // výchozí hodnota - nemá smysl kvůli ní blokovat navigaci síťovým
+      // dotazem.
+      navigation.navigate('CatalogAreaDetail', {
+        area: {
+          id: entry.area.id,
+          name: entry.area.name,
+          type: entry.area.type,
+          routeCount: entry.routeCount,
+        },
+        watched: false,
+      });
+    } catch (error) {
+      Alert.alert('Chyba', `Oblast se nepodařilo načíst: ${error}`);
+    }
+  }, [areaId, navigation, overview, toast]);
 
   const handleMoveSession = useCallback(async () => {
     try {
@@ -205,23 +240,7 @@ export function AreaHubScreen() {
             icon="download"
             title="Offline balíček a fotky"
             subtitle="Předstáhne data a fotky pro místo bez signálu"
-            onPress={() => {
-              if (!overview) {
-                return;
-              }
-              // `watched` se v detailu dopočítá sám ze serveru, takže sem
-              // stačí výchozí hodnota - nemá smysl kvůli ní blokovat navigaci
-              // síťovým dotazem.
-              navigation.navigate('CatalogAreaDetail', {
-                area: {
-                  id: overview.area.id,
-                  name: overview.area.name,
-                  type: overview.area.type,
-                  routeCount: overview.routeCount,
-                },
-                watched: false,
-              });
-            }}
+            onPress={() => void handleOpenOfflinePackage()}
           />
           <ListRow
             icon="pencil"

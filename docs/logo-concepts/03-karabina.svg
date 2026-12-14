@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>CragIndex – Karabina</title>
+  <rect width="1024" height="1024" fill="#3B7A57"/>
+  <path d="M732 412 A200 200 0 0 0 532 212 H492 A200 200 0 0 0 292 412 V612 A200 200 0 0 0 492 812 H532 A200 200 0 0 0 732 612"
+        fill="none" stroke="#FAF9F7" stroke-width="88" stroke-linecap="round"/>
+  <path d="M732 612 L628 468" fill="none" stroke="#E07B39" stroke-width="52" stroke-linecap="round"/>
+</svg>

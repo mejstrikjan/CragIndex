@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>CragIndex – Index</title>
+  <rect width="1024" height="1024" fill="#E8F5ED"/>
+  <g transform="translate(-40 26)">
+  <rect x="610" y="232" width="140" height="76" rx="38" fill="#E07B39"/>
+  <g fill="#2D5F43">
+    <rect x="510" y="340" width="240" height="76" rx="38"/>
+    <rect x="420" y="448" width="330" height="76" rx="38"/>
+    <rect x="350" y="556" width="400" height="76" rx="38"/>
+    <rect x="274" y="664" width="476" height="76" rx="38"/>
+  </g>
+  </g>
+</svg>

@@ -1,0 +1,31 @@
+NÁZEV (24/30)
+CragIndex: lezecký deník
+
+KRÁTKÝ POPIS (70/80)
+Lezecký deník a otevřená databáze cest, která funguje i bez připojení.
+
+ÚPLNÝ POPIS (2399/4000)
+CragIndex je mobilní aplikace určená pro lezce, která spojuje osobní lezecký deník s otevřenou databází lezeckých cest. Aplikace je navržena tak, aby ji bylo možné používat i v místech bez signálu. Veškerá data se ukládají přímo do telefonu a se serverem se synchronizují ve chvíli, kdy je připojení opět dostupné.
+
+Deník výstupů
+Aplikace umožňuje zaznamenat výstup během několika okamžiků přímo pod skálou nebo na umělé stěně. U každého výstupu lze zvolit styl přelezu, tedy on-sight, flash, redpoint, pinkpoint, top rope nebo projekt, u boulderů také solo. Styl je předvyplněn podle toho, zda byla cesta lezena již dříve. K výstupu je možné doplnit poznámku a cestu ohodnotit.
+
+Lezecké session
+Výstupy z jednoho dne jsou řazeny pod společnou session, která poskytuje přehled o celém lezení. Session se spouští přímo v oblasti, ve které se lezec právě nachází. Pokud ji zapomene ukončit, aplikace na to upozorní a po delší nečinnosti ji ukončí sama.
+
+Oblasti, sektory a cesty
+Cesty jsou přehledně členěny do oblastí, skal a sektorů. Po vstupu do oblasti se aplikace přizpůsobí místu, kde se právě leze, a nabízí pouze to, co je pro danou oblast podstatné. Nejbližší oblasti lze vyhledat podle polohy a všechny oblasti jsou zároveň zobrazeny na mapě. Cesty je možné ukládat mezi oblíbené, do wishlistu nebo mezi projekty.
+
+Otevřená databáze cest
+Součástí aplikace je veřejný katalog oblastí a cest, do kterého může přispět každý uživatel. Návrhy nových cest, opravy stávajících záznamů i fotografie procházejí moderací, díky čemuž je zajištěna kvalita zveřejněných dat. Vybrané oblasti a cesty lze sledovat a aplikace upozorní na jejich změny. Katalog je dostupný také na webu, a to bez nutnosti přihlášení.
+
+Offline balíčky
+Celou oblast včetně fotografií je možné stáhnout do telefonu předem. V terénu pak není potřeba žádné připojení.
+
+Statistiky
+Aplikace poskytuje přehled o počtu výstupů, jejich úspěšnosti a rozdělení podle stylu. Dále zobrazuje sérii lezeckých dnů, aktivitu za poslední týdny a historii všech session.
+
+Účet a data
+Přihlásit se lze e-mailem nebo účtem Google. Data jsou uložena v telefonu a synchronizována s uživatelským účtem, takže po přihlášení lze deník používat i bez připojení. Aplikace neobsahuje reklamy a nesleduje chování uživatelů. Účet je možné kdykoli smazat včetně všech dat, a to v aplikaci i na webu.
+
+Připomínky a nahlášení chyb lze odeslat přímo z aplikace.

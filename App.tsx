@@ -33,6 +33,11 @@ import {
 import { resolveReleaseNotesOnStartup } from './src/services/releaseNotesService';
 import { ReleaseNotesSheet } from './src/components/ReleaseNotesSheet';
 import type { ReleaseNote } from './src/config/releaseNotes';
+import { AppErrorBoundary } from './src/components/AppErrorBoundary';
+import { initCrashReporting } from './src/services/crashReporting';
+
+// Hned při načtení modulu, ať se zachytí i pády během startu.
+initCrashReporting();
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -71,6 +76,7 @@ function AppShell() {
   return (
     <View style={[styles.appRoot, { backgroundColor: colors.background }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
+      <AppErrorBoundary>
       <AppVersionGate>
         <SyncAuthProvider>
           <ToastProvider>
@@ -90,6 +96,7 @@ function AppShell() {
           </ToastProvider>
         </SyncAuthProvider>
       </AppVersionGate>
+      </AppErrorBoundary>
     </View>
   );
 }

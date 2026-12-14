@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AppState } from 'react-native';
 import { getAreaById } from '../database/areaRepository';
 import {
@@ -69,6 +77,15 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [promptAnsweredAreaId, setPromptAnsweredAreaId] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
+  /**
+   * Pořadové číslo vstupu/odchodu z oblasti.
+   *
+   * `refresh()` čte uložený režim z databáze a trvá to. Když uživatel mezitím
+   * klepne na oblast, doběhlý `refresh` by ji přepsal tím, co přečetl před
+   * klepnutím, a vrátil ho zpátky na seznam. Podle čísla pozná, že je jeho
+   * výsledek zastaralý, a režim nechá být.
+   */
+  const modeEpoch = useRef(0);
 
   /**
    * Načte uložený režim i běžící session.
@@ -77,13 +94,18 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
    * mezitím smazat a režim bez jména oblasti by byl v liště k ničemu.
    */
   const refresh = useCallback(async () => {
+    const epoch = modeEpoch.current;
     const [storedAreaId, answeredAreaId, activeSession] = await Promise.all([
       getAreaModeAreaId(),
       getAreaSessionPromptAnswered(),
       getActiveSessionSummary(),
     ]);
 
+    // Session se vstupem do oblasti nemění, ta platí vždycky.
     setSession(activeSession);
+    if (epoch !== modeEpoch.current) {
+      return;
+    }
     setPromptAnsweredAreaId(answeredAreaId);
 
     if (!storedAreaId) {
@@ -93,6 +115,9 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
     }
 
     const area = await getAreaById(storedAreaId);
+    if (epoch !== modeEpoch.current) {
+      return;
+    }
     if (!area) {
       // Oblast zmizela (smazání, sync). Uklidíme po sobě, ať v režimu
       // neuvízne appka na oblasti, která neexistuje.
@@ -147,14 +172,29 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
     async (area: { id: string; name: string }) => {
       // Příchod do jiné oblasti je nový příchod, takže se nabídka session má
       // ukázat znovu - i když ji uživatel v předchozí oblasti odmítl.
-      await saveAreaModeAreaId(area.id);
-      if (promptAnsweredAreaId && promptAnsweredAreaId !== area.id) {
-        await clearAreaSessionPromptAnswered();
-        setPromptAnsweredAreaId(null);
-      }
+      const resetPrompt = Boolean(promptAnsweredAreaId && promptAnsweredAreaId !== area.id);
+
+      // Nejdřív obrazovka, až pak databáze. Zápis čeká ve frontě za vším, co
+      // nad SQLite zrovna běží (typicky synchronizace), a dokud se čekalo na
+      // něj, vypadalo klepnutí na oblast, jako by se nic nestalo.
+      modeEpoch.current += 1;
       setAreaId(area.id);
       setAreaName(area.name);
-      await refresh();
+      if (resetPrompt) {
+        setPromptAnsweredAreaId(null);
+      }
+
+      try {
+        await saveAreaModeAreaId(area.id);
+        if (resetPrompt) {
+          await clearAreaSessionPromptAnswered();
+        }
+        await refresh();
+      } catch (error) {
+        // Režim už platí v paměti, jen se nemusel uložit pro příští start.
+        // To není důvod uživatele z oblasti vyhodit.
+        console.warn('Režim oblasti se nepodařilo uložit', error);
+      }
     },
     [promptAnsweredAreaId, refresh]
   );
@@ -168,12 +208,18 @@ export function AreaModeProvider({ children }: { children: React.ReactNode }) {
    * zůstala běžet, aby o tom obrazovka mohla dát vědět.
    */
   const leaveArea = useCallback(async () => {
-    await clearAreaModeAreaId();
-    await clearAreaSessionPromptAnswered();
+    // Stejné pořadí jako u vstupu: obrazovka hned, databáze potom.
+    modeEpoch.current += 1;
     setAreaId(null);
     setAreaName(null);
     setPromptAnsweredAreaId(null);
-    await refresh();
+    try {
+      await clearAreaModeAreaId();
+      await clearAreaSessionPromptAnswered();
+      await refresh();
+    } catch (error) {
+      console.warn('Opuštění oblasti se nepodařilo uložit', error);
+    }
     return session !== null;
   }, [refresh, session]);
 
