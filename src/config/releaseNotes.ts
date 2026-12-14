@@ -62,6 +62,10 @@ export const RELEASE_NOTES: ReleaseNote[] = [
         text: 'Když aplikace spadne, pošle anonymní hlášení o chybě, ať ji jde opravit. Podrobnosti jsou v zásadách ochrany soukromí.',
         icon: 'warning',
       },
+      {
+        text: 'CragIndex je už veřejně na Google Play. Kdo je zapojený do testování, může z něj na stránce aplikace v obchodě odejít a dál dostávat běžná vydání.',
+        icon: 'bell',
+      },
     ],
   },
   {

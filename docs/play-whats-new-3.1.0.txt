@@ -4,3 +4,5 @@ Verze 3.1: nová ikona a opravy oblastí.
 • Vstup do oblasti reaguje hned, seznam oblastí po odchodu už nezůstává prázdný
 • Rychlejší načítání fotek cest a oblastí
 • Anonymní hlášení pádů aplikace pro rychlejší opravy chyb
+
+CragIndex je už veřejně na Google Play. Kdo je zapojený do testování, může z něj na stránce aplikace v obchodě odejít a dál dostávat běžná vydání. Děkujeme za pomoc!
