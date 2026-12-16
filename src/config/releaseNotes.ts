@@ -42,6 +42,40 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    // 3.2.1 se po aktualizaci nespustila: zůstala viset na úvodním kolečku,
+    // protože se v produkčním buildu neotevřela databáze. Novinky z 3.2 jsou
+    // proto zopakované i tady - většina lidí je ještě neviděla.
+    version: '3.2.3',
+    date: '2026-12-16',
+    title: 'Oprava spuštění, přátelé a společné session',
+    highlights: [
+      {
+        text: 'Opraveno spuštění aplikace. Předchozí verze po aktualizaci zůstala viset na načítání. O data jste nepřišli.',
+        icon: 'warning',
+      },
+      {
+        text: 'Přidejte si kamarády kódem nebo QR kódem. Najdete to v profilu pod položkou Přátelé.',
+        icon: 'star',
+      },
+      {
+        text: 'Propojte session a uvidíte, co kdo ten den vylezl. Každý má dál svůj deník, poznámky se nesdílí.',
+        icon: 'routes',
+      },
+      {
+        text: 'Fotku cesty nebo oblasti jde nově vyfotit rovnou z aplikace, nejen vybrat z galerie.',
+        icon: 'image',
+      },
+      {
+        text: 'Data se zálohují sama po celou dobu, kdy jste přihlášení. Dřív se záloha spustila až po otevření nastavení.',
+        icon: 'cloud',
+      },
+      {
+        text: 'Smazaná cesta, výstup nebo oblast se smaže i ze zálohy a po přeinstalování se už nevrátí.',
+        icon: 'check',
+      },
+    ],
+  },
+  {
     // 3.2.0 se do produkce nedostala, většina lidí přechází rovnou na 3.2.2.
     // Novinky z ní jsou proto zopakované i tady.
     version: '3.2.2',

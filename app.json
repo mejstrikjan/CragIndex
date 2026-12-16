@@ -2,7 +2,7 @@
   "expo": {
     "name": "CragIndex",
     "slug": "cragindex",
-    "version": "3.2.2",
+    "version": "3.2.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,7 +15,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 45,
+      "versionCode": 46,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#FAF9F7",
@@ -76,7 +76,6 @@
       "expo-font",
       "@react-native-firebase/app",
       "@react-native-firebase/crashlytics",
-      "./plugins/withR8Optimize",
       "./plugins/withOptionalCamera",
       "expo-image"
     ],

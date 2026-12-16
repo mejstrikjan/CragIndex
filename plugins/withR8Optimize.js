@@ -1,3 +1,8 @@
+// NEPOUŽÍVAT, dokud se neověří na produkčním buildu v telefonu.
+// Plugin byl zapnutý ve verzích 3.1.0 až 3.2.2 a z app.json je vyřazený:
+// produkční build 3.2.1 s ním neotevřel databázi (expo-sqlite spadlo na
+// NullPointerException při převodu OpenDatabaseOptions) a aplikace zůstala
+// viset na úvodním kolečku. V debug buildu se chyba neprojeví.
 const { withAppBuildGradle } = require('expo/config-plugins');
 
 // Šablona Expa používá proguard-android.txt, který obsahuje -dontoptimize.

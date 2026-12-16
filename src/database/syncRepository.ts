@@ -509,51 +509,22 @@ export async function applyPullChanges(changes: Partial<Record<SyncEntityName, S
   try {
     for (const entity of SYNC_ENTITY_ORDER) {
       const entityChanges = changes[entity] ?? [];
-      for (const change of entityChanges) {
-        try {
-          if (change.deleted_at) {
-            await db.runAsync(`DELETE FROM ${entity} WHERE id = ?`, [change.id]);
-            deleted += 1;
-            continue;
+      // Zápis po dávkách v transakci. Bez ní má každý příkaz vlastní commit
+      // se zápisem na disk, takže první synchronizace s tisíci záznamy trvala
+      // desítky vteřin a obrazovky po tu dobu čekaly na databázi. Dávky jsou
+      // krátké, aby se do transakce nepřimíchalo moc zápisů z obrazovek.
+      for (let offset = 0; offset < entityChanges.length; offset += PULL_APPLY_BATCH_SIZE) {
+        const batch = entityChanges.slice(offset, offset + PULL_APPLY_BATCH_SIZE);
+        await db.withTransactionAsync(async () => {
+          for (const change of batch) {
+            const result = await applyPullChange(db, entity, change, pendingDeletionKeys);
+            if (result === 'upserted') {
+              upserted += 1;
+            } else if (result === 'deleted') {
+              deleted += 1;
+            }
           }
-
-          if (!change.record) {
-            continue;
-          }
-
-          // Záznam, který je lokálně smazaný a smazání ještě neodešlo, se
-          // stažením nesmí vrátit.
-          if (pendingDeletionKeys.has(`${entity}:${change.id}`)) {
-            continue;
-          }
-
-          const previousRecord =
-            entity === 'routes' || entity === 'user_profile'
-              ? await db.getFirstAsync<any>(`SELECT * FROM ${entity} WHERE id = ?`, [change.id])
-              : null;
-
-          await upsertEntityRecord(db, entity, {
-            ...change.record,
-            synced: 1,
-          });
-
-          if (entity === 'routes') {
-            await maybeCreateRouteModerationNotification(db, previousRecord, {
-              ...change.record,
-              synced: true,
-            });
-          }
-          if (entity === 'user_profile') {
-            await maybeCreateVerificationNotification(db, previousRecord, {
-              ...change.record,
-              synced: true,
-            });
-          }
-          upserted += 1;
-        } catch (changeError) {
-          // Skip individual record errors, continue with next
-          console.warn(`Sync: skipping ${entity} ${change.id}:`, changeError);
-        }
+        });
       }
     }
   } finally {
@@ -561,6 +532,61 @@ export async function applyPullChanges(changes: Partial<Record<SyncEntityName, S
   }
 
   return { upserted, deleted };
+}
+
+const PULL_APPLY_BATCH_SIZE = 100;
+
+/** Zapíše jednu staženou změnu. Chyba jednoho záznamu nesmí shodit ostatní. */
+async function applyPullChange(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  entity: SyncEntityName,
+  change: SyncPullChange,
+  pendingDeletionKeys: Set<string>
+): Promise<'upserted' | 'deleted' | 'skipped'> {
+  try {
+    if (change.deleted_at) {
+      await db.runAsync(`DELETE FROM ${entity} WHERE id = ?`, [change.id]);
+      return 'deleted';
+    }
+
+    if (!change.record) {
+      return 'skipped';
+    }
+
+    // Záznam, který je lokálně smazaný a smazání ještě neodešlo, se
+    // stažením nesmí vrátit.
+    if (pendingDeletionKeys.has(`${entity}:${change.id}`)) {
+      return 'skipped';
+    }
+
+    const previousRecord =
+      entity === 'routes' || entity === 'user_profile'
+        ? await db.getFirstAsync<any>(`SELECT * FROM ${entity} WHERE id = ?`, [change.id])
+        : null;
+
+    await upsertEntityRecord(db, entity, {
+      ...change.record,
+      synced: 1,
+    });
+
+    if (entity === 'routes') {
+      await maybeCreateRouteModerationNotification(db, previousRecord, {
+        ...change.record,
+        synced: true,
+      });
+    }
+    if (entity === 'user_profile') {
+      await maybeCreateVerificationNotification(db, previousRecord, {
+        ...change.record,
+        synced: true,
+      });
+    }
+    return 'upserted';
+  } catch (changeError) {
+    // Skip individual record errors, continue with next
+    console.warn(`Sync: skipping ${entity} ${change.id}:`, changeError);
+    return 'skipped';
+  }
 }
 
 export async function updateSyncCursor(lastCursor: number, lastSyncedAt: string | null): Promise<void> {

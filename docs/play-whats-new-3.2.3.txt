@@ -1,0 +1,8 @@
+Verze 3.2.3: oprava spuštění aplikace.
+
+• Opraveno spuštění: předchozí verze po aktualizaci zůstala viset na načítání. O data jste nepřišli.
+• Přidání přátel kódem nebo QR kódem (Profil → Přátelé)
+• Společné session: propojte lezení s kamarády a uvidíte jejich výstupy
+• Fotku cesty nebo oblasti jde vyfotit rovnou z aplikace
+• Data se zálohují sama, i bez otevření nastavení
+• Smazané cesty a výstupy se po přeinstalování už nevrací
