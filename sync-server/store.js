@@ -9,6 +9,7 @@ const {
   withTransaction,
 } = require('./db');
 const { deleteUserAuthIdentity } = require('./user-auth');
+const { removeOwnEmptyCatalogArea } = require('./catalog-watchlist');
 
 class SyncRequestError extends Error {
   constructor(message, statusCode = 400) {
@@ -193,6 +194,12 @@ async function applySingleMutation({ client, userId, mutation, mutationIndex }) 
     `,
     [entityName, id, userId, recordJson, deletedAt, now, version, mutationId, clientMutationId]
   );
+
+  // Smazaná oblast, kterou uživatel sám zveřejnil a nic v ní není, nemá
+  // v katalogu dál viset.
+  if (operation === 'delete' && entityName === 'areas') {
+    await removeOwnEmptyCatalogArea(client, { userId, areaId: id });
+  }
 
   const response = {
     entity: entityName,

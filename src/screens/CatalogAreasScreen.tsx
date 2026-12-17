@@ -10,6 +10,7 @@ import { AppColors, useAppTheme, useThemedStyles } from '../theme';
 import { radius, spacing, typography } from '../theme/tokens';
 import { formatAreaCount, formatRouteCount } from '../utils/plural';
 import { describeRouteType } from '../utils/routeType';
+import { areaIconThumbUri } from '../utils/areaIcon';
 import { Screen, SectionHint, SectionLabel } from '../components/Screen';
 import { ListGroup, ListRow } from '../components/ListRow';
 import { Icon } from '../components/Icon';
@@ -106,6 +107,7 @@ export function CatalogAreasScreen() {
             <ListRow
               key={area.id}
               icon="eye"
+              imageUri={areaIconThumbUri(area.previewUri)}
               title={area.name}
               subtitle={`${describeRouteType(area.type)} · ${formatRouteCount(area.routeCount)}`}
               value="Sleduji"
@@ -135,6 +137,8 @@ export function CatalogAreasScreen() {
           {availableAreas.map((area) => (
             <ListRow
               key={area.id}
+              icon="pin"
+              imageUri={areaIconThumbUri(area.previewUri)}
               title={area.name}
               subtitle={`${describeRouteType(area.type)} · ${formatRouteCount(area.routeCount)}`}
               value={updatingAreaId === area.id ? 'Ukládám...' : '+ Sledovat'}

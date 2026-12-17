@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { query } = require('./db');
+const { query, withTransaction } = require('./db');
 const { createId } = require('./auth-crypto');
 
 /**
@@ -28,6 +28,8 @@ const MAX_PHOTOS_PER_TARGET = { area: 12, route: 8, submission: 8 };
 const MAX_PHOTOS_PER_USER_PER_TARGET = 4;
 /** Denní strop na uživatele, ať se nedá server zasypat. */
 const MAX_UPLOADS_PER_USER_PER_DAY = 40;
+/** Ikony oblastí mají vlastní strop, ať první hromadné nahrání nesní limit fotek. */
+const MAX_AREA_ICONS_PER_USER_PER_DAY = 100;
 
 const TARGET_COLUMNS = {
   area: { column: 'catalog_area_id', table: 'catalog_areas', label: 'Oblast' },
@@ -385,6 +387,127 @@ async function createCatalogPhoto({
 }
 
 /**
+ * Ikona oblasti. Veřejná od nahrání, i když oblast v katalogu ještě není -
+ * proto se neověřuje proti `catalog_areas` a nepočítá se do limitu fotek
+ * oblasti. Jeden uživatel má u jedné oblasti jednu ikonu; nová nahradí starou.
+ */
+async function createAreaIcon({ areaId, userId, imageBase64, thumbBase64, width, height, baseUrl }) {
+  const normalizedAreaId = normalizeId(areaId, 'Chybí ID oblasti.');
+  if (normalizedAreaId.length > 200) {
+    throw new CatalogPhotoError('ID oblasti je příliš dlouhé.', 400);
+  }
+  const normalizedUserId = normalizeUserId(userId);
+  const normalizedWidth = normalizeDimension(width, 'Šířka fotky');
+  const normalizedHeight = normalizeDimension(height, 'Výška fotky');
+  const imageBuffer = decodeJpeg(imageBase64, { label: 'Fotka', maxBytes: MAX_IMAGE_BYTES });
+  const thumbBuffer = decodeJpeg(thumbBase64, {
+    label: 'Náhled fotky',
+    maxBytes: MAX_THUMB_BYTES,
+  });
+  const checksum = crypto.createHash('sha256').update(imageBuffer).digest('hex');
+
+  // Tatáž fotka nahraná podruhé (opakovaný pokus po výpadku sítě) nesmí
+  // spotřebovat denní limit ani vyrobit nový řádek.
+  const existing = await query(
+    `
+      SELECT id, checksum
+      FROM catalog_photos
+      WHERE user_id = $1 AND icon_area_id = $2 AND deleted_at IS NULL
+      LIMIT 1
+    `,
+    [normalizedUserId, normalizedAreaId]
+  );
+  if (existing.rows[0]?.checksum === checksum) {
+    const url = buildPhotoFileUrl(baseUrl, existing.rows[0].id);
+    await fillCatalogAreaPreview(normalizedAreaId, url);
+    return { id: existing.rows[0].id, iconAreaId: normalizedAreaId, url };
+  }
+
+  const dailyResult = await query(
+    `
+      SELECT COUNT(*)::INTEGER AS count
+      FROM catalog_photos
+      WHERE user_id = $1
+        AND target_kind = 'area_icon'
+        AND created_at >= NOW() - INTERVAL '24 hours'
+    `,
+    [normalizedUserId]
+  );
+  if (Number(dailyResult.rows[0]?.count || 0) >= MAX_AREA_ICONS_PER_USER_PER_DAY) {
+    throw new CatalogPhotoError(
+      `Denní limit ${MAX_AREA_ICONS_PER_USER_PER_DAY} nahraných ikon je vyčerpaný. Zkuste to zítra.`,
+      429
+    );
+  }
+
+  const id = createId('catalog-photo');
+  await withTransaction(async (client) => {
+    await client.query(
+      `
+        UPDATE catalog_photos
+        SET deleted_at = NOW(), updated_at = NOW()
+        WHERE user_id = $1 AND icon_area_id = $2 AND deleted_at IS NULL
+      `,
+      [normalizedUserId, normalizedAreaId]
+    );
+    await client.query(
+      `
+        INSERT INTO catalog_photos (
+          id, target_kind, icon_area_id, user_id, caption, content_type,
+          width, height, byte_size, thumb_byte_size, image_data, thumb_data,
+          checksum, created_at, updated_at
+        )
+        VALUES ($1, 'area_icon', $2, $3, '', 'image/jpeg', $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
+      `,
+      [
+        id,
+        normalizedAreaId,
+        normalizedUserId,
+        normalizedWidth,
+        normalizedHeight,
+        imageBuffer.byteLength,
+        thumbBuffer.byteLength,
+        imageBuffer,
+        thumbBuffer,
+        checksum,
+      ]
+    );
+  });
+
+  const url = buildPhotoFileUrl(baseUrl, id);
+  await fillCatalogAreaPreview(normalizedAreaId, url, existing.rows[0]?.id ?? null);
+  return { id, iconAreaId: normalizedAreaId, url };
+}
+
+function buildPhotoFileUrl(baseUrl, photoId) {
+  const base = String(baseUrl || '').trim().replace(/\/+$/, '');
+  return `${base}/catalog/photos/${encodeURIComponent(photoId)}/file`;
+}
+
+/**
+ * Oblast, která už v katalogu je a ikonu nemá, dostane tuhle. Existující
+ * ikonu to nepřepíše: stejnou oblast může mít u sebe víc lidí a poslední
+ * nahraná by jinak přebila tu, kterou katalog už ukazuje.
+ */
+async function fillCatalogAreaPreview(areaId, url, replacedPhotoId = null) {
+  // Když katalog ukazoval právě tu ikonu, kterou uživatel teď nahradil,
+  // přepíše se taky - stará adresa po nahrazení přestává existovat.
+  await query(
+    `
+      UPDATE catalog_areas
+      SET preview_uri = $2
+      WHERE id = $1
+        AND (
+          preview_uri IS NULL
+          OR preview_uri = ''
+          OR ($3::TEXT IS NOT NULL AND preview_uri LIKE '%/catalog/photos/' || $3 || '/file')
+        )
+    `,
+    [areaId, url, replacedPhotoId]
+  );
+}
+
+/**
  * Bajty jedné varianty. Fotky jsou immutable, takže se dají cacheovat navždy
  * (URL se po nahrání nemění a obsah taky ne).
  */
@@ -599,6 +722,7 @@ async function attachSubmissionPhotosToRoute(client, submissionId, catalogRouteI
 module.exports = {
   CatalogPhotoError,
   attachSubmissionPhotosToRoute,
+  createAreaIcon,
   MAX_IMAGE_BYTES,
   MAX_PHOTOS_PER_TARGET,
   MAX_PHOTOS_PER_USER_PER_TARGET,

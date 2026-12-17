@@ -27,7 +27,12 @@ import { preparePhotoForUpload } from './imageCompression';
 import { appVersionHeaders } from '../config/appVersion';
 import { reportUnsupportedAppVersion } from './appVersionGate';
 import { getAllRoutes, getRouteById, setRoutePublishedState } from '../database/routeRepository';
-import { getAreaById } from '../database/areaRepository';
+import {
+  getAreaById,
+  getAreasWithLocalPreview,
+  replaceAreaPreviewUri,
+} from '../database/areaRepository';
+import { getPendingAreaPublishIds, unqueueAreaForPublish } from '../database/preferencesRepository';
 import { getCragById } from '../database/cragRepository';
 import { getSectorById } from '../database/sectorRepository';
 import {
@@ -254,7 +259,148 @@ class SyncRequestError extends Error {
   }
 }
 
+/** Oblasti, u kterých nahrání ikony v tomhle běhu aplikace selhalo. */
+const failedAreaIconUploads = new Set<string>();
+
+/**
+ * Nahraje na server ikony oblastí, které jsou zatím jen v telefonu, a v
+ * databázi je nahradí veřejnou adresou.
+ *
+ * Běží před odesláním změn, takže nová adresa odejde hned v téže
+ * synchronizaci. Nikdy nehází: ikona je ozdoba a synchronizace deníku na ní
+ * nesmí viset. Neúspěšná ikona se znovu zkusí až po dalším spuštění, ne při
+ * každém běhu - jinak by se tatáž fotka komprimovala každých pár minut.
+ */
+async function uploadPendingAreaIcons(): Promise<void> {
+  try {
+    const account = await getSyncAccount();
+    if (!account.isAuthenticated || !account.config.auth_token) {
+      return;
+    }
+    const serverUrl = normalizeServerUrl(account.config.server_url);
+    const pending = await getAreasWithLocalPreview();
+
+    for (const area of pending) {
+      if (failedAreaIconUploads.has(area.id)) {
+        continue;
+      }
+      try {
+        const photo = await preparePhotoForUpload(area.preview_uri);
+        const response = await fetchJson<{ item?: { url?: string } }>(
+          `${serverUrl}/catalog/area-icons/${encodeURIComponent(area.id)}`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${account.config.auth_token}`,
+            },
+            body: JSON.stringify({
+              imageBase64: photo.imageBase64,
+              thumbBase64: photo.thumbBase64,
+              width: photo.width,
+              height: photo.height,
+            }),
+          }
+        );
+        const url = response.item?.url;
+        if (!url || !/^https?:\/\//i.test(url)) {
+          throw new Error('Server nevrátil adresu ikony.');
+        }
+        await replaceAreaPreviewUri(area.id, area.preview_uri, url);
+      } catch (error) {
+        failedAreaIconUploads.add(area.id);
+        console.warn(
+          `[area-icon] nahrání ikony oblasti ${area.id} selhalo:`,
+          error instanceof Error ? error.message : 'neznámá chyba'
+        );
+      }
+    }
+  } catch (error) {
+    console.warn(
+      '[area-icon] kontrola ikon selhala:',
+      error instanceof Error ? error.message : 'neznámá chyba'
+    );
+  }
+}
+
+/** Oblasti, jejichž zveřejnění v tomhle běhu aplikace selhalo jinak než sítí. */
+const failedAreaPublishes = new Set<string>();
+
+/**
+ * Zveřejní do katalogu oblasti založené v telefonu, i když v nich zatím není
+ * žádná cesta.
+ *
+ * Běží až po nahrání ikon, takže oblast odchází rovnou s veřejnou adresou
+ * obrázku. Když se ikona nahrát nepovedla, oblast se zveřejní bez ní a server
+ * ji doplní sám, jakmile ikona dorazí. Nikdy nehází, ze stejného důvodu jako
+ * nahrávání ikon.
+ */
+async function publishPendingAreas(): Promise<void> {
+  try {
+    const pendingIds = await getPendingAreaPublishIds();
+    if (pendingIds.length === 0) {
+      return;
+    }
+    const account = await getSyncAccount();
+    if (!account.isAuthenticated || !account.config.auth_token) {
+      return;
+    }
+    const serverUrl = normalizeServerUrl(account.config.server_url);
+
+    for (const areaId of pendingIds) {
+      if (failedAreaPublishes.has(areaId)) {
+        continue;
+      }
+      const area = await getAreaById(areaId);
+      if (!area) {
+        await unqueueAreaForPublish(areaId);
+        continue;
+      }
+      try {
+        await fetchJson(`${serverUrl}/catalog/areas`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${account.config.auth_token}`,
+          },
+          body: JSON.stringify({
+            area: {
+              id: area.id,
+              name: area.name,
+              type: area.type,
+              preview_uri: keepRemoteUri(area.preview_uri),
+              latitude: area.latitude,
+              longitude: area.longitude,
+            },
+          }),
+        });
+        await unqueueAreaForPublish(areaId);
+      } catch (error) {
+        // Odpověď serveru (limit, odmítnutá data) se do příštího spuštění
+        // nezmění, výpadek sítě ano - ten se zkusí při další synchronizaci.
+        if (error instanceof SyncRequestError) {
+          failedAreaPublishes.add(areaId);
+          if (error.statusCode === 400) {
+            await unqueueAreaForPublish(areaId);
+          }
+        }
+        console.warn(
+          `[area-publish] zveřejnění oblasti ${areaId} selhalo:`,
+          error instanceof Error ? error.message : 'neznámá chyba'
+        );
+      }
+    }
+  } catch (error) {
+    console.warn(
+      '[area-publish] kontrola oblastí ke zveřejnění selhala:',
+      error instanceof Error ? error.message : 'neznámá chyba'
+    );
+  }
+}
+
 export async function syncNow(): Promise<SyncRunSummary> {
+  await uploadPendingAreaIcons();
+  await publishPendingAreas();
   const payload = await buildPendingSyncPayload();
   const account = await getSyncAccount();
   if (!account.profile || !account.isAuthenticated || !account.config.auth_token) {

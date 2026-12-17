@@ -1,0 +1,5 @@
+Verze 3.2.5: nové oblasti jsou hned v katalogu.
+
+• Založená oblast se zveřejní hned, i když v ní zatím není žádná cesta
+• Spolu s oblastí se zveřejní i její obrázek
+• Obrázek oblasti se zálohuje a po přeinstalování nezmizí

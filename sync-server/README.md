@@ -21,6 +21,8 @@ Current scope:
 - `POST /catalog/areas/:areaId/photos`
 - `GET /catalog/routes/:routeId/photos`
 - `POST /catalog/routes/:routeId/photos`
+- `POST /catalog/areas` (zveřejní oblast samotnou, i bez cest; tělo `{ area: { id, name, type, preview_uri, latitude, longitude } }`, vrací `publication.mode`: `created`, `updated` nebo `duplicate`)
+- `POST /catalog/area-icons/:areaId` (ikona oblasti; veřejná od nahrání, jedna na uživatele a oblast, vrací `url`)
 - `GET /catalog/photos/:photoId/file?variant=thumb|full`
 - `DELETE /catalog/photos/:photoId`
 - `POST /admin/api/auth/login`
@@ -154,7 +156,7 @@ Optional env vars:
 - `SYNC_POSTGRES_DB` default: `climbapp_sync`
 - `SYNC_POSTGRES_USER` default: `climbapp`
 - `SYNC_POSTGRES_PASSWORD` default: `climbapp`
-- `SYNC_MIN_APP_VERSION` default: `3.0.0` (`0.0.0` turns the check off)
+- `SYNC_MIN_APP_VERSION` default: `3.2.4` (`0.0.0` turns the check off)
 - `SYNC_APP_UPDATE_URL` default: `https://play.google.com/store/apps/details?id=app.cragindex.mobile`
 - `SYNC_ADMIN_EMAIL` default: `admin@local`
 - `SYNC_ADMIN_PASSWORD` default: `admin1234`
@@ -581,7 +583,7 @@ server rejects anything older than the minimum with **426 Upgrade Required**,
 so an outdated client cannot talk to a newer contract (sync, catalog, photos).
 
 ```bash
-SYNC_MIN_APP_VERSION=3.0.0   # default; 0.0.0 turns the check off
+SYNC_MIN_APP_VERSION=3.2.4   # default; 0.0.0 turns the check off
 SYNC_LATEST_APP_VERSION=2.6.0  # ohlasi novou verzi ve schrance i bez vynuceni
 
 # Where the client sends the user to update. Defaults to Play, so a Railway

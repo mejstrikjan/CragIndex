@@ -383,6 +383,8 @@ export interface PublicCatalogAreaSummary {
   id: string;
   name: string;
   type: RouteType;
+  /** Veřejná adresa ikony oblasti. Starší server ji neposílá. */
+  previewUri?: string | null;
   routeCount: number;
 }
 

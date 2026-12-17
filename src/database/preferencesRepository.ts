@@ -10,6 +10,7 @@ const LOGIN_METHOD_KEY = 'login_method';
 const AREA_MODE_AREA_KEY = 'area_mode_area_id';
 const AREA_SESSION_PROMPT_KEY = 'area_mode_session_prompt_answered';
 const ADMIN_MODE_KEY = 'admin_mode_enabled';
+const PENDING_AREA_PUBLISH_KEY = 'pending_area_publish_ids';
 
 export async function getThemePreference(): Promise<ThemePreference> {
   const db = await getDatabase();
@@ -214,4 +215,58 @@ export async function saveAdminModeEnabled(enabled: boolean): Promise<void> {
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     [ADMIN_MODE_KEY, enabled ? 'true' : 'false']
   );
+}
+
+/**
+ * Oblasti, které čekají na zveřejnění do katalogu.
+ *
+ * Oblast se zveřejňuje hned po založení, jenže v tu chvíli nemusí být síť.
+ * ID se proto odloží sem a odešle ho až synchronizace. Seznam je krátký
+ * (oblasti se nezakládají po desítkách), takže stačí jeden řádek s JSONem.
+ */
+export async function getPendingAreaPublishIds(): Promise<string[]> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM app_preferences WHERE key = ?',
+    [PENDING_AREA_PUBLISH_KEY]
+  );
+  if (!row?.value) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(row.value);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+async function savePendingAreaPublishIds(ids: string[]): Promise<void> {
+  const db = await getDatabase();
+  if (ids.length === 0) {
+    await db.runAsync('DELETE FROM app_preferences WHERE key = ?', [PENDING_AREA_PUBLISH_KEY]);
+    return;
+  }
+  await db.runAsync(
+    `INSERT INTO app_preferences (key, value)
+     VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [PENDING_AREA_PUBLISH_KEY, JSON.stringify(ids)]
+  );
+}
+
+export async function queueAreaForPublish(areaId: string): Promise<void> {
+  const ids = await getPendingAreaPublishIds();
+  if (!ids.includes(areaId)) {
+    await savePendingAreaPublishIds([...ids, areaId]);
+  }
+}
+
+export async function unqueueAreaForPublish(areaId: string): Promise<void> {
+  const ids = await getPendingAreaPublishIds();
+  if (ids.includes(areaId)) {
+    await savePendingAreaPublishIds(ids.filter((id) => id !== areaId));
+  }
 }

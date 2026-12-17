@@ -384,7 +384,8 @@ async function upsertCatalogEntry(client, input, existingItem = null, requestedE
         name = EXCLUDED.name,
         type = EXCLUDED.type,
         favorite = EXCLUDED.favorite,
-        preview_uri = EXCLUDED.preview_uri,
+        -- Zveřejnění bez ikony nesmí smazat ikonu, kterou oblast už má.
+        preview_uri = COALESCE(EXCLUDED.preview_uri, catalog_areas.preview_uri),
         latitude = EXCLUDED.latitude,
         longitude = EXCLUDED.longitude,
         updated_at = EXCLUDED.updated_at,
@@ -928,6 +929,8 @@ async function cleanupCatalogOrphans(client, { areaIds = [], cragIds = [], secto
       `
         DELETE FROM catalog_areas
         WHERE id = $1
+          -- Oblast zveřejněná samostatně není sirotek, i když je prázdná.
+          AND created_by_user_id IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM catalog_routes WHERE area_id = $1
           )

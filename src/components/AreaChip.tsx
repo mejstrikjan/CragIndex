@@ -1,3 +1,4 @@
+import { areaIconThumbUri } from '../utils/areaIcon';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
@@ -25,7 +26,7 @@ export function AreaChip({ area, routeCount, onPress, onToggleFavorite }: Props)
       <TouchableOpacity onPress={onPress} activeOpacity={0.85}>
         <View style={styles.previewWrap}>
           {area.preview_uri ? (
-            <Image source={{ uri: area.preview_uri }} style={styles.preview} />
+            <Image source={{ uri: areaIconThumbUri(area.preview_uri) ?? undefined }} style={styles.preview} />
           ) : (
             <View style={[styles.preview, styles.previewFallback]}>
               <Icon name={typeOption?.icon ?? 'boulder'} size={26} color={colors.primary} />

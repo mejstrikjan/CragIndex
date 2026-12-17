@@ -1,3 +1,4 @@
+import { areaIconThumbUri } from '../utils/areaIcon';
 import React, { useState, useCallback, useMemo } from 'react';
 import {
   Alert,
@@ -142,7 +143,7 @@ export function MapScreen() {
         longitude: area.longitude!,
         subtitle: formatRouteCount(routesByAreaId.get(area.id) ?? 0),
         actionLabel: 'Otevřít detail oblasti',
-        previewUri: area.preview_uri,
+        previewUri: areaIconThumbUri(area.preview_uri),
         iconName: ROUTE_TYPE_OPTIONS.find((option) => option.value === area.type)?.icon ?? 'boulder',
       })),
     [areasWithLocation, routesByAreaId]

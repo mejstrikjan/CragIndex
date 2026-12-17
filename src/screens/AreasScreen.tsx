@@ -1,3 +1,4 @@
+import { areaIconThumbUri } from '../utils/areaIcon';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   RefreshControl,
@@ -254,7 +255,7 @@ export function AreasScreen() {
               <ListGroup>
                 <ListRow
                   icon="pin"
-                  imageUri={item.row.area.area.preview_uri}
+                  imageUri={areaIconThumbUri(item.row.area.area.preview_uri)}
                   title={item.row.area.area.name}
                   subtitle={buildAreaSubtitle(item.row)}
                   onPress={() => void handleOpenArea(item.row.area)}

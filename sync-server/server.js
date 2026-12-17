@@ -52,6 +52,7 @@ const {
   listCatalogRouteComments,
 } = require('./catalog-comments');
 const {
+  createAreaIcon,
   createCatalogPhoto,
   deleteCatalogPhoto,
   getCatalogAreaPhotoManifest,
@@ -87,6 +88,7 @@ const {
 } = require('./friends');
 const {
   listCatalogAreas,
+  publishCatalogArea,
   listUserWatchedAreaIds,
   watchCatalogArea,
   unwatchCatalogArea,
@@ -579,6 +581,19 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    // Zveřejnění oblasti samotné, hned po založení v aplikaci.
+    if (request.method === 'POST' && requestUrl.pathname === '/catalog/areas') {
+      const auth = requireUserAuth(userSession);
+      const body = await readJsonBody(request);
+      sendJson(response, 200, {
+        publication: await publishCatalogArea({
+          userId: auth.user.userId,
+          area: body.area,
+        }),
+      });
+      return;
+    }
+
     // ---- Přátelé a propojené session (viz friends.js) ----
 
     if (request.method === 'GET' && requestUrl.pathname === '/friends') {
@@ -890,6 +905,26 @@ const server = http.createServer(async (request, response) => {
           width: body.width,
           height: body.height,
           caption: body.caption,
+        }),
+      });
+      return;
+    }
+
+    // Ikona oblasti. Veřejná od nahrání; stahuje se stejnou adresou jako
+    // ostatní fotky (/catalog/photos/<id>/file).
+    if (request.method === 'POST' && requestUrl.pathname.startsWith('/catalog/area-icons/')) {
+      const auth = requireUserAuth(userSession);
+      const areaId = decodeURIComponent(requestUrl.pathname.replace('/catalog/area-icons/', ''));
+      const body = await readJsonBody(request, { maxBytes: PHOTO_UPLOAD_MAX_BODY_BYTES });
+      sendJson(response, 201, {
+        item: await createAreaIcon({
+          areaId,
+          userId: auth.user.userId,
+          imageBase64: body.imageBase64,
+          thumbBase64: body.thumbBase64,
+          width: body.width,
+          height: body.height,
+          baseUrl: resolvePublicBaseUrl(request),
         }),
       });
       return;
@@ -2252,6 +2287,21 @@ const FRIENDS_MAX_BODY_BYTES = 16 * 1024;
 
 /** Text zpětné vazby je omezený na 4000 znaků, tohle je strop na celé tělo. */
 const FEEDBACK_MAX_BODY_BYTES = 32 * 1024;
+
+/**
+ * Veřejná adresa serveru pro odkazy, které se ukládají do dat (ikony oblastí).
+ * Přednost má SYNC_PUBLIC_URL; jinak se vezme adresa, na kterou klient volal.
+ */
+function resolvePublicBaseUrl(request) {
+  const configured = String(process.env.SYNC_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  if (configured) {
+    return configured;
+  }
+  const forwardedProto = String(request.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const host = String(request.headers['x-forwarded-host'] || request.headers.host || '').split(',')[0].trim();
+  const isLocal = /^(localhost|127\.|10\.|192\.168\.)/.test(host);
+  return `${forwardedProto || (isLocal ? 'http' : 'https')}://${host}`;
+}
 
 /** Odpověď s binárním obsahem, včetně ETag / 304. */
 function sendBinary(request, response, file) {

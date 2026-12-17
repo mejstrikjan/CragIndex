@@ -42,6 +42,63 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '3.2.5',
+    date: '2026-12-17',
+    title: 'Nové oblasti jsou hned v katalogu',
+    highlights: [
+      {
+        text: 'Založená oblast se zveřejní v katalogu hned, i když v ní zatím není žádná cesta. Ostatní ji tak můžou začít sledovat a přidávat do ní cesty.',
+        icon: 'eye',
+      },
+      {
+        text: 'Spolu s oblastí se zveřejní i její obrázek a je vidět v seznamu oblastí katalogu.',
+        icon: 'image',
+      },
+      {
+        text: 'Obrázek oblasti se zálohuje, takže po přeinstalování nebo na druhém telefonu nezmizí.',
+        icon: 'cloud',
+      },
+    ],
+  },
+  {
+    // Stejný obsah jako 3.2.3, jen sestavený znovu se zapnutou optimalizací
+    // R8 (viz plugins/withR8Optimize.js). Novinky se opakují, protože panel
+    // se páruje podle verze a 3.2.3 byla jen krátce v betě.
+    version: '3.2.4',
+    date: '2026-12-16',
+    title: 'Oprava spuštění, přátelé a společné session',
+    highlights: [
+      {
+        text: 'Opraveno spuštění aplikace. Verze 3.2.1 po aktualizaci zůstala viset na načítání. O data jste nepřišli.',
+        icon: 'warning',
+      },
+      {
+        text: 'Aplikace je menší a rychleji startuje.',
+        icon: 'bolt',
+      },
+      {
+        text: 'Přidejte si kamarády kódem nebo QR kódem. Najdete to v profilu pod položkou Přátelé.',
+        icon: 'star',
+      },
+      {
+        text: 'Propojte session a uvidíte, co kdo ten den vylezl. Každý má dál svůj deník, poznámky se nesdílí.',
+        icon: 'routes',
+      },
+      {
+        text: 'Fotku cesty nebo oblasti jde nově vyfotit rovnou z aplikace, nejen vybrat z galerie.',
+        icon: 'image',
+      },
+      {
+        text: 'Data se zálohují sama po celou dobu, kdy jste přihlášení. Dřív se záloha spustila až po otevření nastavení.',
+        icon: 'cloud',
+      },
+      {
+        text: 'Smazaná cesta, výstup nebo oblast se smaže i ze zálohy a po přeinstalování se už nevrátí.',
+        icon: 'check',
+      },
+    ],
+  },
+  {
     // 3.2.1 se po aktualizaci nespustila: zůstala viset na úvodním kolečku,
     // protože se v produkčním buildu neotevřela databáze. Novinky z 3.2 jsou
     // proto zopakované i tady - většina lidí je ještě neviděla.

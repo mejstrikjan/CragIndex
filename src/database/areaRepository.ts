@@ -2,6 +2,7 @@ import { getDatabase } from './database';
 import { Area } from '../types';
 import { buildRouteInAreaPredicate, ROUTE_ASCENT_STATS_JOIN } from './routeRepository';
 import { queueDeletions, touchForSync } from './syncDeletions';
+import { queueAreaForPublish, unqueueAreaForPublish } from './preferencesRepository';
 
 // Cesty se k oblasti připojují podmínkou „cesta patří do oblasti" vztaženou
 // k `areas.id` místo parametru - díky tomu vyjdou počty pro všechny oblasti
@@ -102,6 +103,10 @@ export async function insertArea(area: {
     'INSERT INTO areas (id, name, type, favorite, preview_uri, latitude, longitude, created_at, updated_at, synced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
     [id, sanitizedName, area.type ?? 'sport', area.favorite ? 1 : 0, area.preview_uri ?? null, area.latitude ?? null, area.longitude ?? null, now, now]
   );
+  // Nová oblast jde do veřejného katalogu hned, i bez cest. Odešle ji
+  // nejbližší synchronizace; fronta se nesmí stát důvodem, proč se oblast
+  // neuloží.
+  await queueAreaForPublish(id).catch(() => undefined);
   return id;
 }
 
@@ -168,6 +173,7 @@ export async function deleteArea(id: string): Promise<void> {
     await db.runAsync('DELETE FROM crags WHERE area_id = ?', [id]);
     await db.runAsync('DELETE FROM areas WHERE id = ?', [id]);
   });
+  await unqueueAreaForPublish(id).catch(() => undefined);
 }
 
 function mapRow(row: any): Area {
@@ -214,4 +220,33 @@ async function assertAreaNameAvailable(name: string, excludeId?: string): Promis
 
 function normalizeAreaName(name: string): string {
   return sanitizeAreaName(name).toLocaleLowerCase('cs-CZ');
+}
+
+/**
+ * Oblasti, jejichž ikona ještě není na serveru: v `preview_uri` mají obrázek
+ * vložený přímo v databázi (`data:`) nebo cestu k souboru v telefonu.
+ */
+export async function getAreasWithLocalPreview(): Promise<Array<{ id: string; preview_uri: string }>> {
+  const db = await getDatabase();
+  return db.getAllAsync<{ id: string; preview_uri: string }>(
+    `SELECT id, preview_uri FROM areas
+      WHERE preview_uri IS NOT NULL AND preview_uri != ''
+        AND preview_uri NOT LIKE 'http://%' AND preview_uri NOT LIKE 'https://%'`
+  );
+}
+
+/**
+ * Nahradí místní ikonu adresou na serveru. Podmínka na původní hodnotu hlídá,
+ * aby se nepřepsala ikona, kterou uživatel mezitím změnil.
+ */
+export async function replaceAreaPreviewUri(
+  id: string,
+  previousUri: string,
+  remoteUri: string
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    'UPDATE areas SET preview_uri = ?, updated_at = ?, synced = 0 WHERE id = ? AND preview_uri = ?',
+    [remoteUri, new Date().toISOString(), id, previousUri]
+  );
 }

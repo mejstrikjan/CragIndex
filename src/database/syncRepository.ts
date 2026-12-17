@@ -674,12 +674,7 @@ export async function importPublicRouteBundle(bundle: PublicRouteBundle): Promis
   try {
     await db.withTransactionAsync(async () => {
       if (bundle.area) {
-        await upsertEntityRecord(db, 'areas', {
-          ...bundle.area,
-          created_at: bundle.area.created_at || now,
-          updated_at: bundle.area.updated_at || bundle.area.created_at || now,
-          synced: 0,
-        });
+        await upsertEntityRecord(db, 'areas', await mergeCatalogArea(db, bundle.area, now));
       }
 
       if (bundle.crag) {
@@ -936,6 +931,34 @@ function normalizeRecordForSync(entity: SyncEntityName, record: Record<string, u
       return [column, value ?? null];
     })
   );
+}
+
+/**
+ * Oblast z katalogu připravená k zápisu do telefonu.
+ *
+ * Katalog nenese věci, které patří jen uživateli: oblíbenost vůbec a ikonu
+ * jen někdy. Když oblast v telefonu už je, zápis z katalogu je nesmí smazat.
+ * Dřív stažení jediné cesty z katalogu přepsalo vlastní ikonu oblasti
+ * prázdnou hodnotou a ta se pak rozsynchronizovala i do zálohy.
+ */
+async function mergeCatalogArea(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  area: NonNullable<PublicRouteBundle['area']>,
+  now: string
+): Promise<Record<string, unknown>> {
+  const existing = await db.getFirstAsync<{ preview_uri: string | null; favorite: number }>(
+    'SELECT preview_uri, favorite FROM areas WHERE id = ?',
+    [area.id]
+  );
+
+  return {
+    ...area,
+    preview_uri: area.preview_uri || existing?.preview_uri || null,
+    favorite: existing ? existing.favorite === 1 : false,
+    created_at: area.created_at || now,
+    updated_at: area.updated_at || area.created_at || now,
+    synced: 0,
+  };
 }
 
 async function upsertEntityRecord(
@@ -1200,12 +1223,7 @@ async function linkExistingRouteToCatalog(
   try {
     await db.withTransactionAsync(async () => {
       if (bundle.area) {
-        await upsertEntityRecord(db, 'areas', {
-          ...bundle.area,
-          created_at: bundle.area.created_at || now,
-          updated_at: bundle.area.updated_at || bundle.area.created_at || now,
-          synced: 0,
-        });
+        await upsertEntityRecord(db, 'areas', await mergeCatalogArea(db, bundle.area, now));
       }
 
       if (bundle.crag) {

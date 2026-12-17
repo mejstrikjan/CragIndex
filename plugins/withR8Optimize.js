@@ -1,8 +1,12 @@
-// NEPOUŽÍVAT, dokud se neověří na produkčním buildu v telefonu.
-// Plugin byl zapnutý ve verzích 3.1.0 až 3.2.2 a z app.json je vyřazený:
-// produkční build 3.2.1 s ním neotevřel databázi (expo-sqlite spadlo na
-// NullPointerException při převodu OpenDatabaseOptions) a aplikace zůstala
-// viset na úvodním kolečku. V debug buildu se chyba neprojeví.
+// POZOR: optimalizace R8 potřebuje pravidlo
+//   -keep @interface expo.modules.** { *; }
+// v extraProguardRules (expo-build-properties v app.json). Bez něj se
+// produkční build 3.2.1 vůbec nespustil: R8 usoudil, že anotaci
+// expo.modules.kotlin.records.Field nikdo nevytváří (vzniká jen reflexí),
+// čtení PropertyDescriptor.fieldAnnotation nahradil nullem a převod
+// parametrů expo-sqlite (OpenDatabaseOptions) spadl na NullPointerException.
+// Databáze se neotevřela a aplikace visela na úvodním kolečku.
+// V debug buildu se chyba neprojeví, ověřovat jen na release buildu.
 const { withAppBuildGradle } = require('expo/config-plugins');
 
 // Šablona Expa používá proguard-android.txt, který obsahuje -dontoptimize.
