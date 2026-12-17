@@ -36,6 +36,7 @@ import { ReleaseNotesSheet } from './src/components/ReleaseNotesSheet';
 import type { ReleaseNote } from './src/config/releaseNotes';
 import { AppErrorBoundary } from './src/components/AppErrorBoundary';
 import { initCrashReporting } from './src/services/crashReporting';
+import { checkPlayUpdateOnStart } from './src/services/playUpdateService';
 
 // Hned při načtení modulu, ať se zachytí i pády během startu.
 initCrashReporting();
@@ -135,6 +136,8 @@ function AppVersionGate({ children }: { children: React.ReactNode }) {
     };
 
     void check();
+    // Nabídka nové verze přímo z Obchodu Play, nezávisle na serveru.
+    void checkPlayUpdateOnStart();
     return unsubscribe;
   }, []);
 

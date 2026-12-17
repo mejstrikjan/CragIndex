@@ -11,6 +11,7 @@ const AREA_MODE_AREA_KEY = 'area_mode_area_id';
 const AREA_SESSION_PROMPT_KEY = 'area_mode_session_prompt_answered';
 const ADMIN_MODE_KEY = 'admin_mode_enabled';
 const PENDING_AREA_PUBLISH_KEY = 'pending_area_publish_ids';
+const PLAY_UPDATE_PROMPT_KEY = 'play_update_prompt';
 
 export async function getThemePreference(): Promise<ThemePreference> {
   const db = await getDatabase();
@@ -269,4 +270,44 @@ export async function unqueueAreaForPublish(areaId: string): Promise<void> {
   if (ids.includes(areaId)) {
     await savePendingAreaPublishIds(ids.filter((id) => id !== areaId));
   }
+}
+
+/**
+ * Kdy a pro kterou verzi se naposledy ukázala nabídka aktualizace z Obchodu
+ * Play. Hlídá, aby okno neskákalo při každém spuštění, když ho uživatel zavřel.
+ */
+export interface PlayUpdatePrompt {
+  /** `versionCode` nabízené verze, jak ho hlásí Play. */
+  version: string;
+  /** Čas zobrazení v milisekundách. */
+  at: number;
+}
+
+export async function getPlayUpdatePrompt(): Promise<PlayUpdatePrompt | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM app_preferences WHERE key = ?',
+    [PLAY_UPDATE_PROMPT_KEY]
+  );
+  if (!row?.value) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(row.value) as Partial<PlayUpdatePrompt> | null;
+    return parsed && typeof parsed.version === 'string' && typeof parsed.at === 'number'
+      ? { version: parsed.version, at: parsed.at }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function savePlayUpdatePrompt(prompt: PlayUpdatePrompt): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO app_preferences (key, value)
+     VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [PLAY_UPDATE_PROMPT_KEY, JSON.stringify(prompt)]
+  );
 }

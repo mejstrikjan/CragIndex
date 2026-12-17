@@ -42,6 +42,21 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '3.2.6',
+    date: '2026-12-17',
+    title: 'Aktualizace přímo z aplikace',
+    highlights: [
+      {
+        text: 'Když vyjde nová verze, aplikace vám ji při spuštění sama nabídne. Stáhne se na pozadí a nainstaluje po restartu, bez hledání v Obchodu Play.',
+        icon: 'download',
+      },
+      {
+        text: 'Založená oblast se zveřejní v katalogu hned, i když v ní zatím není žádná cesta, a to i s obrázkem.',
+        icon: 'eye',
+      },
+    ],
+  },
+  {
     version: '3.2.5',
     date: '2026-12-17',
     title: 'Nové oblasti jsou hned v katalogu',

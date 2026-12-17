@@ -1,0 +1,4 @@
+Verze 3.2.6: aktualizace přímo z aplikace.
+
+• Novou verzi vám aplikace při spuštění sama nabídne a stáhne ji na pozadí
+• Založená oblast se zveřejní hned, i když v ní zatím není žádná cesta, a to i s obrázkem

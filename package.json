@@ -1,6 +1,6 @@
 {
   "name": "climbing-app",
-  "version": "3.2.5",
+  "version": "3.2.6",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -37,6 +37,7 @@
     "expo-image": "~55.0.11",
     "expo-image-manipulator": "~55.0.21",
     "expo-image-picker": "~55.0.24",
+    "expo-in-app-updates": "^0.14.0",
     "expo-location": "~55.1.15",
     "expo-notifications": "~55.0.27",
     "expo-sharing": "~55.0.25",
