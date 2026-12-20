@@ -185,6 +185,11 @@ export interface ClimbingSession {
   id: string;
   name: string;
   notes: string;
+  /**
+   * S kým uživatel lezl, volným textem. Doplňuje propojení s přáteli,
+   * které funguje jen s lidmi, kteří mají aplikaci a účet.
+   */
+  partners: string;
   date: string;
   /**
    * Oblast, ve které session běží.

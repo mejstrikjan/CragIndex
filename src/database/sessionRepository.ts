@@ -1,5 +1,15 @@
 import { getDatabase } from './database';
-import { ClimbingSession, AscentStyle, GradeSystem, createEmptyStyleCounts, getGradesForSystem } from '../types';
+import {
+  Ascent,
+  AscentCategory,
+  ClimbingSession,
+  AscentStyle,
+  GradeSystem,
+  IndoorColor,
+  RouteType,
+  createEmptyStyleCounts,
+  getGradesForSystem,
+} from '../types';
 import { formatStoredDate, formatTimeOfDay, getTodayStoredDate } from '../utils/date';
 
 function generateId(): string {
@@ -181,11 +191,137 @@ async function getSessionSummaryRows(limit?: number): Promise<any[]> {
     : db.getAllAsync<any>(query);
 }
 
+/** Položka feedu historie session. */
+export interface SessionFeedItem extends SessionSummary {
+  areaName: string | null;
+  successfulAscents: number;
+  /** Nejtěžší slezená cesta, v nejčastější stupnici session. */
+  hardestGrade: string | null;
+}
+
+/** Všechny session od nejnovější, s údaji pro kartu ve feedu. */
+export async function getSessionFeed(): Promise<SessionFeedItem[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<any>(
+    `SELECT s.*,
+            COUNT(a.id) AS ascent_count,
+            COALESCE(SUM(CASE WHEN a.success = 1 THEN 1 ELSE 0 END), 0) AS success_count,
+            ar.name AS area_name
+     FROM sessions s
+     LEFT JOIN ascents a ON a.session_id = s.id
+     LEFT JOIN areas ar ON ar.id = s.area_id
+     GROUP BY s.id
+     ORDER BY s.started_at DESC`
+  );
+
+  // Nejtěžší cestu nejde rozumně spočítat v SQL: index obtížnosti dává smysl
+  // jen v rámci jedné stupnice a session může mít cesty ve více stupnicích.
+  const gradeRows = await db.getAllAsync<any>(
+    `SELECT a.session_id, r.grade, r.grade_system, r.grade_index
+     FROM ascents a
+     JOIN routes r ON r.id = a.route_id
+     WHERE a.session_id IS NOT NULL AND a.success = 1 AND r.grade_index >= 0`
+  );
+  const bySession = new Map<string, Map<string, { count: number; bestIndex: number; bestGrade: string }>>();
+  gradeRows.forEach((row) => {
+    const systems = bySession.get(row.session_id) ?? new Map();
+    const current = systems.get(row.grade_system) ?? { count: 0, bestIndex: -1, bestGrade: '' };
+    current.count += 1;
+    if (row.grade_index > current.bestIndex) {
+      current.bestIndex = row.grade_index;
+      current.bestGrade = row.grade;
+    }
+    systems.set(row.grade_system, current);
+    bySession.set(row.session_id, systems);
+  });
+
+  return rows.map((row) => {
+    let hardestGrade: string | null = null;
+    let bestCount = 0;
+    bySession.get(row.id)?.forEach((value) => {
+      if (value.count > bestCount && value.bestGrade) {
+        bestCount = value.count;
+        hardestGrade = value.bestGrade;
+      }
+    });
+    return {
+      ...mapSummaryRow(row),
+      areaName: row.area_name ?? null,
+      successfulAscents: row.success_count ?? 0,
+      hardestGrade,
+    };
+  });
+}
+
+/** Výstup session i s údaji o cestě, pro detail session. */
+export interface SessionAscentEntry {
+  ascent: Ascent;
+  routeName: string;
+  routeGrade: string;
+  routeType: RouteType | null;
+  routeIndoorColor: IndoorColor | null;
+  areaName: string | null;
+  sectorName: string | null;
+}
+
+export async function getSessionAscents(sessionId: string): Promise<SessionAscentEntry[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<any>(
+    `SELECT a.*,
+            r.name AS route_name,
+            r.grade AS route_grade,
+            r.type AS route_type,
+            r.indoor_color AS route_indoor_color,
+            ar.name AS area_name,
+            se.name AS sector_name
+     FROM ascents a
+     LEFT JOIN routes r ON r.id = a.route_id
+     LEFT JOIN areas ar ON ar.id = r.area_id
+     LEFT JOIN sectors se ON se.id = r.sector_id
+     WHERE a.session_id = ?
+     ORDER BY a.created_at ASC`,
+    [sessionId]
+  );
+
+  return rows.map((row) => ({
+    ascent: {
+      id: row.id,
+      route_id: row.route_id,
+      session_id: row.session_id ?? null,
+      date: row.date,
+      style: row.style as AscentStyle,
+      category: (row.category ?? '') as AscentCategory,
+      success: row.success === 1,
+      notes: row.notes ?? '',
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      synced: row.synced === 1,
+    },
+    routeName: row.route_name ?? 'Smazaná cesta',
+    routeGrade: row.route_grade ?? '',
+    routeType: (row.route_type as RouteType) ?? null,
+    routeIndoorColor: row.route_indoor_color ? (row.route_indoor_color as IndoorColor) : null,
+    areaName: row.area_name ?? null,
+    sectorName: row.sector_name ?? null,
+  }));
+}
+
+/** Název oblasti session, nebo `null`, když session oblast nemá. */
+export async function getSessionAreaName(sessionId: string): Promise<string | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ name: string }>(
+    `SELECT ar.name FROM sessions s JOIN areas ar ON ar.id = s.area_id WHERE s.id = ?`,
+    [sessionId]
+  );
+  return row?.name ?? null;
+}
+
 export async function updateSession(
   id: string,
   session: {
     name?: string;
     notes?: string;
+    partners?: string;
     auto_name?: boolean;
     /** `null` oblast odebere. */
     area_id?: string | null;
@@ -203,6 +339,10 @@ export async function updateSession(
   if (session.notes !== undefined) {
     fields.push('notes = ?');
     values.push(session.notes.trim());
+  }
+  if (session.partners !== undefined) {
+    fields.push('partners = ?');
+    values.push(session.partners.trim());
   }
   if (session.auto_name !== undefined) {
     fields.push('auto_name = ?');
@@ -338,6 +478,7 @@ function mapRow(row: any): ClimbingSession {
     id: row.id,
     name: row.name,
     notes: row.notes ?? '',
+    partners: row.partners ?? '',
     date: row.date,
     area_id: row.area_id ?? null,
     auto_name: row.auto_name === 1,

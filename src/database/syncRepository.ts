@@ -148,7 +148,7 @@ const TABLE_SPECS: Record<SyncEntityName, TableSpec> = {
     booleanColumns: ['favorite', 'published_to_catalog', 'synced'],
   },
   sessions: {
-    columns: ['id', 'name', 'notes', 'date', 'area_id', 'auto_name', 'started_at', 'ended_at', 'active', 'created_at', 'updated_at', 'synced'],
+    columns: ['id', 'name', 'notes', 'partners', 'date', 'area_id', 'auto_name', 'started_at', 'ended_at', 'active', 'created_at', 'updated_at', 'synced'],
     booleanColumns: ['auto_name', 'active', 'synced'],
   },
   ascents: {
@@ -1014,6 +1014,10 @@ function normalizeSqlValue(entity: SyncEntityName, column: string, value: unknow
     (column === 'author_name' || column === 'uploaded_by_name') &&
     (value === undefined || value === null)
   ) {
+    return '';
+  }
+  // Session ze starší verze aplikace pole nemá a sloupec je NOT NULL.
+  if (entity === 'sessions' && column === 'partners' && (value === undefined || value === null)) {
     return '';
   }
   if (value === undefined) {

@@ -81,3 +81,26 @@ export function formatSessionTimeRange(
   const end = formatTimeOfDay(endedAt);
   return end && end !== start ? `${start}–${end}` : start;
 }
+
+/**
+ * Délka session, např. `2 h 15 min` nebo `45 min`. Prázdný řetězec, když
+ * session ještě běží nebo časy chybí.
+ */
+export function formatSessionDuration(
+  startedAt: string | null | undefined,
+  endedAt: string | null | undefined
+): string {
+  if (!startedAt || !endedAt) {
+    return '';
+  }
+  const minutes = Math.round((new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 60000);
+  if (!Number.isFinite(minutes) || minutes < 1) {
+    return '';
+  }
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) {
+    return `${rest} min`;
+  }
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}

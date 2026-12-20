@@ -64,12 +64,17 @@ export function MapScreen() {
    * Dřív vedl marker i štítek rovnou na „Upravit oblast", takže jediná věc,
    * kterou šlo s oblastí na mapě udělat, bylo přejmenovat ji. Úpravy jsou
    * teď o úroveň hlouběji v rozcestníku, kde je čeká ten, kdo je hledá.
+   *
+   * Na rozcestník se musí přejít výslovně. Mapa je i v sadě záložek režimu
+   * oblasti, takže přestavba lišty po vstupu do oblasti nechala uživatele
+   * stát na mapě a nebylo poznat, že se přepnul do jiné oblasti.
    */
   const handleOpenArea = useCallback(
     async (area: { id: string; name: string }) => {
       await enterArea({ id: area.id, name: area.name });
+      navigation.navigate('MainTabs', { screen: 'AreaHub' });
     },
-    [enterArea]
+    [enterArea, navigation]
   );
 
   const [routes, setRoutes] = useState<ClimbingRoute[]>([]);

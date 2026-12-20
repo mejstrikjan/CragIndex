@@ -1,0 +1,5 @@
+Verze 3.2.7: historie sessions.
+
+• V profilu je historie sessions jako přehled po měsících
+• Detail session ukazuje všechny vylezené cesty, statistiky a s kým jste lezli, doplnit jde parťáky a poznámky
+• „Otevřít detail oblasti“ na mapě vede rovnou na cesty v oblasti

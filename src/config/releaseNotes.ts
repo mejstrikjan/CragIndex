@@ -42,6 +42,25 @@ export interface ReleaseHighlight {
 /** Nejnovější verze první. */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '3.2.7',
+    date: '2026-12-20',
+    title: 'Historie sessions',
+    highlights: [
+      {
+        text: 'V profilu najdete historii sessions jako přehled po měsících. Každá session ukazuje délku, oblast, počet výstupů a nejtěžší cestu.',
+        icon: 'history',
+      },
+      {
+        text: 'Po rozkliknutí session uvidíte všechny vylezené cesty, statistiky a s kým jste lezli. Doplnit jde i parťáky a poznámky.',
+        icon: 'routes',
+      },
+      {
+        text: 'Tlačítko „Otevřít detail oblasti“ na mapě vás teď přenese rovnou na cesty v oblasti.',
+        icon: 'bolt',
+      },
+    ],
+  },
+  {
     version: '3.2.6',
     date: '2026-12-17',
     title: 'Aktualizace přímo z aplikace',

@@ -34,6 +34,7 @@ import { WatchlistScreen } from '../screens/WatchlistScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { StatsScreen } from '../screens/StatsScreen';
 import { SessionHistoryScreen } from '../screens/SessionHistoryScreen';
+import { SessionDetailScreen } from '../screens/SessionDetailScreen';
 import { PublishingScreen } from '../screens/PublishingScreen';
 import { AppearanceSettingsScreen } from '../screens/settings/AppearanceSettingsScreen';
 import { SyncSettingsScreen } from '../screens/settings/SyncSettingsScreen';
@@ -122,6 +123,7 @@ export type RootStackParamList = {
   Watchlist: undefined;
   Stats: undefined;
   SessionHistory: undefined;
+  SessionDetail: { sessionId: string };
   Friends: undefined;
   ScanFriendCode: undefined;
   LinkedSession: { groupId: string };
@@ -396,6 +398,11 @@ export function AppNavigator() {
               name="SessionHistory"
               component={SessionHistoryScreen}
               options={{ title: 'Historie session' }}
+            />
+            <Stack.Screen
+              name="SessionDetail"
+              component={SessionDetailScreen}
+              options={{ title: 'Session' }}
             />
             <Stack.Screen name="Friends" component={FriendsScreen} options={{ title: 'Přátelé' }} />
             <Stack.Screen

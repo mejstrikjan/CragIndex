@@ -7,7 +7,7 @@ import {
 import { SYNC_DELETIONS_TABLE_SQL } from './syncDeletions';
 
 const DB_NAME = 'climbing.db';
-const SCHEMA_VERSION = 28;
+const SCHEMA_VERSION = 29;
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitialization: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -147,6 +147,7 @@ async function initDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       notes TEXT NOT NULL DEFAULT '',
+      partners TEXT NOT NULL DEFAULT '',
       date TEXT NOT NULL,
       area_id TEXT,
       auto_name INTEGER NOT NULL DEFAULT 1,
@@ -575,6 +576,11 @@ async function ensureSchemaVersion(database: SQLite.SQLiteDatabase): Promise<voi
     CREATE INDEX IF NOT EXISTS idx_offline_catalog_photos_area
       ON offline_catalog_photos(area_id);
     `);
+  }
+
+  // v29: s kým uživatel v session lezl (volný text).
+  if (currentVersion < 29) {
+    await ensureColumn(database, 'sessions', 'partners', "TEXT NOT NULL DEFAULT ''");
   }
 
   // v28: fronta smazání čekajících na odeslání. Bez podmínky na verzi -
