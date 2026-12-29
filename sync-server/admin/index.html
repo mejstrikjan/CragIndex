@@ -3,16 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CragIndex Sync Admin</title>
+    <title>CragIndex · Administrace</title>
     <link rel="stylesheet" href="/admin/styles.css" />
   </head>
   <body>
     <section id="auth-shell" class="auth-shell">
       <article class="auth-card">
-        <p class="eyebrow">Lokální sync server</p>
-        <h1>Admin PostgreSQL databáze</h1>
+        <p class="eyebrow">CragIndex</p>
+        <h1>Administrace</h1>
         <p class="hero-copy">
-          Přihlášení do jednoduchého adminu pro správu otevřené databáze tras, sync účtů a admin rolí.
+          Přihlášení pro moderátory a správce otevřené databáze cest.
         </p>
         <p id="auth-flash-message" class="flash-message" hidden></p>
         <form id="login-form" class="form-layout auth-form">
@@ -40,10 +40,10 @@
     <div id="app-shell" class="shell" hidden>
       <header class="hero">
         <div>
-          <p class="eyebrow">Lokální sync server</p>
-          <h1>Admin otevřené databáze a účtů</h1>
+          <p class="eyebrow">CragIndex</p>
+          <h1>Administrace</h1>
           <p class="hero-copy">
-            Správa veřejného katalogu tras, sync účtů a admin uživatelů přímo nad lokálním PostgreSQL backendem.
+            Správa veřejného katalogu cest, moderace návrhů a uživatelských účtů.
           </p>
         </div>
         <div class="hero-actions">
@@ -67,41 +67,41 @@
           <p id="summary-accounts" class="summary-value">0</p>
         </article>
         <article class="summary-card" data-summary-tabs="catalog">
-          <p class="summary-label">Open databáze</p>
+          <p class="summary-label">Cesty v katalogu</p>
           <p id="summary-catalog" class="summary-value">0</p>
         </article>
         <article class="summary-card" data-summary-tabs="catalog">
-          <p class="summary-label">Server mutations</p>
+          <p class="summary-label">Změny na serveru</p>
           <p id="summary-mutations" class="summary-value">0</p>
         </article>
         <article class="summary-card" data-summary-tabs="catalog">
-          <p class="summary-label">Lokální sync routes</p>
+          <p class="summary-label">Cesty v denících</p>
           <p id="summary-routes" class="summary-value">0</p>
         </article>
         <article class="summary-card" data-summary-tabs="pending-submissions">
-          <p class="summary-label">Pending review</p>
+          <p class="summary-label">Čeká na schválení</p>
           <p id="summary-pending-submissions" class="summary-value">0</p>
         </article>
         <article class="summary-card" data-summary-tabs="catalog-route-reports">
-          <p class="summary-label">Open reporty</p>
+          <p class="summary-label">Otevřená hlášení</p>
           <p id="summary-catalog-route-reports" class="summary-value">0</p>
         </article>
         <article id="summary-admin-users-card" class="summary-card" data-summary-tabs="admin-users">
-          <p class="summary-label">Admin uživatelé</p>
+          <p class="summary-label">Správci</p>
           <p id="summary-admin-users" class="summary-value">0</p>
         </article>
       </section>
 
       <nav class="tabs">
         <button class="tab-button is-active" data-tab="catalog" type="button">Otevřená databáze</button>
-        <button class="tab-button" data-tab="pending-submissions" data-roles="admin,moderator" type="button">Review fronta</button>
-        <button class="tab-button" data-tab="catalog-route-reports" data-roles="admin,moderator" type="button">Reporty</button>
+        <button class="tab-button" data-tab="pending-submissions" data-roles="admin,moderator" type="button">Návrhy ke schválení</button>
+        <button class="tab-button" data-tab="catalog-route-reports" data-roles="admin,moderator" type="button">Hlášení</button>
         <button class="tab-button" data-tab="notifications" data-roles="admin,moderator" type="button">
           Notifikace<span id="notifications-tab-badge" class="tab-badge" hidden></span>
         </button>
         <button class="tab-button" data-tab="feedback" data-roles="admin,moderator" type="button">Zpětná vazba</button>
         <button class="tab-button" data-tab="accounts" data-roles="admin" type="button">Uživatelské účty</button>
-        <button class="tab-button" data-tab="admin-users" data-roles="admin" type="button">Admin uživatelé</button>
+        <button class="tab-button" data-tab="admin-users" data-roles="admin" type="button">Správci</button>
       </nav>
 
       <p id="flash-message" class="flash-message" hidden></p>
@@ -112,9 +112,9 @@
             <div class="card-header">
               <div>
                 <p class="card-eyebrow">Veřejný katalog</p>
-                <h2>Trasy v open databázi</h2>
+                <h2>Cesty v otevřené databázi</h2>
               </div>
-              <button id="catalog-new-button" class="button button-secondary" type="button">Nová položka</button>
+              <button id="catalog-new-button" class="button button-secondary" type="button">Nová cesta</button>
             </div>
             <div class="toolbar">
               <input id="catalog-search" class="search-input" type="search" placeholder="Hledat podle názvu, oblasti nebo typu" />
@@ -130,7 +130,7 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Trasa</th>
+                    <th>Cesta</th>
                     <th>Místo</th>
                     <th>Typ</th>
                     <th>Obtížnost</th>
@@ -161,7 +161,7 @@
 
             <form id="catalog-form" class="form-layout">
               <section class="form-section">
-                <h3>Meta</h3>
+                <h3>Základní údaje</h3>
                 <div class="field-grid field-grid-double">
                   <label class="field">
                     <span>ID položky</span>
@@ -194,18 +194,18 @@
                   <label class="field">
                     <span>Typ oblasti</span>
                     <select id="area-type">
-                      <option value="sport">Sport</option>
-                      <option value="trad">Trad</option>
-                      <option value="boulder">Boulder</option>
-                      <option value="indoor">Indoor</option>
+                      <option value="sport">Sportovní</option>
+                      <option value="trad">Tradiční</option>
+                      <option value="boulder">Bouldering</option>
+                      <option value="indoor">Umělá stěna</option>
                     </select>
                   </label>
                   <label class="field">
-                    <span>Latitude</span>
+                    <span>Zeměpisná šířka</span>
                     <input id="area-latitude" type="number" step="any" />
                   </label>
                   <label class="field">
-                    <span>Longitude</span>
+                    <span>Zeměpisná délka</span>
                     <input id="area-longitude" type="number" step="any" />
                   </label>
                 </div>
@@ -225,11 +225,11 @@
                 </div>
                 <div class="field-grid field-grid-double">
                   <label class="field">
-                    <span>Latitude</span>
+                    <span>Zeměpisná šířka</span>
                     <input id="crag-latitude" type="number" step="any" />
                   </label>
                   <label class="field">
-                    <span>Longitude</span>
+                    <span>Zeměpisná délka</span>
                     <input id="crag-longitude" type="number" step="any" />
                   </label>
                 </div>
@@ -249,25 +249,25 @@
                 </div>
                 <div class="field-grid field-grid-double">
                   <label class="field">
-                    <span>Latitude</span>
+                    <span>Zeměpisná šířka</span>
                     <input id="sector-latitude" type="number" step="any" />
                   </label>
                   <label class="field">
-                    <span>Longitude</span>
+                    <span>Zeměpisná délka</span>
                     <input id="sector-longitude" type="number" step="any" />
                   </label>
                 </div>
               </section>
 
               <section class="form-section">
-                <h3>Trasa</h3>
+                <h3>Cesta</h3>
                 <div class="field-grid field-grid-double">
                   <label class="field">
-                    <span>ID trasy</span>
+                    <span>ID cesty</span>
                     <input id="route-id" type="text" placeholder="doplní se automaticky" />
                   </label>
                   <label class="field">
-                    <span>Název trasy</span>
+                    <span>Název cesty</span>
                     <input id="route-name" type="text" required />
                   </label>
                 </div>
@@ -277,11 +277,11 @@
                     <input id="route-grade" type="text" />
                   </label>
                   <label class="field">
-                    <span>Systém</span>
+                    <span>Stupnice</span>
                     <input id="route-grade-system" type="text" />
                   </label>
                   <label class="field">
-                    <span>Grade index</span>
+                    <span>Index obtížnosti</span>
                     <input id="route-grade-index" type="number" step="1" />
                   </label>
                   <label class="field">
@@ -291,16 +291,16 @@
                 </div>
                 <div class="field-grid field-grid-triple">
                   <label class="field">
-                    <span>Typ trasy</span>
+                    <span>Typ cesty</span>
                     <select id="route-type">
-                      <option value="sport">Sport</option>
-                      <option value="trad">Trad</option>
-                      <option value="boulder">Boulder</option>
-                      <option value="indoor">Indoor</option>
+                      <option value="sport">Sportovní</option>
+                      <option value="trad">Tradiční</option>
+                      <option value="boulder">Bouldering</option>
+                      <option value="indoor">Umělá stěna</option>
                     </select>
                   </label>
                   <label class="field">
-                    <span>Barva indoor</span>
+                    <span>Barva chytů</span>
                     <input id="route-indoor-color" type="text" />
                   </label>
                   <label class="field">
@@ -324,7 +324,7 @@
                     <input id="route-date" type="date" />
                   </label>
                   <label class="field">
-                    <span>Stav trasy</span>
+                    <span>Stav cesty</span>
                     <input id="route-status" type="text" />
                   </label>
                   <label class="field">
@@ -334,11 +334,11 @@
                 </div>
                 <div class="field-grid field-grid-double">
                   <label class="field">
-                    <span>Latitude</span>
+                    <span>Zeměpisná šířka</span>
                     <input id="route-latitude" type="number" step="any" />
                   </label>
                   <label class="field">
-                    <span>Longitude</span>
+                    <span>Zeměpisná délka</span>
                     <input id="route-longitude" type="number" step="any" />
                   </label>
                 </div>
@@ -385,7 +385,7 @@
           <article class="card list-card">
             <div class="card-header">
               <div>
-                <p class="card-eyebrow">Moderace publish</p>
+                <p class="card-eyebrow">Moderace návrhů</p>
                 <h2>Žádosti o zveřejnění</h2>
               </div>
             </div>
@@ -395,15 +395,15 @@
                 <label class="field compact-field">
                   <span>Stav</span>
                   <select id="pending-submission-status-filter">
-                    <option value="pending">Pending</option>
-                    <option value="changes_requested">Changes requested</option>
+                    <option value="pending">Čeká na schválení</option>
+                    <option value="changes_requested">Vráceno k úpravě</option>
                     <option value="all">Vše</option>
-                    <option value="rejected">Rejected</option>
-                    <option value="approved">Approved</option>
+                    <option value="rejected">Zamítnuto</option>
+                    <option value="approved">Schváleno</option>
                   </select>
                 </label>
                 <label class="field compact-field">
-                  <span>Bulk akce</span>
+                  <span>Hromadná akce</span>
                   <select id="pending-submission-bulk-action">
                     <option value="approve">Schválit</option>
                     <option value="changes_requested">Vrátit k úpravě</option>
@@ -411,10 +411,10 @@
                   </select>
                 </label>
                 <button id="pending-submission-bulk-apply-button" class="button button-secondary" type="button">
-                  Aplikovat na vybrané
+                  Použít na vybrané
                 </button>
               </div>
-              <p class="hint">Bulk akce použije komentář, outcome, cílové ID a checklist z detailu vpravo.</p>
+              <p class="hint">Hromadná akce použije komentář, výsledek, cílové ID a zaškrtnutá pole z detailu vpravo.</p>
             </div>
             <div class="table-wrap">
               <table class="data-table">
@@ -436,17 +436,17 @@
           <article class="card editor-card">
             <div class="card-header">
               <div>
-                <p class="card-eyebrow">Review detail</p>
-                <h2 id="pending-submission-editor-title">Vyber submission</h2>
+                <p class="card-eyebrow">Detail návrhu</p>
+                <h2 id="pending-submission-editor-title">Vyber návrh</h2>
               </div>
             </div>
 
             <form id="pending-submission-form" class="form-layout">
               <section class="form-section">
-                <h3>Meta</h3>
+                <h3>Základní údaje</h3>
                 <div class="field-grid field-grid-double">
                   <label class="field">
-                    <span>ID submissionu</span>
+                    <span>ID návrhu</span>
                     <input id="pending-submission-id" type="text" readonly />
                   </label>
                   <label class="field">
@@ -460,7 +460,7 @@
                     <input id="pending-submission-user" type="text" readonly />
                   </label>
                   <label class="field">
-                    <span>Publisher status</span>
+                    <span>Stav přispěvatele</span>
                     <input id="pending-submission-verification-status" type="text" readonly />
                   </label>
                 </div>
@@ -480,7 +480,7 @@
                     <input id="pending-submission-revision-number" type="text" readonly />
                   </label>
                   <label class="field">
-                    <span>Review outcome</span>
+                    <span>Výsledek posouzení</span>
                     <input id="pending-submission-review-outcome" type="text" readonly />
                   </label>
                 </div>
@@ -513,32 +513,32 @@
                 </label>
               </section>
               <section class="form-section">
-                <h3>Preview výsledné veřejné verze</h3>
-                <p id="pending-submission-merge-preview-hint" class="hint">Vyber target a pole k propsání.</p>
+                <h3>Náhled výsledné veřejné verze</h3>
+                <p id="pending-submission-merge-preview-hint" class="hint">Vyber cílovou cestu a pole k propsání.</p>
                 <div id="pending-submission-merge-preview-diff-list" class="stack-list"></div>
               </section>
               </div>
               <section class="form-section">
-                <h3>Diff proti katalogu</h3>
+                <h3>Rozdíl proti katalogu</h3>
                 <div id="pending-submission-diff-list" class="stack-list"></div>
               </section>
               <section class="form-section">
                 <h3>Rozhodnutí</h3>
                 <label class="field">
                   <span>Schválit do katalogového ID</span>
-                  <input id="pending-submission-target-catalog-id" type="text" placeholder="volitelné, pro merge do existujícího záznamu" />
+                  <input id="pending-submission-target-catalog-id" type="text" placeholder="volitelné, pro sloučení s existující cestou" />
                 </label>
-                <p id="pending-submission-target-preview-hint" class="hint">Diff se porovnává proti aktuálnímu targetu submissionu.</p>
+                <p id="pending-submission-target-preview-hint" class="hint">Návrh se porovnává s aktuální cílovou cestou.</p>
                 <label class="field">
-                  <span>Outcome</span>
+                  <span>Výsledek</span>
                   <select id="pending-submission-review-outcome-input">
                     <option value="">Automaticky podle akce</option>
-                    <option value="approved">approved</option>
-                    <option value="merged_into_existing">merged_into_existing</option>
-                    <option value="changes_requested">changes_requested</option>
-                    <option value="duplicate_confirmed">duplicate_confirmed</option>
-                    <option value="rejected_invalid">rejected_invalid</option>
-                    <option value="rejected">rejected</option>
+                    <option value="approved">Schváleno</option>
+                    <option value="merged_into_existing">Sloučeno s existující cestou</option>
+                    <option value="changes_requested">Vráceno k úpravě</option>
+                    <option value="duplicate_confirmed">Potvrzená duplicita</option>
+                    <option value="rejected_invalid">Zamítnuto jako neplatné</option>
+                    <option value="rejected">Zamítnuto</option>
                   </select>
                 </label>
                 <label class="field">
@@ -560,7 +560,7 @@
               <details class="review-history">
                 <summary>Historie a revize</summary>
               <section class="form-section">
-                <h3>Historie review</h3>
+                <h3>Historie posouzení</h3>
                 <div id="pending-submission-review-history" class="stack-list"></div>
               </section>
               <section class="form-section">
@@ -599,7 +599,7 @@
                 </label>
                 <p id="pending-revision-preview-meta" class="hint">Vyber revizi z historie.</p>
                 <div class="row-actions">
-                  <button id="pending-revision-apply-fields-button" class="button button-ghost" type="button">Použít změněná pole do review</button>
+                  <button id="pending-revision-apply-fields-button" class="button button-ghost" type="button">Převzít změněná pole do posouzení</button>
                 </div>
                 <div id="pending-revision-preview-diff-list" class="stack-list"></div>
               </section>
@@ -618,14 +618,14 @@
           <article class="card">
             <div class="card-header">
               <div>
-                <p class="card-eyebrow">Reputace publisherů</p>
+                <p class="card-eyebrow">Reputace přispěvatelů</p>
                 <h2>Doporučení k ověření</h2>
               </div>
               <label class="field compact-field">
                 <span>Zobrazit</span>
                 <select id="reputation-filter">
                   <option value="recommended">Jen doporučené</option>
-                  <option value="all">Všechny publishery</option>
+                  <option value="all">Všechny přispěvatele</option>
                 </select>
               </label>
             </div>
@@ -640,8 +640,8 @@
           <article class="card list-card">
             <div class="card-header">
               <div>
-                <p class="card-eyebrow">Moderace reportů</p>
-                <h2>Nahlášené problémy veřejných tras</h2>
+                <p class="card-eyebrow">Moderace hlášení</p>
+                <h2>Nahlášené problémy veřejných cest</h2>
               </div>
             </div>
             <div class="toolbar toolbar-stack">
@@ -650,11 +650,11 @@
                 <label class="field compact-field">
                   <span>Stav</span>
                   <select id="catalog-route-report-status-filter">
-                    <option value="open">Open</option>
-                    <option value="reviewing">Reviewing</option>
+                    <option value="open">Otevřené</option>
+                    <option value="reviewing">V řešení</option>
                     <option value="all">Vše</option>
-                    <option value="resolved">Resolved</option>
-                    <option value="rejected">Rejected</option>
+                    <option value="resolved">Vyřešené</option>
+                    <option value="rejected">Zamítnuto</option>
                   </select>
                 </label>
               </div>
@@ -664,7 +664,7 @@
                 <thead>
                   <tr>
                     <th>Cesta</th>
-                    <th>Reporter</th>
+                    <th>Nahlásil</th>
                     <th>Důvod</th>
                     <th>Stav</th>
                     <th>Aktualizováno</th>
@@ -679,17 +679,17 @@
           <article class="card editor-card">
             <div class="card-header">
               <div>
-                <p class="card-eyebrow">Detail reportu</p>
-                <h2 id="catalog-route-report-editor-title">Vyber report</h2>
+                <p class="card-eyebrow">Detail hlášení</p>
+                <h2 id="catalog-route-report-editor-title">Vyber hlášení</h2>
               </div>
             </div>
 
             <form id="catalog-route-report-form" class="form-layout">
               <section class="form-section">
-                <h3>Meta</h3>
+                <h3>Základní údaje</h3>
                 <div class="field-grid field-grid-double">
                   <label class="field">
-                    <span>ID reportu</span>
+                    <span>ID hlášení</span>
                     <input id="catalog-route-report-id" type="text" readonly />
                   </label>
                   <label class="field">
@@ -699,7 +699,7 @@
                 </div>
                 <div class="field-grid field-grid-double">
                   <label class="field">
-                    <span>Reporter</span>
+                    <span>Nahlásil</span>
                     <input id="catalog-route-report-reporter" type="text" readonly />
                   </label>
                   <label class="field">
@@ -720,7 +720,7 @@
               </section>
 
               <section class="form-section">
-                <h3>Nahlášená trasa</h3>
+                <h3>Nahlášená cesta</h3>
                 <div class="field-grid field-grid-double">
                   <label class="field">
                     <span>Název cesty</span>
@@ -745,19 +745,19 @@
                 <h3>Vyřízení</h3>
                 <label class="field">
                   <span>Poznámka moderátora</span>
-                  <textarea id="catalog-route-report-resolution-note" rows="4" placeholder="volitelné, hlavně při resolve/reject"></textarea>
+                  <textarea id="catalog-route-report-resolution-note" rows="4" placeholder="volitelné, hlavně při vyřešení nebo zamítnutí"></textarea>
                 </label>
               </section>
 
               <section class="form-section">
-                <h3>Audit historie</h3>
+                <h3>Historie změn</h3>
                 <div id="catalog-route-report-history" class="stack-list"></div>
               </section>
 
               <div class="form-actions">
-                <button id="catalog-route-report-reviewing-button" class="button button-secondary" type="button" disabled>Přesunout do reviewing</button>
-                <button id="catalog-route-report-resolve-button" class="button button-primary" type="button" disabled>Označit jako resolved</button>
-                <button id="catalog-route-report-reject-button" class="button button-danger" type="button" disabled>Označit jako rejected</button>
+                <button id="catalog-route-report-reviewing-button" class="button button-secondary" type="button" disabled>Vzít do řešení</button>
+                <button id="catalog-route-report-resolve-button" class="button button-primary" type="button" disabled>Označit jako vyřešené</button>
+                <button id="catalog-route-report-reject-button" class="button button-danger" type="button" disabled>Zamítnout hlášení</button>
               </div>
             </form>
           </article>
@@ -769,7 +769,7 @@
           <article class="card list-card">
             <div class="card-header">
               <div>
-                <p class="card-eyebrow">Moderátorský inbox</p>
+                <p class="card-eyebrow">Schránka moderátora</p>
                 <h2>Notifikace z fronty</h2>
               </div>
               <button id="notifications-read-all-button" class="button button-secondary" type="button">
@@ -824,7 +824,7 @@
                   Poslat souhrn teď
                 </button>
                 <button id="notifications-retention-run-button" class="button button-ghost" type="button">
-                  Spustit retenci
+                  Uklidit staré zprávy
                 </button>
                 <button id="notifications-email-run-button" class="button button-ghost" type="button">
                   Odeslat e-mailovou frontu
@@ -971,7 +971,7 @@
           <article class="card list-card">
             <div class="card-header">
               <div>
-                <p class="card-eyebrow">Sync účty</p>
+                <p class="card-eyebrow">Účty aplikace</p>
                 <h2>Účty a jejich data</h2>
               </div>
               <button id="account-new-button" class="button button-secondary" type="button">Nový účet</button>
@@ -999,7 +999,7 @@
             <div class="card-header">
               <div>
                 <p class="card-eyebrow">Editor účtu</p>
-                <h2 id="account-editor-title">Nový sync účet</h2>
+                <h2 id="account-editor-title">Nový účet</h2>
               </div>
             </div>
 
@@ -1007,7 +1007,7 @@
               <section class="form-section">
                 <h3>Profil</h3>
                 <label class="field">
-                  <span>User ID / email</span>
+                  <span>ID uživatele / e-mail</span>
                   <input id="account-user-id" type="text" required />
                 </label>
                 <div class="field-grid field-grid-double">
@@ -1022,26 +1022,26 @@
                 </div>
                 <div class="field-grid field-grid-double">
                   <label class="field">
-                    <span>Publisher status</span>
+                    <span>Stav přispěvatele</span>
                     <select id="account-verification-status">
-                      <option value="unverified">Unverified</option>
-                      <option value="verified">Verified</option>
+                      <option value="unverified">Neověřený</option>
+                      <option value="verified">Ověřený</option>
                     </select>
                   </label>
                   <label class="field">
-                    <span>Pending submissiony</span>
+                    <span>Čekající návrhy</span>
                     <input id="account-pending-submissions" type="text" readonly />
                   </label>
                 </div>
                 <p id="account-readonly-hint" class="hint" hidden>
-                  User ID je u existujícího účtu zamčené, aby se nemíchala cizí sync data.
+                  ID uživatele je u existujícího účtu zamčené, aby se nemíchala cizí data.
                 </p>
                 <label class="field">
                   <span>Nové heslo</span>
                   <input id="account-password" type="password" autocomplete="new-password" />
                 </label>
                 <p id="account-password-hint" class="hint">
-                  Reset hesla odhlásí uživatele ze všech aktivních session.
+                  Reset hesla odhlásí uživatele ze všech aktivních přihlášení.
                 </p>
               </section>
 
@@ -1057,8 +1057,8 @@
                   <label class="field">
                     <span>Role</span>
                     <select id="account-admin-role">
-                      <option value="moderator">moderator — fronta, reporty, zpětná vazba</option>
-                      <option value="admin">admin — navíc účty, role a provoz</option>
+                      <option value="moderator">moderátor — návrhy, hlášení, zpětná vazba</option>
+                      <option value="admin">správce — navíc účty, role a provoz</option>
                       <option value="editor">editor — jen katalog</option>
                     </select>
                   </label>
@@ -1086,10 +1086,10 @@
           <article class="card list-card">
             <div class="card-header">
               <div>
-                <p class="card-eyebrow">Admin uživatelé</p>
+                <p class="card-eyebrow">Správci</p>
                 <h2>Role a přístupy</h2>
               </div>
-              <button id="admin-user-new-button" class="button button-secondary" type="button">Nový admin</button>
+              <button id="admin-user-new-button" class="button button-secondary" type="button">Nový správce</button>
             </div>
             <div class="toolbar">
               <input id="admin-user-search" class="search-input" type="search" placeholder="Hledat podle e-mailu, jména nebo role" />
@@ -1101,7 +1101,7 @@
                     <th>Uživatel</th>
                     <th>Role</th>
                     <th>Stav</th>
-                    <th>Sessiony</th>
+                    <th>Přihlášení</th>
                     <th>Akce</th>
                   </tr>
                 </thead>
@@ -1113,8 +1113,8 @@
           <article class="card editor-card">
             <div class="card-header">
               <div>
-                <p class="card-eyebrow">Editor admin uživatele</p>
-                <h2 id="admin-user-editor-title">Nový admin uživatel</h2>
+                <p class="card-eyebrow">Editor správce</p>
+                <h2 id="admin-user-editor-title">Nový správce</h2>
               </div>
             </div>
 
@@ -1122,7 +1122,7 @@
               <section class="form-section">
                 <h3>Profil</h3>
                 <label class="field">
-                  <span>ID admin uživatele</span>
+                  <span>ID správce</span>
                   <input id="admin-user-id" type="text" readonly />
                 </label>
                 <div class="field-grid field-grid-double">
@@ -1139,9 +1139,9 @@
                   <label class="field">
                     <span>Role</span>
                     <select id="admin-user-role">
-                      <option value="admin">Admin</option>
+                      <option value="admin">Správce</option>
                       <option value="editor">Editor</option>
-                      <option value="moderator">Moderator</option>
+                      <option value="moderator">Moderátor</option>
                     </select>
                   </label>
                   <label class="field checkbox-field">
@@ -1167,8 +1167,8 @@
               </section>
 
               <div class="form-actions">
-                <button id="admin-user-save-button" class="button button-primary" type="submit">Uložit admina</button>
-                <button id="admin-user-delete-button" class="button button-danger" type="button" disabled>Smazat admina</button>
+                <button id="admin-user-save-button" class="button button-primary" type="submit">Uložit správce</button>
+                <button id="admin-user-delete-button" class="button button-danger" type="button" disabled>Smazat správce</button>
               </div>
             </form>
           </article>

@@ -23,7 +23,7 @@ export const REVIEW_FIELD_LABELS = {
   route_grade: 'Obtížnost',
   route_type: 'Typ cesty',
   route_status: 'Stav cesty',
-  location: 'Lokace',
+  location: 'Poloha',
   description: 'Popis',
   author_name: 'Autor cesty',
   uploaded_by: 'Nahrál do aplikace',
@@ -236,7 +236,7 @@ export function formatTimestamp(value) {
 }
 
 export function formatVerificationStatus(value) {
-  return normalizeVerificationStatus(value) === 'verified' ? 'Verified' : 'Unverified';
+  return normalizeVerificationStatus(value) === 'verified' ? 'Ověřený' : 'Neověřený';
 }
 
 export function normalizeVerificationStatus(value) {

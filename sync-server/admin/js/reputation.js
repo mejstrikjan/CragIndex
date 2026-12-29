@@ -31,7 +31,7 @@ export async function loadPublisherReputations() {
     state.publisherReputations = Array.isArray(payload?.items) ? payload.items : [];
     renderPublisherReputations();
   } catch (error) {
-    showFlash('error', `Reputaci publisherů se nepodařilo načíst. ${error.message}`);
+    showFlash('error', `Reputaci přispěvatelů se nepodařilo načíst. ${error.message}`);
   }
 }
 
@@ -45,7 +45,7 @@ export function renderPublisherReputations() {
   elements.reputationMeta.textContent =
     state.reputationFilter === 'recommended'
       ? `Doporučených k ověření: ${items.length}`
-      : `Publisherů v seznamu: ${items.length}`;
+      : `Přispěvatelů v seznamu: ${items.length}`;
 
   elements.reputationList.innerHTML =
     items.length === 0
@@ -61,7 +61,7 @@ export function renderPublisherReputations() {
         ${
           item.verificationStatus === 'verified'
             ? '<span class="row-subtitle">Ověřený</span>'
-            : `<button class="button button-ghost" type="button" data-verify-user-id="${escapeHtml(item.userId || '')}">Ověřit publishera</button>`
+            : `<button class="button button-ghost" type="button" data-verify-user-id="${escapeHtml(item.userId || '')}">Ověřit přispěvatele</button>`
         }
       </div>
       <p class="stack-line"><span>Návrhy:</span> ${escapeHtml(buildReputationStatsLabel(item))}</p>
@@ -117,7 +117,7 @@ export async function verifyPublisher(userId) {
     return;
   }
   if (state.session?.user?.role !== 'admin') {
-    showFlash('error', 'Ověřit publishera může jen admin. Moderátor vidí jen doporučení.');
+    showFlash('error', 'Ověřit přispěvatele může jen správce. Moderátor vidí jen doporučení.');
     return;
   }
 
@@ -131,7 +131,7 @@ export async function verifyPublisher(userId) {
         verificationStatus: 'verified',
       }),
     });
-    showFlash('success', `Publisher ${item.username || userId} je ověřený.`);
+    showFlash('success', `Přispěvatel ${item.username || userId} je ověřený.`);
     await loadPublisherReputations();
   } catch (error) {
     showFlash('error', `Ověření se nepodařilo. ${error.message}`);

@@ -165,7 +165,7 @@ export async function loadCatalogValidations(catalogId) {
 export const CATALOG_VALIDATION_SIGNAL_LABELS = {
   existence: 'Existence cesty',
   grade: 'Obtížnost',
-  location: 'Lokace',
+  location: 'Poloha',
 };
 
 export function renderCatalogValidations() {
@@ -341,14 +341,14 @@ export function renderCatalogHistory() {
   ].join('');
 
   const actorLabel = selectedVersion?.actorAdminName
-    ? `Admin: ${selectedVersion.actorAdminName}`
+    ? `Správce: ${selectedVersion.actorAdminName}`
     : selectedVersion?.actorUsername
       ? `Uživatel: ${selectedVersion.actorUsername}`
-      : 'Neznámý aktér';
+      : 'Neznámý autor změny';
   const sourceParts = [
     selectedVersion?.sourceKind ? `zdroj: ${selectedVersion.sourceKind}` : null,
-    selectedVersion?.sourceSubmissionId ? `submission: ${selectedVersion.sourceSubmissionId}` : null,
-    selectedVersion?.sourceReviewId ? `review: ${selectedVersion.sourceReviewId}` : null,
+    selectedVersion?.sourceSubmissionId ? `návrh: ${selectedVersion.sourceSubmissionId}` : null,
+    selectedVersion?.sourceReviewId ? `posouzení: ${selectedVersion.sourceReviewId}` : null,
   ].filter(Boolean);
   const sourceLabel = sourceParts.length ? ` · ${sourceParts.join(' · ')}` : '';
   elements.catalogHistoryMeta.textContent = selectedVersion
@@ -462,11 +462,11 @@ export function buildCatalogPayload() {
     }),
     route: {
       id: readText(elements.catalogFields.routeId),
-      name: requiredText(elements.catalogFields.routeName, 'Název trasy'),
+      name: requiredText(elements.catalogFields.routeName, 'Název cesty'),
       grade: readText(elements.catalogFields.routeGrade),
       grade_system: readText(elements.catalogFields.routeGradeSystem),
       grade_index: readInteger(elements.catalogFields.routeGradeIndex),
-      type: requiredText(elements.catalogFields.routeType, 'Typ trasy'),
+      type: requiredText(elements.catalogFields.routeType, 'Typ cesty'),
       rating: readInteger(elements.catalogFields.routeRating),
       description: readText(elements.catalogFields.routeDescription),
       rock_type: readText(elements.catalogFields.routeRockType),
@@ -610,7 +610,7 @@ export function buildCatalogQualityMeta(item) {
   const labels = [];
 
   if (flags.verifiedPublisher) {
-    labels.push('ověřený publisher');
+    labels.push('ověřený přispěvatel');
   }
   if (flags.hasCommunityConfirmation) {
     labels.push(
@@ -635,7 +635,7 @@ export function buildCatalogQualityMeta(item) {
     labels.push('bez popisu');
   }
   if (!flags.hasAuthor && !flags.hasUploader) {
-    labels.push('chybí autor/publisher');
+    labels.push('chybí autor nebo přispěvatel');
   }
   if (flags.needsReview) {
     labels.push('potřebuje kontrolu');

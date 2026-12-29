@@ -122,6 +122,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
+const ROLE_LABELS = { admin: 'správce', moderator: 'moderátor', editor: 'editor' };
 function cacheElements() {
   elements.authShell = document.getElementById('auth-shell');
   elements.appShell = document.getElementById('app-shell');
@@ -569,7 +570,7 @@ async function hydrateSession() {
     return;
   }
 
-  setConnectionStatus('loading', 'Ověřuju session…');
+  setConnectionStatus('loading', 'Ověřuji přihlášení…');
 
   try {
     const response = await fetchJson('/admin/api/auth/me');
@@ -1035,7 +1036,7 @@ function showLoggedOutState() {
 function showLoggedInState() {
   elements.authShell.hidden = true;
   elements.appShell.hidden = false;
-  elements.authUserBadge.textContent = `${state.session?.user?.name || ''} · ${state.session?.user?.role || ''}`;
+  elements.authUserBadge.textContent = `${state.session?.user?.name || ''} · ${ROLE_LABELS[state.session?.user?.role] || state.session?.user?.role || ''}`;
   hideFlash('auth');
 }
 

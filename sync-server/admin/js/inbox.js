@@ -20,7 +20,7 @@ export const MODERATOR_NOTIFICATION_TYPE_LABELS = {
   new_submission_pending: 'Nový návrh ve frontě',
   submission_flagged: 'Podezřelý návrh',
   new_report: 'Nové nahlášení',
-  high_priority_report: 'Report s vysokou prioritou',
+  high_priority_report: 'Hlášení s vysokou prioritou',
   moderator_digest: 'Souhrn fronty',
   submission_approved: 'Návrh schválen',
   submission_rejected: 'Návrh zamítnut',
@@ -95,7 +95,7 @@ export function renderModeratorNotifications() {
 
   if (!state.moderatorNotificationsLinked) {
     elements.notificationsMeta.textContent =
-      'K tomuto admin účtu neexistuje aplikační účet se stejným e-mailem, takže nemá inbox notifikací.';
+      'K tomuto účtu správce neexistuje účet aplikace se stejným e-mailem, takže nemá schránku notifikací.';
     elements.notificationsMeta.className = 'hint hint-warning';
     elements.notificationsList.innerHTML = '<div class="empty-state">Žádné notifikace.</div>';
     return;
@@ -118,7 +118,7 @@ export function renderModeratorNotifications() {
         <span class="row-subtitle">${escapeHtml(formatTimestamp(item.createdAt || ''))}</span>
       </div>
       <p class="stack-line">${escapeHtml(item.body || '')}</p>
-      <p class="stack-line"><span>Audit:</span> ${escapeHtml(buildNotificationAuditLabel(item))}</p>
+      <p class="stack-line"><span>Průběh:</span> ${escapeHtml(buildNotificationAuditLabel(item))}</p>
       <div class="row-actions">
         ${
           item.read
@@ -165,7 +165,7 @@ export function buildEmailQueueLabel(stats) {
     return 'E-mailová fronta: stav není k dispozici.';
   }
   if (!stats.configured) {
-    return `E-mailová fronta: provider není nastavený (${stats.reason || 'chybí konfigurace'}). Zprávy čekají ve frontě.`;
+    return `E-mailová fronta: poskytovatel není nastavený (${stats.reason || 'chybí konfigurace'}). Zprávy čekají ve frontě.`;
   }
   return `E-mailová fronta (${stats.provider}): ve frontě ${Number(stats.pending || 0)}, odesláno ${Number(
     stats.sent || 0
@@ -196,10 +196,10 @@ export async function runNotificationRetentionNow() {
     const payload = await fetchJson('/admin/api/notifications/retention-run', { method: 'POST' });
     const archived = Number(payload?.result?.archivedCount || 0);
     const deleted = Number(payload?.result?.deletedCount || 0);
-    showFlash('success', `Retence hotová. Archivováno ${archived}, smazáno ${deleted}.`);
+    showFlash('success', `Úklid hotový. Archivováno ${archived}, smazáno ${deleted}.`);
     await loadModeratorNotifications();
   } catch (error) {
-    showFlash('error', `Retenci se nepodařilo spustit. ${error.message}`);
+    showFlash('error', `Úklid se nepodařilo spustit. ${error.message}`);
   }
 }
 
@@ -209,10 +209,10 @@ export async function runNotificationRetentionNow() {
 export function buildModeratorNotificationLink(item) {
   const payload = item.payload || {};
   if (payload.submissionId) {
-    return '<span class="row-subtitle">Záložka Review fronta</span>';
+    return '<span class="row-subtitle">Záložka Návrhy ke schválení</span>';
   }
   if (payload.reportId) {
-    return '<span class="row-subtitle">Záložka Reporty</span>';
+    return '<span class="row-subtitle">Záložka Hlášení</span>';
   }
   return '';
 }

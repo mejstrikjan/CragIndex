@@ -35,13 +35,13 @@ import { elements } from './elements.js';
 
 export function renderPendingSubmissionTable() {
   if (!canCurrentUserReviewSubmissions()) {
-    elements.pendingSubmissionTableBody.innerHTML = emptyStateRow(6, 'Pro review frontu je potřeba role admin nebo moderator.');
+    elements.pendingSubmissionTableBody.innerHTML = emptyStateRow(6, 'Pro schvalování návrhů je potřeba role správce nebo moderátor.');
     return;
   }
 
   const items = state.pendingSubmissions.filter((item) => matchesPendingSubmissionQuery(item, state.pendingSubmissionQuery));
   if (items.length === 0) {
-    elements.pendingSubmissionTableBody.innerHTML = emptyStateRow(6, 'Žádný submission neodpovídá filtru.');
+    elements.pendingSubmissionTableBody.innerHTML = emptyStateRow(6, 'Žádný návrh neodpovídá filtru.');
     return;
   }
 
@@ -86,7 +86,7 @@ export function clearPendingSubmissionSelection() {
     window.clearTimeout(state.pendingSubmissionPreviewTimer);
     state.pendingSubmissionPreviewTimer = null;
   }
-  elements.pendingSubmissionEditorTitle.textContent = 'Vyber submission';
+  elements.pendingSubmissionEditorTitle.textContent = 'Vyber návrh';
   elements.pendingSubmissionFields.id.value = '';
   elements.pendingSubmissionFields.status.value = '';
   elements.pendingSubmissionFields.user.value = '';
@@ -100,9 +100,9 @@ export function clearPendingSubmissionSelection() {
   elements.pendingSubmissionFields.location.value = '';
   elements.pendingSubmissionFields.routeDescription.value = '';
   elements.pendingSubmissionFields.targetCatalogId.value = '';
-  elements.pendingSubmissionFields.targetPreviewHint.textContent = 'Diff se porovnává proti aktuálnímu targetu submissionu.';
+  elements.pendingSubmissionFields.targetPreviewHint.textContent = 'Návrh se porovnává s aktuální cílovou cestou.';
   elements.pendingSubmissionFields.targetPreviewHint.className = 'hint';
-  elements.pendingSubmissionFields.mergePreviewHint.textContent = 'Vyber target a pole k propsání.';
+  elements.pendingSubmissionFields.mergePreviewHint.textContent = 'Vyber cílovou cestu a pole k propsání.';
   elements.pendingSubmissionFields.mergePreviewHint.className = 'hint';
   elements.pendingSubmissionFields.reviewOutcomeInput.value = '';
   elements.pendingSubmissionFields.reviewComment.value = '';
@@ -131,7 +131,7 @@ export function loadPendingSubmission(submission, options = {}) {
     submission,
     preferredRevisionId
   );
-  elements.pendingSubmissionEditorTitle.textContent = `Review: ${submission.routeName || submission.id}`;
+  elements.pendingSubmissionEditorTitle.textContent = `Návrh: ${submission.routeName || submission.id}`;
   elements.pendingSubmissionFields.id.value = submission.id || '';
   elements.pendingSubmissionFields.status.value = formatSubmissionStatus(submission.submissionStatus);
   elements.pendingSubmissionFields.user.value = buildSubmissionUserLabel(submission);
@@ -177,36 +177,36 @@ export function loadPendingSubmission(submission, options = {}) {
 export function renderPendingSubmissionStats(submission) {
   if (!submission) {
     elements.pendingSubmissionStatGrid.innerHTML = renderStatCards([
-      ['Lokální route ID', '—'],
-      ['Diff proti', '—'],
-      ['Target katalog', '—'],
-      ['Duplicate kandidát', '—'],
-      ['Approved katalog', '—'],
-      ['Reviewer', '—'],
-      ['Reviewed', '—'],
+      ['ID cesty v deníku', '—'],
+      ['Porovnává se s', '—'],
+      ['Cílová cesta', '—'],
+      ['Možná duplicita', '—'],
+      ['Schválená cesta', '—'],
+      ['Posoudil', '—'],
+      ['Posouzeno', '—'],
       ['Revizí', '0'],
-      ['Review záznamů', '0'],
+      ['Počet posouzení', '0'],
     ]);
     return;
   }
 
   elements.pendingSubmissionStatGrid.innerHTML = renderStatCards([
-    ['Lokální route ID', submission.routeLocalId || '—'],
-    ['Diff proti', formatPendingSubmissionComparison(submission)],
-    ['Target katalog', buildCatalogReferenceLabel(submission.targetItem, submission.targetCatalogId)],
-    ['Duplicate kandidát', buildPendingSubmissionDuplicateLabel(submission)],
-    ['Approved katalog', buildCatalogReferenceLabel(submission.approvedItem, submission.approvedCatalogId)],
-    ['Reviewer', submission.reviewedByAdminName || submission.reviewedByAdminId || '—'],
-    ['Reviewed', formatTimestamp(submission.reviewedAt || '')],
+    ['ID cesty v deníku', submission.routeLocalId || '—'],
+    ['Porovnává se s', formatPendingSubmissionComparison(submission)],
+    ['Cílová cesta', buildCatalogReferenceLabel(submission.targetItem, submission.targetCatalogId)],
+    ['Možná duplicita', buildPendingSubmissionDuplicateLabel(submission)],
+    ['Schválená cesta', buildCatalogReferenceLabel(submission.approvedItem, submission.approvedCatalogId)],
+    ['Posoudil', submission.reviewedByAdminName || submission.reviewedByAdminId || '—'],
+    ['Posouzeno', formatTimestamp(submission.reviewedAt || '')],
     ['Revizí', submission.revisionCount || submission.revisions?.length || 0],
-    ['Review záznamů', submission.reviewHistory?.length || 0],
+    ['Počet posouzení', submission.reviewHistory?.length || 0],
   ]);
 }
 
 export function renderPendingSubmissionTargetPreviewHint(submission) {
   const hint = submission
-    ? `Diff se porovnává proti: ${formatPendingSubmissionComparison(submission)}.`
-    : 'Diff se porovnává proti aktuálnímu targetu submissionu.';
+    ? `Porovnává se s: ${formatPendingSubmissionComparison(submission)}.`
+    : 'Návrh se porovnává s aktuální cílovou cestou.';
   elements.pendingSubmissionFields.targetPreviewHint.textContent = hint;
   elements.pendingSubmissionFields.targetPreviewHint.className = 'hint';
 }
@@ -219,7 +219,7 @@ export function renderPendingSubmissionReviewFieldOptions(selectedCodes, suggest
     ['route_grade', 'Obtížnost'],
     ['route_type', 'Typ cesty'],
     ['route_status', 'Stav cesty'],
-    ['location', 'Lokace'],
+    ['location', 'Poloha'],
     ['description', 'Popis'],
     ['author_name', 'Autor cesty'],
     ['uploaded_by', 'Nahrál do aplikace'],
@@ -229,7 +229,7 @@ export function renderPendingSubmissionReviewFieldOptions(selectedCodes, suggest
   elements.pendingSubmissionFields.reviewFieldOptions.innerHTML = options.map(([value, label]) => `
     <label class="checkbox-chip ${suggested.has(value) ? 'checkbox-chip-suggested' : ''}">
       <input type="checkbox" value="${escapeHtml(value)}" ${selected.has(value) ? 'checked' : ''} />
-      <span>${escapeHtml(label)}${suggested.has(value) ? ' · diff' : ''}</span>
+      <span>${escapeHtml(label)}${suggested.has(value) ? ' · změna' : ''}</span>
     </label>
   `).join('');
 }
@@ -245,12 +245,12 @@ export function renderPendingSubmissionDiff(submission) {
 export function renderPendingSubmissionMergePreview(submission) {
   const preview = submission?.mergePreview || null;
   if (!preview) {
-    elements.pendingSubmissionFields.mergePreviewHint.textContent = 'Vyber target a pole k propsání.';
+    elements.pendingSubmissionFields.mergePreviewHint.textContent = 'Vyber cílovou cestu a pole k propsání.';
     elements.pendingSubmissionFields.mergePreviewHint.className = 'hint';
     renderDiffList(elements.pendingSubmissionFields.mergePreviewDiffList, [], {
-      emptyMessage: 'Preview výsledku merge zatím není dostupný.',
+      emptyMessage: 'Náhled výsledku zatím není k dispozici.',
       currentLabel: 'V katalogu',
-      proposedLabel: 'Po merge',
+      proposedLabel: 'Po schválení',
     });
     return;
   }
@@ -264,25 +264,25 @@ export function renderPendingSubmissionMergePreview(submission) {
       'Po schválení se existující katalogový záznam přepíše celou revizí.';
   } else if (preview.mode === 'new_catalog_entry' && submission?.duplicateCatalogId) {
     elements.pendingSubmissionFields.mergePreviewHint.textContent =
-      'Bez target katalogového ID schválení vytvoří nový veřejný záznam, i když existuje duplicate kandidát.';
+      'Bez cílového ID vytvoří schválení novou veřejnou cestu, i když existuje možná duplicita.';
   } else if (preview.mode === 'new_catalog_entry') {
     elements.pendingSubmissionFields.mergePreviewHint.textContent =
-      'Po schválení vznikne nová veřejná trasa z celé revize.';
+      'Po schválení vznikne nová veřejná cesta z celé revize.';
   } else {
-    elements.pendingSubmissionFields.mergePreviewHint.textContent = 'Preview výsledku merge.';
+    elements.pendingSubmissionFields.mergePreviewHint.textContent = 'Náhled výsledku.';
   }
   elements.pendingSubmissionFields.mergePreviewHint.className = 'hint';
 
   renderDiffList(elements.pendingSubmissionFields.mergePreviewDiffList, preview.diff, {
-    emptyMessage: 'Po merge se nic nezmění.',
+    emptyMessage: 'Po schválení se nic nezmění.',
     currentLabel: preview.hasTargetItem ? 'V katalogu' : 'Před vytvořením',
-    proposedLabel: 'Po merge',
+    proposedLabel: 'Po schválení',
   });
 }
 
 export function renderPendingSubmissionReviewHistory(items) {
   if (!Array.isArray(items) || items.length === 0) {
-    elements.pendingSubmissionFields.reviewHistory.innerHTML = '<div class="empty-state">Žádná review historie.</div>';
+    elements.pendingSubmissionFields.reviewHistory.innerHTML = '<div class="empty-state">Zatím žádné posouzení.</div>';
     return;
   }
 
@@ -292,8 +292,8 @@ export function renderPendingSubmissionReviewHistory(items) {
         <strong>${escapeHtml(formatSubmissionStatusFromAction(item.action))}</strong>
         <span class="row-subtitle">${escapeHtml(formatTimestamp(item.createdAt || ''))}</span>
       </div>
-      <p class="stack-line"><span>Outcome:</span> ${escapeHtml(formatSubmissionOutcome(item.outcome) || '—')}</p>
-      <p class="stack-line"><span>Reviewer:</span> ${escapeHtml(item.reviewerName || item.reviewerId || '—')}</p>
+      <p class="stack-line"><span>Výsledek:</span> ${escapeHtml(formatSubmissionOutcome(item.outcome) || '—')}</p>
+      <p class="stack-line"><span>Posoudil:</span> ${escapeHtml(item.reviewerName || item.reviewerId || '—')}</p>
       <p class="stack-line"><span>Pole:</span> ${escapeHtml(formatReviewFieldList(item.fieldCodes || []))}</p>
       <p class="stack-line"><span>Komentář:</span> ${escapeHtml(item.comment || '—')}</p>
     </article>
@@ -321,14 +321,14 @@ export function renderPendingSubmissionRevisionHistory(items) {
           ${state.selectedPendingRevisionId === item.id ? 'Zobrazeno' : 'Otevřít detail'}
         </button>
       </div>
-      <p class="stack-line"><span>Target:</span> ${escapeHtml(buildCatalogReferenceLabel(item.targetItem, item.targetCatalogId))}</p>
-      <p class="stack-line"><span>Duplicate:</span> ${escapeHtml(buildCatalogReferenceLabel(item.duplicateItem, item.duplicateCatalogId))}</p>
+      <p class="stack-line"><span>Cílová cesta:</span> ${escapeHtml(buildCatalogReferenceLabel(item.targetItem, item.targetCatalogId))}</p>
+      <p class="stack-line"><span>Možná duplicita:</span> ${escapeHtml(buildCatalogReferenceLabel(item.duplicateItem, item.duplicateCatalogId))}</p>
       <p class="stack-line"><span>Název:</span> ${escapeHtml(item.payload?.route?.name || '—')}</p>
       <p class="stack-line"><span>Obtížnost:</span> ${escapeHtml(item.payload?.route?.grade || '—')}</p>
       ${
         !item.previousRevisionNumber
-          ? '<p class="stack-line"><span>Delta:</span> První uložená revize.</p>'
-          : `<p class="stack-line"><span>Delta:</span> ${escapeHtml(item.changedFieldCount ? `${item.changedFieldCount} změn oproti #${item.previousRevisionNumber}` : `Beze změny oproti #${item.previousRevisionNumber}`)}</p>`
+          ? '<p class="stack-line"><span>Změny:</span> První uložená revize.</p>'
+          : `<p class="stack-line"><span>Změny:</span> ${escapeHtml(item.changedFieldCount ? `${item.changedFieldCount} změn oproti #${item.previousRevisionNumber}` : `Beze změny oproti #${item.previousRevisionNumber}`)}</p>`
       }
       ${
         Array.isArray(item.diffFromPrevious) && item.diffFromPrevious.length > 0
@@ -419,7 +419,7 @@ export function renderDiffList(container, items, { emptyMessage, currentLabel, p
 
 export function buildPendingRevisionComparisonOptions(revision) {
   if (!revision || !state.selectedPendingSubmission) {
-    return [{ value: 'catalog', label: 'Katalog / target revize' }];
+    return [{ value: 'catalog', label: 'Katalog / cílová cesta revize' }];
   }
 
   const revisionOptions = (state.selectedPendingSubmission.revisions || [])
@@ -435,7 +435,7 @@ export function buildPendingRevisionComparisonOptions(revision) {
   state.selectedPendingRevisionBaseId = preferredValue;
 
   return [
-    { value: 'catalog', label: 'Katalog / target revize' },
+    { value: 'catalog', label: 'Katalog / cílová cesta revize' },
     ...revisionOptions,
   ];
 }
@@ -492,13 +492,13 @@ export function buildPendingRevisionDiff(baseRevision, selectedRevision) {
   return [
     buildClientDiffEntry(
       'target_catalog',
-      'Target katalog',
+      'Cílová cesta',
       buildCatalogReferenceLabel(baseRevision?.targetItem, baseRevision?.targetCatalogId),
       buildCatalogReferenceLabel(selectedRevision?.targetItem, selectedRevision?.targetCatalogId)
     ),
     buildClientDiffEntry(
       'duplicate_candidate',
-      'Duplicate kandidát',
+      'Možná duplicita',
       buildCatalogReferenceLabel(baseRevision?.duplicateItem, baseRevision?.duplicateCatalogId),
       buildCatalogReferenceLabel(selectedRevision?.duplicateItem, selectedRevision?.duplicateCatalogId)
     ),
@@ -517,7 +517,7 @@ export function buildClientBundleDiff(currentBundleLike, proposedBundleLike) {
       currentBundleLike?.route?.route_status,
       proposedBundleLike?.route?.route_status
     ),
-    buildClientDiffEntry('location', 'Lokace', buildClientLocationLabel(currentBundleLike), buildClientLocationLabel(proposedBundleLike)),
+    buildClientDiffEntry('location', 'Poloha', buildClientLocationLabel(currentBundleLike), buildClientLocationLabel(proposedBundleLike)),
     buildClientDiffEntry('description', 'Popis', currentBundleLike?.route?.description, proposedBundleLike?.route?.description),
     buildClientDiffEntry('author_name', 'Autor cesty', currentBundleLike?.route?.author_name, proposedBundleLike?.route?.author_name),
     buildClientDiffEntry('uploaded_by', 'Nahrál do aplikace', currentBundleLike?.route?.uploaded_by_name, proposedBundleLike?.route?.uploaded_by_name),
@@ -612,7 +612,7 @@ export function applySelectedRevisionDiffToReview() {
 
   const previewContext = buildPendingRevisionPreviewContext(revision);
   if (previewContext.changedReviewFieldCodes.length === 0) {
-    showFlash('error', 'V aktuálním compare nejsou žádná podporovaná pole pro review merge.', 'app');
+    showFlash('error', 'V aktuálním porovnání nejsou žádná pole, která by šlo převzít.', 'app');
     return;
   }
 
@@ -624,7 +624,7 @@ export function applySelectedRevisionDiffToReview() {
   if (!readText(elements.pendingSubmissionFields.targetCatalogId) && revision.targetCatalogId) {
     elements.pendingSubmissionFields.targetCatalogId.value = revision.targetCatalogId;
   }
-  showFlash('success', `Do review jsem propsal ${previewContext.changedReviewFieldCodes.length} polí z aktuálního compare revize.`, 'app');
+  showFlash('success', `Do posouzení převzato polí: ${previewContext.changedReviewFieldCodes.length}.`, 'app');
 }
 
 export function getSelectedPendingReviewFieldCodes() {
@@ -673,8 +673,8 @@ export async function refreshPendingSubmissionPreview({ immediate = false } = {}
     : [];
 
   elements.pendingSubmissionFields.targetPreviewHint.textContent = immediate
-    ? 'Přepočítávám diff proti zvolenému targetu…'
-    : 'Načítám diff…';
+    ? 'Porovnávám se zvolenou cestou…'
+    : 'Načítám porovnání…';
   elements.pendingSubmissionFields.targetPreviewHint.className = 'hint';
 
   try {
@@ -743,7 +743,7 @@ export async function handlePendingSubmissionApprove() {
     if (!shouldClearSelection && response.submission) {
       loadPendingSubmission(response.submission);
     }
-    showFlash('success', `Submission "${response.submission?.id || submissionId}" byla schválená.`, 'app');
+    showFlash('success', `Návrh "${response.submission?.id || submissionId}" byl schválen.`, 'app');
   } catch (error) {
     showFlash('error', String(error), 'app');
   } finally {
@@ -780,7 +780,7 @@ export async function handlePendingSubmissionChangesRequested() {
     if (!shouldClearSelection && response.submission) {
       loadPendingSubmission(response.submission);
     }
-    showFlash('success', `Submission "${response.submission?.id || submissionId}" byla vrácená k úpravě.`, 'app');
+    showFlash('success', `Návrh "${response.submission?.id || submissionId}" byl vrácen k úpravě.`, 'app');
   } catch (error) {
     showFlash('error', String(error), 'app');
   } finally {
@@ -820,7 +820,7 @@ export async function handlePendingSubmissionReject() {
     if (!shouldClearSelection && response.submission) {
       loadPendingSubmission(response.submission);
     }
-    showFlash('success', `Submission "${response.submission?.id || submissionId}" byla zamítnutá.`, 'app');
+    showFlash('success', `Návrh "${response.submission?.id || submissionId}" byl zamítnut.`, 'app');
   } catch (error) {
     showFlash('error', String(error), 'app');
   } finally {
@@ -830,14 +830,14 @@ export async function handlePendingSubmissionReject() {
 
 export async function handlePendingSubmissionBulkApply() {
   if (state.selectedPendingSubmissionIds.size === 0) {
-    showFlash('error', 'Nejdřív vyber submissiony v levé tabulce.', 'app');
+    showFlash('error', 'Nejdřív vyber návrhy v levé tabulce.', 'app');
     return;
   }
 
   const payload = buildPendingSubmissionReviewPayload();
   const action = elements.pendingSubmissionBulkAction.value || 'approve';
   if ((action === 'changes_requested' || action === 'reject') && !payload.comment) {
-    showFlash('error', 'Bulk vrácení nebo zamítnutí vyžaduje komentář moderátora.', 'app');
+    showFlash('error', 'Hromadné vrácení nebo zamítnutí vyžaduje komentář moderátora.', 'app');
     return;
   }
 
@@ -857,11 +857,11 @@ export async function handlePendingSubmissionBulkApply() {
     state.selectedPendingSubmissionIds.clear();
     clearPendingSubmissionSelection();
     await refreshAll();
-    showFlash('success', `Bulk review dokončeno pro ${response.items?.length || 0} submissionů.`, 'app');
+    showFlash('success', `Hromadné posouzení dokončeno, návrhů: ${response.items?.length || 0}.`, 'app');
   } catch (error) {
     showFlash('error', String(error), 'app');
   } finally {
-    setButtonBusy(elements.pendingSubmissionBulkApplyButton, false, 'Aplikovat na vybrané');
+    setButtonBusy(elements.pendingSubmissionBulkApplyButton, false, 'Použít na vybrané');
   }
 }
 
@@ -893,15 +893,15 @@ export function matchesPendingSubmissionQuery(item, query) {
 
 export function formatSubmissionStatus(value) {
   if (value === 'approved') {
-    return 'Approved';
+    return 'Schváleno';
   }
   if (value === 'changes_requested') {
-    return 'Changes requested';
+    return 'Vráceno k úpravě';
   }
   if (value === 'rejected') {
-    return 'Rejected';
+    return 'Zamítnuto';
   }
-  return 'Pending';
+  return 'Čeká na schválení';
 }
 
 export function formatSubmissionStatusFromAction(value) {
@@ -914,27 +914,27 @@ export function formatSubmissionStatusFromAction(value) {
   if (value === 'reject') {
     return 'Zamítnuto';
   }
-  return value || 'Review';
+  return value || 'Posouzení';
 }
 
 export function formatSubmissionOutcome(value) {
   if (value === 'approved') {
-    return 'Approved';
+    return 'Schváleno';
   }
   if (value === 'merged_into_existing') {
-    return 'Merged into existing';
+    return 'Sloučeno s existující cestou';
   }
   if (value === 'changes_requested') {
-    return 'Changes requested';
+    return 'Vráceno k úpravě';
   }
   if (value === 'duplicate_confirmed') {
-    return 'Duplicate confirmed';
+    return 'Potvrzená duplicita';
   }
   if (value === 'rejected_invalid') {
-    return 'Rejected as invalid';
+    return 'Zamítnuto jako neplatné';
   }
   if (value === 'rejected') {
-    return 'Rejected';
+    return 'Zamítnuto';
   }
   return '';
 }
@@ -985,16 +985,16 @@ export function formatPendingSubmissionComparison(submission) {
 
   const reference = buildCatalogReferenceLabel(submission.comparisonItem, submission.comparisonCatalogId);
   if (submission.comparisonMode === 'target_catalog') {
-    return `Target katalog: ${reference}`;
+    return `Cílová cesta: ${reference}`;
   }
   if (submission.comparisonMode === 'duplicate_candidate') {
     const matchSummary = formatDuplicateMatchSummary(submission.duplicateMatch);
-    return `Duplicate kandidát: ${matchSummary ? `${reference} · ${matchSummary}` : reference}`;
+    return `Možná duplicita: ${matchSummary ? `${reference} · ${matchSummary}` : reference}`;
   }
   if (submission.comparisonMode === 'approved_catalog') {
     return `Poslední schválená verze: ${reference}`;
   }
-  return 'Nová veřejná trasa';
+  return 'Nová veřejná cesta';
 }
 
 export function formatDuplicateMatchSummary(match) {
@@ -1015,7 +1015,7 @@ export function formatDuplicateMatchSummary(match) {
     parts.push(confidenceLabel);
   }
   if (typeof match.similarityScore === 'number') {
-    parts.push(`score ${Math.round(match.similarityScore)}`);
+    parts.push(`skóre ${Math.round(match.similarityScore)}`);
   }
   return parts.join(' · ');
 }

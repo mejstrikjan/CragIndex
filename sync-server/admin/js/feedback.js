@@ -67,7 +67,7 @@ export function renderFeedbackTable() {
   if (!canCurrentUserReviewCatalogRouteReports()) {
     elements.feedbackTableBody.innerHTML = emptyStateRow(
       7,
-      'Pro zpětnou vazbu je potřeba role admin nebo moderator.'
+      'Pro zpětnou vazbu je potřeba role správce nebo moderátor.'
     );
     return;
   }

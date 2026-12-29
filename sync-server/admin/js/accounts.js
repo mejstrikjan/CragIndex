@@ -24,7 +24,7 @@ import { elements } from './elements.js';
 
 export function renderAccountTable() {
   if (state.session?.user?.role !== 'admin') {
-    elements.accountTableBody.innerHTML = emptyStateRow(5, 'Pro správu sync účtů je potřeba role admin.');
+    elements.accountTableBody.innerHTML = emptyStateRow(5, 'Pro správu účtů je potřeba role správce.');
     return;
   }
 
@@ -57,7 +57,7 @@ export function renderAccountTable() {
 
 export function createNewAccount() {
   state.selectedAccountId = null;
-  elements.accountEditorTitle.textContent = 'Nový sync účet';
+  elements.accountEditorTitle.textContent = 'Nový účet';
   elements.accountForm.reset();
   elements.accountDeleteButton.disabled = true;
   elements.accountReadonlyHint.hidden = true;
@@ -96,7 +96,7 @@ export function updateAccountPasswordUi(account) {
     const hasAuthIdentity = Boolean(account.hasAuthIdentity || account.has_auth_identity);
     buttonLabel = hasAuthIdentity ? 'Resetovat heslo' : 'Nastavit první heslo';
     hint = hasAuthIdentity
-      ? 'Reset hesla odhlásí uživatele ze všech aktivních session.'
+      ? 'Reset hesla odhlásí uživatele ze všech aktivních přihlášení.'
       : 'Účet zatím nemá přihlašovací identitu. Nastavení hesla ji založí.';
   }
 
@@ -137,7 +137,7 @@ function renderAccountAdminState(account) {
     elements.accountAdminRole.value = match.role;
   } else {
     elements.accountAdminState.textContent =
-      'Bez role v administraci. Udělením získá přístup do adminu i do moderace v mobilu.';
+      'Bez role v administraci. Udělením získá přístup do administrace i do moderace v mobilu.';
   }
 }
 
@@ -159,20 +159,20 @@ export function renderAccountStats(account) {
     recommendVerification: false,
   };
   const cards = [
-    ['Publisher', formatVerificationStatus(summary.verificationStatus)],
+    ['Přispěvatel', formatVerificationStatus(summary.verificationStatus)],
     ['Přihlášení', summary.hasAuthIdentity ? 'Ano' : 'Ne'],
-    ['Pending review', summary.pendingSubmissionCount || 0],
+    ['Čeká na schválení', summary.pendingSubmissionCount || 0],
     ['Schválené', summary.approvedSubmissionCount || 0],
     ['Vrácené k úpravě', summary.changesRequestedSubmissionCount || 0],
     ['Zamítnuté', summary.rejectedSubmissionCount || 0],
     ['Doporučení', summary.recommendVerification ? 'Ověřit účet' : 'Bez akce'],
     ['Cesty', summary.routes || 0],
     ['Výstupy', summary.ascents || 0],
-    ['Sessions', summary.sessions || 0],
+    ['Session', summary.sessions || 0],
     ['Oblasti', summary.areas || 0],
     ['Skály', summary.crags || 0],
     ['Sektory', summary.sectors || 0],
-    ['Tombstones', summary.tombstones || 0],
+    ['Smazané záznamy', summary.tombstones || 0],
   ];
   elements.accountStatGrid.innerHTML = renderStatCards(cards);
 }
@@ -208,7 +208,7 @@ export async function handleAccountDelete() {
   if (!state.selectedAccountId) {
     return;
   }
-  if (!window.confirm(`Opravdu smazat účet "${state.selectedAccountId}" a všechna jeho sync data?`)) {
+  if (!window.confirm(`Opravdu smazat účet "${state.selectedAccountId}" a všechna jeho data?`)) {
     return;
   }
 
@@ -260,7 +260,7 @@ export async function handleAccountGrantAdmin() {
       // nepotřebuje ho vůbec - proto je to poznámka, ne varování.
       elements.accountAdminPassword.hidden = false;
       elements.accountAdminPassword.textContent =
-        `Vygenerované heslo do adminu: ${result.generatedPassword} — zobrazí se jen teď. ` +
+        `Vygenerované heslo do administrace: ${result.generatedPassword} — zobrazí se jen teď. ` +
         'Kdo se přihlašuje Googlem, heslo nepotřebuje.';
     }
 
@@ -325,7 +325,7 @@ export async function handleAccountPasswordReset() {
       'success',
       response.createdAuthIdentity
         ? `Přihlášení pro účet "${payload.userId}" bylo vytvořené a heslo nastavené.`
-        : `Heslo pro účet "${payload.userId}" bylo resetované. Odhlášené sessiony: ${response.revokedSessionCount || 0}.`,
+        : `Heslo pro účet "${payload.userId}" bylo resetované. Zrušená přihlášení: ${response.revokedSessionCount || 0}.`,
       'app'
     );
   } catch (error) {
@@ -337,7 +337,7 @@ export async function handleAccountPasswordReset() {
 
 export function buildAccountPayload() {
   return {
-    userId: requiredText(elements.accountFields.userId, 'User ID'),
+    userId: requiredText(elements.accountFields.userId, 'ID uživatele'),
     username: requiredText(elements.accountFields.username, 'Uživatelské jméno'),
     email: requiredText(elements.accountFields.email, 'E-mail'),
     verificationStatus: normalizeVerificationStatus(elements.accountFields.verificationStatus.value),
@@ -359,10 +359,10 @@ export function matchesAccountQuery(item, query) {
 export function buildAccountSubmissionSummary(account) {
   const parts = [
     formatVerificationStatus(account.verificationStatus),
-    `${account.pendingSubmissionCount || 0} pending`,
-    `${account.approvedSubmissionCount || 0} approved`,
-    `${account.changesRequestedSubmissionCount || 0} changes requested`,
-    `${account.rejectedSubmissionCount || 0} rejected`,
+    `${account.pendingSubmissionCount || 0} čeká`,
+    `${account.approvedSubmissionCount || 0} schváleno`,
+    `${account.changesRequestedSubmissionCount || 0} k úpravě`,
+    `${account.rejectedSubmissionCount || 0} zamítnuto`,
   ];
   if (account.recommendVerification) {
     parts.push('doporučeno ověřit');

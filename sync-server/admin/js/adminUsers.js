@@ -23,13 +23,13 @@ import { elements } from './elements.js';
 
 export function renderAdminUserTable() {
   if (state.session?.user?.role !== 'admin') {
-    elements.adminUserTableBody.innerHTML = emptyStateRow(5, 'Pro správu admin uživatelů je potřeba role admin.');
+    elements.adminUserTableBody.innerHTML = emptyStateRow(5, 'Pro správu správců je potřeba role správce.');
     return;
   }
 
   const items = state.adminUsers.filter((item) => matchesAdminUserQuery(item, state.adminUserQuery));
   if (items.length === 0) {
-    elements.adminUserTableBody.innerHTML = emptyStateRow(5, 'Žádný admin uživatel neodpovídá filtru.');
+    elements.adminUserTableBody.innerHTML = emptyStateRow(5, 'Žádný správce neodpovídá filtru.');
     return;
   }
 
@@ -56,7 +56,7 @@ export function renderAdminUserTable() {
 
 export function createNewAdminUser() {
   state.selectedAdminUserId = null;
-  elements.adminUserEditorTitle.textContent = 'Nový admin uživatel';
+  elements.adminUserEditorTitle.textContent = 'Nový správce';
   elements.adminUserForm.reset();
   elements.adminUserDeleteButton.disabled = true;
   elements.adminUserFields.id.value = '';
@@ -90,7 +90,7 @@ export function renderAdminUserStats(user) {
   };
   const cards = [
     ['Role', summary.role || 'admin'],
-    ['Sessiony', summary.activeSessionCount || 0],
+    ['Přihlášení', summary.activeSessionCount || 0],
     ['Stav', summary.active ? 'Aktivní' : 'Neaktivní'],
     ['Poslední aktivita', formatTimestamp(summary.lastSeenAt || '')],
   ];
@@ -117,11 +117,11 @@ export async function handleAdminUserSave() {
     if (savedUser) {
       loadAdminUser(savedUser);
     }
-    showFlash('success', `Admin uživatel "${response.user?.email || ''}" byl uložený.`, 'app');
+    showFlash('success', `Správce "${response.user?.email || ''}" byl uložen.`, 'app');
   } catch (error) {
     showFlash('error', String(error), 'app');
   } finally {
-    setButtonBusy(elements.adminUserSaveButton, false, 'Uložit admina');
+    setButtonBusy(elements.adminUserSaveButton, false, 'Uložit správce');
   }
 }
 
@@ -129,7 +129,7 @@ export async function handleAdminUserDelete() {
   if (!state.selectedAdminUserId) {
     return;
   }
-  if (!window.confirm(`Opravdu smazat admin uživatele "${state.selectedAdminUserId}"?`)) {
+  if (!window.confirm(`Opravdu smazat správce "${state.selectedAdminUserId}"?`)) {
     return;
   }
 
@@ -140,11 +140,11 @@ export async function handleAdminUserDelete() {
     await fetchJson(`/admin/api/admin-users/${encodeURIComponent(deletedId)}`, { method: 'DELETE' });
     createNewAdminUser();
     await refreshAll();
-    showFlash('success', `Admin uživatel "${deletedId}" byl smazaný.`, 'app');
+    showFlash('success', `Správce "${deletedId}" byl smazán.`, 'app');
   } catch (error) {
     showFlash('error', String(error), 'app');
   } finally {
-    setButtonBusy(elements.adminUserDeleteButton, false, 'Smazat admina');
+    setButtonBusy(elements.adminUserDeleteButton, false, 'Smazat správce');
   }
 }
 
