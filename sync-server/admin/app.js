@@ -153,9 +153,6 @@ function cacheElements() {
     'admin-users': document.getElementById('admin-users-panel'),
   };
   elements.summaryAccounts = document.getElementById('summary-accounts');
-  elements.summaryCatalog = document.getElementById('summary-catalog');
-  elements.summaryMutations = document.getElementById('summary-mutations');
-  elements.summaryRoutes = document.getElementById('summary-routes');
   elements.summaryPendingSubmissions = document.getElementById('summary-pending-submissions');
   elements.summaryCatalogRouteReports = document.getElementById('summary-catalog-route-reports');
   elements.summaryAdminUsers = document.getElementById('summary-admin-users');
@@ -911,9 +908,6 @@ function applyRoleVisibility() {
 function renderSummary() {
   const summary = state.summary || {};
   elements.summaryAccounts.textContent = String(summary.accountCount || 0);
-  elements.summaryCatalog.textContent = String(summary.activeRouteCount || 0);
-  elements.summaryMutations.textContent = String(summary.lastMutationId || 0);
-  elements.summaryRoutes.textContent = String(summary.totals?.routes || 0);
   elements.summaryPendingSubmissions.textContent = String(summary.pendingSubmissionCount || 0);
   elements.summaryCatalogRouteReports.textContent = String(summary.openCatalogRouteReportCount || 0);
   elements.summaryAdminUsers.textContent = String(summary.adminUserCount || 0);
