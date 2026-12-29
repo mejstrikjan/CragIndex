@@ -1,6 +1,6 @@
 # Local Sync Server
 
-This is the first local bootstrap for the future sync backend described in `roadmap-rozsireni.md`.
+This is the first local bootstrap for the future sync backend.
 
 Current scope:
 

@@ -51,3 +51,10 @@ sync-server/data/*.json
 # zalohy databaze - obsahuji data uzivatelu vcetne hashu hesel
 sync-server/data/backups/
 *.dump
+
+# pomocne nastroje Claude (jen lokalne)
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.mcp.json
