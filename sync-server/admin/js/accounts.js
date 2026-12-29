@@ -14,6 +14,7 @@ import {
   setButtonBusy,
   showFlash,
   state,
+  formatRole,
 } from './core.js';
 import { elements } from './elements.js';
 
@@ -132,8 +133,8 @@ function renderAccountAdminState(account) {
   elements.accountGrantAdminButton.disabled = false;
   if (match) {
     elements.accountAdminState.textContent = match.active
-      ? `Už má roli "${match.role}". Udělením se role přepíše.`
-      : `Má roli "${match.role}", ale účet je deaktivovaný. Udělením se zase zapne.`;
+      ? `Už má roli "${formatRole(match.role)}". Udělením se role přepíše.`
+      : `Má roli "${formatRole(match.role)}", ale účet je deaktivovaný. Udělením se zase zapne.`;
     elements.accountAdminRole.value = match.role;
   } else {
     elements.accountAdminState.textContent =
@@ -240,7 +241,7 @@ export async function handleAccountGrantAdmin() {
     const role = elements.accountAdminRole.value;
 
     if (!window.confirm(
-      `Udělit účtu "${payload.userId}" roli "${role}"? Získá přístup do administrace i moderace v mobilu.`
+      `Udělit účtu "${payload.userId}" roli "${formatRole(role)}"? Získá přístup do administrace i moderace v mobilu.`
     )) {
       return;
     }
@@ -264,7 +265,7 @@ export async function handleAccountGrantAdmin() {
         'Kdo se přihlašuje Googlem, heslo nepotřebuje.';
     }
 
-    showFlash('success', `Role "${role}" udělena.`, 'app');
+    showFlash('success', `Role "${formatRole(role)}" udělena.`, 'app');
     await refreshAll();
   } catch (error) {
     showFlash('error', String(error), 'app');

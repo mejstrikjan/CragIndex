@@ -239,6 +239,12 @@ export function formatVerificationStatus(value) {
   return normalizeVerificationStatus(value) === 'verified' ? 'Ověřený' : 'Neověřený';
 }
 
+const ROLE_LABELS = { admin: 'správce', moderator: 'moderátor', editor: 'editor' };
+
+export function formatRole(role) {
+  return ROLE_LABELS[role] || role || '';
+}
+
 export function normalizeVerificationStatus(value) {
   return value === 'verified' ? 'verified' : 'unverified';
 }

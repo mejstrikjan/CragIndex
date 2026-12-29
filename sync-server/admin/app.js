@@ -53,6 +53,7 @@ import {
   state,
   toInputDate,
   toInputNumber,
+  formatRole,
 } from './js/core.js';
 import {
   clearFeedbackSelection,
@@ -122,7 +123,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-const ROLE_LABELS = { admin: 'správce', moderator: 'moderátor', editor: 'editor' };
 function cacheElements() {
   elements.authShell = document.getElementById('auth-shell');
   elements.appShell = document.getElementById('app-shell');
@@ -1033,7 +1033,7 @@ function showLoggedOutState() {
 function showLoggedInState() {
   elements.authShell.hidden = true;
   elements.appShell.hidden = false;
-  elements.authUserBadge.textContent = `${state.session?.user?.name || ''} · ${ROLE_LABELS[state.session?.user?.role] || state.session?.user?.role || ''}`;
+  elements.authUserBadge.textContent = `${state.session?.user?.name || ''} · ${formatRole(state.session?.user?.role)}`;
   hideFlash('auth');
 }
 

@@ -6,6 +6,7 @@ import {
   emptyStateRow,
   escapeHtml,
   fetchJson,
+  formatRole,
   formatTimestamp,
   readText,
   renderStatCards,
@@ -39,7 +40,7 @@ export function renderAdminUserTable() {
         <span class="row-title">${escapeHtml(item.name)}</span>
         <span class="row-subtitle">${escapeHtml(item.email)}</span>
       </td>
-      <td>${escapeHtml(item.role)}</td>
+      <td>${escapeHtml(formatRole(item.role))}</td>
       <td>
         <span class="row-title">${item.active ? 'Aktivní' : 'Neaktivní'}</span>
         <span class="row-subtitle">${escapeHtml(formatTimestamp(item.lastSeenAt || ''))}</span>
@@ -89,7 +90,7 @@ export function renderAdminUserStats(user) {
     lastSeenAt: null,
   };
   const cards = [
-    ['Role', summary.role || 'admin'],
+    ['Role', formatRole(summary.role || 'admin')],
     ['Přihlášení', summary.activeSessionCount || 0],
     ['Stav', summary.active ? 'Aktivní' : 'Neaktivní'],
     ['Poslední aktivita', formatTimestamp(summary.lastSeenAt || '')],
@@ -170,5 +171,5 @@ export function matchesAdminUserQuery(item, query) {
     return true;
   }
   const needle = query.trim().toLowerCase();
-  return [item.name, item.email, item.role].filter(Boolean).join(' ').toLowerCase().includes(needle);
+  return [item.name, item.email, item.role, formatRole(item.role)].filter(Boolean).join(' ').toLowerCase().includes(needle);
 }
