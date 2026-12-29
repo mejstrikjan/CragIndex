@@ -33,39 +33,49 @@ import { elements } from './elements.js';
  */
 
 
+const CATALOG_ROUTES_PER_PAGE = 20;
+
 export function renderCatalogTable() {
   const items = state.catalogItems.filter(
     (item) => matchesCatalogQuery(item, state.catalogQuery) && matchesCatalogQualityFilter(item, state.catalogQualityFilter)
   );
   if (items.length === 0) {
     elements.catalogTableBody.innerHTML = emptyStateRow(6, 'Žádná katalogová položka neodpovídá filtru.');
+    elements.catalogPager.hidden = true;
     return;
   }
 
-  // Stránkuje se po oblastech, ne po řádcích - rozpůlená oblast by se
-  // četla hůř než o stránku víc.
-  const AREAS_PER_PAGE = 15;
-  const allGroups = groupCatalogItemsByArea(items);
-  const pageCount = Math.max(1, Math.ceil(allGroups.length / AREAS_PER_PAGE));
+  // Stránkuje se po cestách: jedna oblast jich může mít přes sto a po
+  // oblastech by se tabulka nezkrátila. Nadpis oblasti se na další stránce
+  // zopakuje a nese celkový počet cest v oblasti.
+  const pageCount = Math.ceil(items.length / CATALOG_ROUTES_PER_PAGE);
   const page = Math.min(Math.max(0, state.catalogPage), pageCount - 1);
   state.catalogPage = page;
-  const groups = allGroups.slice(page * AREAS_PER_PAGE, (page + 1) * AREAS_PER_PAGE);
+  const start = page * CATALOG_ROUTES_PER_PAGE;
+  const end = Math.min(start + CATALOG_ROUTES_PER_PAGE, items.length);
 
-  if (elements.catalogPager) {
-    elements.catalogPager.hidden = allGroups.length <= AREAS_PER_PAGE;
-    elements.catalogPagerInfo.textContent =
-      `Oblasti ${page * AREAS_PER_PAGE + 1}–${Math.min((page + 1) * AREAS_PER_PAGE, allGroups.length)} `
-      + `z ${allGroups.length} · ${items.length} cest`;
-    elements.catalogPagerPrev.disabled = page === 0;
-    elements.catalogPagerNext.disabled = page >= pageCount - 1;
+  const allGroups = groupCatalogItemsByArea(items);
+  const groups = [];
+  let offset = 0;
+  for (const group of allGroups) {
+    const visible = group.items.slice(Math.max(0, start - offset), Math.max(0, end - offset));
+    if (visible.length > 0) {
+      groups.push({ label: group.label, items: visible, total: group.items.length });
+    }
+    offset += group.items.length;
   }
+
+  elements.catalogPager.hidden = pageCount <= 1;
+  elements.catalogPagerInfo.textContent = `Cesty ${start + 1}–${end} z ${items.length}`;
+  elements.catalogPagerPrev.disabled = page === 0;
+  elements.catalogPagerNext.disabled = page >= pageCount - 1;
 
   elements.catalogTableBody.innerHTML = groups.map((group) => `
     <tr class="catalog-group-row">
       <td colspan="6">
         <div class="catalog-group-card">
           <span class="row-title">${escapeHtml(group.label)}</span>
-          <span class="row-subtitle">${escapeHtml(String(group.items.length))} cest v oblasti</span>
+          <span class="row-subtitle">Cest v oblasti: ${group.total}</span>
         </div>
       </td>
     </tr>
@@ -542,8 +552,7 @@ export function renderCatalogRow(item) {
   return `
     <tr>
       <td>
-        <span class="row-title">${escapeHtml(item.route?.name || item.id)}</span>
-        <span class="row-subtitle">${escapeHtml(item.id)}</span>
+        <span class="row-title" title="${escapeHtml(item.id)}">${escapeHtml(item.route?.name || item.id)}</span>
         ${item.route?.author_name || item.route?.uploaded_by_name ? `<span class="row-subtitle">${escapeHtml(buildCatalogAuthorMeta(item))}</span>` : ''}
         ${qualityMeta.length > 0 ? `<span class="row-subtitle">${escapeHtml(qualityMeta.join(' · '))}</span>` : ''}
       </td>

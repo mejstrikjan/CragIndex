@@ -163,6 +163,7 @@ function cacheElements() {
   elements.catalogSearch = document.getElementById('catalog-search');
   elements.catalogQualityFilter = document.getElementById('catalog-quality-filter');
   elements.catalogTableBody = document.getElementById('catalog-table-body');
+  elements.catalogTableScroll = document.getElementById('catalog-table-scroll');
   elements.catalogPager = document.getElementById('catalog-pager');
   elements.catalogPagerInfo = document.getElementById('catalog-pager-info');
   elements.catalogPagerPrev = document.getElementById('catalog-pager-prev');
@@ -499,10 +500,12 @@ function bindEvents() {
   elements.catalogPagerPrev.addEventListener('click', () => {
     state.catalogPage = Math.max(0, state.catalogPage - 1);
     renderCatalogTable();
+    elements.catalogTableScroll.scrollTop = 0;
   });
   elements.catalogPagerNext.addEventListener('click', () => {
     state.catalogPage += 1;
     renderCatalogTable();
+    elements.catalogTableScroll.scrollTop = 0;
   });
 
   elements.catalogTableBody.addEventListener('click', (event) => {

@@ -333,6 +333,18 @@ textarea {
   background: var(--surface);
 }
 
+/* Dlouhá tabulka roluje uvnitř karty a hlavička zůstává vidět. */
+.table-wrap-limited {
+  max-height: min(70vh, 760px);
+}
+
+.table-wrap-limited thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-muted);
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;

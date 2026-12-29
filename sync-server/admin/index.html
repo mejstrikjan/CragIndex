@@ -126,7 +126,7 @@
                 <option value="trusted">Důvěryhodné</option>
               </select>
             </div>
-            <div class="table-wrap">
+            <div id="catalog-table-scroll" class="table-wrap table-wrap-limited">
               <table class="data-table">
                 <thead>
                   <tr>
@@ -140,13 +140,12 @@
                 </thead>
                 <tbody id="catalog-table-body"></tbody>
               </table>
-              <!-- Katalog se dřív vykresloval celý, včetně stovek řádků naráz. -->
-              <div id="catalog-pager" class="table-pager" hidden>
-                <span id="catalog-pager-info" class="table-pager-info"></span>
-                <div class="table-pager-buttons">
-                  <button id="catalog-pager-prev" class="button button-ghost" type="button">Předchozí</button>
-                  <button id="catalog-pager-next" class="button button-ghost" type="button">Další</button>
-                </div>
+            </div>
+            <div id="catalog-pager" class="table-pager" hidden>
+              <span id="catalog-pager-info" class="table-pager-info"></span>
+              <div class="table-pager-buttons">
+                <button id="catalog-pager-prev" class="button button-ghost" type="button">Předchozí</button>
+                <button id="catalog-pager-next" class="button button-ghost" type="button">Další</button>
               </div>
             </div>
           </article>
